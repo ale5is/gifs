@@ -1,11 +1,16 @@
 #include <android/log.h>
+#include <algorithm>
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cctype>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <ctime>
+#include <exception>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -27,12 +32,48 @@ constexpr const char* GASMOXIAN_BRAZIL_HOST = "gasmoxbr.duckdns.org";
 constexpr const char* GASMOXIAN_ASIA_HOST = "38.47.191.253";
 std::atomic_bool g_client_running{false};
 std::thread g_client_thread;
+std::mutex g_thread_mutex;
 std::mutex g_status_mutex;
 std::string g_client_status = "stopped";
 std::mutex g_config_mutex;
 std::string g_private_server_host;
 int g_private_server_port = 64001;
 int g_network_mode = 1;
+struct GameMemoryAddresses
+{
+	uint32_t loading_stage = 0;
+	uint32_t gamepad_system = 0;
+	uint32_t game_tracker = 0;
+	uint32_t character_ids = 0;
+	bool valid = false;
+	const char* region_name = "unknown";
+};
+GameMemoryAddresses g_configured_game_addresses;
+GameMemoryAddresses g_client_game_addresses;
+bool g_send_failure_reported = false;
+
+GameMemoryAddresses GetGameMemoryAddressesForRegion(int region)
+{
+	// Retail addresses from CTR-ModSDK/include/regionsEXE.h. GameTracker-relative
+	// fields (gameMode1, cheats, numLaps, levelID and player pointers) retain
+	// their struct offsets across the supported retail builds.
+	switch (region)
+	{
+		case 1: // UsaRetail
+			return {0x8008D0F8, 0x80096804, 0x80096B20, 0x80086E84, true, "NTSC-U"};
+		case 2: // EurRetail (PAL)
+			return {0x8008D490, 0x80096BB8, 0x80096ED8, 0x80087100, true, "PAL"};
+		case 3: // JpnRetail
+			return {0x80090504, 0x80099CB8, 0x80099FD8, 0x8008A184, true, "NTSC-J"};
+		default:
+			return {};
+	}
+}
+
+size_t RamOffset(uint32_t address)
+{
+	return static_cast<size_t>(address & 0x00FFFFFFu);
+}
 
 std::string SanitizePlayerName(std::string value)
 {
@@ -114,20 +155,100 @@ struct Gamepad
 	int buttonsHeldPrevFrame;
 };
 
-void sendToHostUnreliable(const void* data, size_t size) {
-	ENetPacket* packet = enet_packet_create(data, size, ENET_PACKET_FLAG_UNSEQUENCED);
-	enet_peer_send(serverPeer, 0, packet); // To do: have a look at the channels, maybe we want to use them better to categorize messages
+bool IsValidPlayerIndex(int index)
+{
+	return index >= 0 && index < MAX_NUM_PLAYERS;
 }
 
-void sendToHostReliable(const void* data, size_t size) {
-	ENetPacket* packet = enet_packet_create(data, size, ENET_PACKET_FLAG_RELIABLE);
-	enet_peer_send(serverPeer, 0, packet); // To do: have a look at the channels, maybe we want to use them better to categorize messages
+bool TryGetRemotePlayerSlot(int client_id, int* slot)
+{
+	if (!octr || !slot || !IsValidPlayerIndex(client_id) || !IsValidPlayerIndex(octr->DriverID) ||
+		client_id == octr->DriverID)
+		return false;
+
+	const int mapped_slot = client_id < octr->DriverID ? client_id + 1 : client_id;
+	if (!IsValidPlayerIndex(mapped_slot) || mapped_slot == 0)
+		return false;
+
+	*slot = mapped_slot;
+	return true;
+}
+
+bool HasPacketSize(const ENetPacket* packet, size_t required_size)
+{
+	return packet && packet->data && packet->dataLength >= required_size;
+}
+
+bool IsRamRangeValid(uint32_t address, size_t length)
+{
+	// DuckStation maps an 8 MiB RAM window for this bridge (Bus::RAM_8MB_SIZE).
+	constexpr size_t PSX_RAM_SIZE = 0x00800000;
+	// GameTracker::drivers stores PSX KSEG0/KSEG1 pointers. Reject null, other
+	// segments, misalignment, and ranges that escape the mapped 8 MiB RAM.
+	if (!pBuf || address == 0 || (address & 0x3u) != 0)
+		return false;
+	const uint32_t segment = address & 0xFF000000u;
+	if (segment != 0x80000000u && segment != 0xA0000000u)
+		return false;
+	const size_t offset = RamOffset(address);
+	return offset != 0 && offset <= PSX_RAM_SIZE && length <= PSX_RAM_SIZE - offset;
+}
+
+bool ReadRamWord(uint32_t address, uint32_t* value)
+{
+	if (!value || !IsRamRangeValid(address, sizeof(*value)))
+		return false;
+	std::memcpy(value, &pBuf[RamOffset(address)], sizeof(*value));
+	return true;
+}
+
+void sendToHost(const void* data, size_t size, enet_uint32 flags)
+{
+	if (!data || size == 0 || !clientHost || !serverPeer)
+		return;
+
+	ENetPacket* packet = enet_packet_create(data, size, flags);
+	if (!packet)
+	{
+		if (!g_send_failure_reported)
+			SetClientStatus("Client: could not allocate an outgoing network packet");
+		g_send_failure_reported = true;
+		return;
+	}
+
+	if (enet_peer_send(serverPeer, 0, packet) != 0)
+	{
+		// ENet takes ownership only when enet_peer_send succeeds.
+		enet_packet_destroy(packet);
+		if (!g_send_failure_reported)
+			SetClientStatus("Client: failed to queue a network packet");
+		g_send_failure_reported = true;
+		return;
+	}
+
+	g_send_failure_reported = false;
+}
+
+void sendToHostUnreliable(const void* data, size_t size)
+{
+	sendToHost(data, size, ENET_PACKET_FLAG_UNSEQUENCED);
+}
+
+void sendToHostReliable(const void* data, size_t size)
+{
+	sendToHost(data, size, ENET_PACKET_FLAG_RELIABLE);
 }
 
 void ProcessReceiveEvent(ENetPacket* packet)
 {
+	if (!HasPacketSize(packet, sizeof(SG_Header)))
+	{
+		SetClientStatus("Client: discarded an empty or truncated server packet");
+		return;
+	}
+
 	SG_Header* recvBuf = reinterpret_cast<SG_Header*>(packet->data);
-	int slot;
+	int slot = -1;
 
 	//printf("received packet with type %i\n",((struct SG_Header*)recvBuf)->type);
 	// switch will compile into a jmp table, no funcPtrs needed
@@ -135,7 +256,17 @@ void ProcessReceiveEvent(ENetPacket* packet)
 	{
 		case SG_ROOMS:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_MessageRooms)))
+			{
+				SetClientStatus("Client: discarded a truncated room-list packet");
+				return;
+			}
 			SG_MessageRooms* r = reinterpret_cast<SG_MessageRooms*>(recvBuf);
+			if (r->numRooms > 16)
+			{
+				SetClientStatus("Client: server sent an invalid room count");
+				return;
+			}
 
 			octr->ver_pc = GASMOXIAN_VER;
 			octr->ver_server = r->version;
@@ -186,7 +317,14 @@ void ProcessReceiveEvent(ENetPacket* packet)
 
 		case SG_ROOMTYPE:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_MessageRoomType)))
+			{
+				SetClientStatus("Client: discarded a truncated room-type packet");
+				return;
+			}
 			SG_MessageRoomType* r = reinterpret_cast<SG_MessageRoomType*>(recvBuf);
+			if (r->roomType > 2 || r->rTypeLocked > 1)
+				return;
 			octr->roomType = r->roomType;
 			octr->rTypelocked = r->rTypeLocked;
 			if (r->roomType == 2 && octr->rTypelocked == 0 && octr->CurrState == LAUNCH_PICK_ROOM)
@@ -199,6 +337,8 @@ void ProcessReceiveEvent(ENetPacket* packet)
 
 		case SG_ROOMTYPE_REJECTED:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_RoomTypeRejected)))
+				return;
 			SetClientStatus("Client: room type was rejected; returning to room list");
 			octr->serverLockIn2 = 0;
 			octr->roomType = 0;
@@ -209,6 +349,8 @@ void ProcessReceiveEvent(ENetPacket* packet)
 
 		case SG_PASSWORD_REJECTED:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_MessagePasswordRejected)))
+				return;
 			SetClientStatus("Client: wrong private-room password; returning to room list");
 			octr->serverLockIn2 = 0;
 			octr->roomType = 0;
@@ -223,7 +365,18 @@ void ProcessReceiveEvent(ENetPacket* packet)
 		// Assigned to room
 		case SG_NEWCLIENT:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_MessageClientStatus)))
+			{
+				SetClientStatus("Client: discarded a truncated player-assignment packet");
+				return;
+			}
 			SG_MessageClientStatus* r = reinterpret_cast<SG_MessageClientStatus*>(recvBuf);
+			if (!IsValidPlayerIndex(r->clientID) || r->numClientsTotal == 0 ||
+				r->numClientsTotal > MAX_NUM_PLAYERS)
+			{
+				SetClientStatus("Client: server sent an invalid player assignment");
+				return;
+			}
 
 			passwordSent = false;
 			octr->DriverID = r->clientID;
@@ -271,12 +424,17 @@ void ProcessReceiveEvent(ENetPacket* packet)
 
 		case SG_NAME:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_MessageName)))
+			{
+				SetClientStatus("Client: discarded a truncated player-name packet");
+				return;
+			}
 			SG_MessageName* r = reinterpret_cast<SG_MessageName*>(recvBuf);
 
 			int clientID = r->clientID;
-			if (clientID == octr->DriverID) break;
-			if (clientID < octr->DriverID) slot = clientID + 1;
-			if (clientID > octr->DriverID) slot = clientID;
+			if (r->numClientsTotal == 0 || r->numClientsTotal > MAX_NUM_PLAYERS ||
+				!TryGetRemotePlayerSlot(clientID, &slot))
+				break;
 
 			octr->NumDrivers = r->numClientsTotal;
 
@@ -288,7 +446,8 @@ void ProcessReceiveEvent(ENetPacket* packet)
 			if (r->name[0] == 0)
 			{
 				// make this player hold SQUARE
-				Gamepad* gamepad = (Gamepad*)&pBuf[(0x80096804 + (slot * 0x50)) & 0xffffff];
+				Gamepad* gamepad = (Gamepad*)&pBuf[RamOffset(g_client_game_addresses.gamepad_system +
+					static_cast<uint32_t>(slot) * 0x50u)];
 				gamepad->buttonsHeldCurrFrame = 0x20;
 				gamepad->buttonsTapped = 0;
 				gamepad->buttonsReleased = 0;
@@ -300,6 +459,8 @@ void ProcessReceiveEvent(ENetPacket* packet)
 
 		case SG_TRACK:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_MessageTrack)))
+				return;
 			SG_MessageTrack* r = reinterpret_cast<SG_MessageTrack*>(recvBuf);
 
 			unsigned char numLaps = (r->lapID * 2) + 1;
@@ -310,7 +471,7 @@ void ProcessReceiveEvent(ENetPacket* packet)
 				numLaps = lapValues[r->lapID - 4];
 
 			// set sdata->gGT->numLaps
-			unsigned char* numLapsV = (unsigned char*)&pBuf[(0x80096b20 + 0x1d33) & 0xffffff];
+			unsigned char* numLapsV = (unsigned char*)&pBuf[RamOffset(g_client_game_addresses.game_tracker + 0x1d33u)];
 			*numLapsV = numLaps;
 
 			octr->levelID = r->trackID;
@@ -320,10 +481,12 @@ void ProcessReceiveEvent(ENetPacket* packet)
 
 		case SG_SPECIAL:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_MessageSpecial)))
+				return;
 			SG_MessageSpecial* r = reinterpret_cast<SG_MessageSpecial*>(recvBuf);
 			memcpy(octr->gamemodes, r->gamemodes, sizeof(r->gamemodes));
 			octr->gamemodes[NORMAL] = true;
-			int* cheats = (int*)&pBuf[0x80096b28 & 0xffffff];
+			int* cheats = (int*)&pBuf[RamOffset(g_client_game_addresses.game_tracker + 0x8u)];
 			*cheats &= ~(0x100000 | 0x80000 | 0x400 | 0x80000 | 0x400000 | 0x8000000 | 0x10000);
 			if (octr->gamemodes[ICY_TRACKS])
 				*cheats |= 0x80000;
@@ -335,16 +498,17 @@ void ProcessReceiveEvent(ENetPacket* packet)
 
 		case SG_CHARACTER:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_MessageCharacter)))
+				return;
 			SG_MessageCharacter* r = reinterpret_cast<SG_MessageCharacter*>(recvBuf);
 
 			unsigned char clientID = r->clientID;
 			unsigned char characterID = r->characterID;
 
-			if (clientID == octr->DriverID) break;
-			if (clientID < octr->DriverID) slot = clientID + 1;
-			if (clientID > octr->DriverID) slot = clientID;
+			if (!TryGetRemotePlayerSlot(clientID, &slot)) break;
 
-			short* characterIDV = (short*)&pBuf[(0x80086e84 + (2 * slot)) & 0xffffff];
+			short* characterIDV = (short*)&pBuf[RamOffset(g_client_game_addresses.character_ids +
+				static_cast<uint32_t>(slot) * 2u)];
 			*characterIDV = characterID;
 			octr->boolLockedInCharacters[clientID] = r->boolLockedIn;
 
@@ -353,12 +517,12 @@ void ProcessReceiveEvent(ENetPacket* packet)
 
 		case SG_ENGINE:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_MessageEngine)))
+				return;
 			SG_MessageEngine* r = reinterpret_cast<SG_MessageEngine*>(recvBuf);
 			unsigned char clientID = r->clientID;
 			unsigned char engineID = r->enginetype;
-			if (clientID == octr->DriverID) break;
-			if (clientID < octr->DriverID) slot = clientID + 1;
-			if (clientID > octr->DriverID) slot = clientID;
+			if (!TryGetRemotePlayerSlot(clientID, &slot)) break;
 			octr->enginetype[slot] = (engineID > 3) ? 3 : engineID;
 			octr->boolLockedInEnginee[clientID] = r->boolLockedIn;
 			break;
@@ -366,6 +530,7 @@ void ProcessReceiveEvent(ENetPacket* packet)
 
 		case SG_STARTLOADING:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_Header))) return;
 			// variable reuse, wait a few frames,
 			// so screen updates with green names
 			octr->CountPressX = 0;
@@ -376,17 +541,19 @@ void ProcessReceiveEvent(ENetPacket* packet)
 
 		case SG_STARTRACE:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_Header))) return;
 			octr->CurrState = GAME_START_RACE;
 			break;
 		}
 
 		case SG_RACEDATA:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_EverythingKart)))
+				return;
 			if (octr->CurrState < GAME_WAIT_FOR_RACE)
 				break;
 
-			int sdata_Loading_stage =
-				*(int*)&pBuf[0x8008d0f8 & 0xffffff];
+			int sdata_Loading_stage = *(int*)&pBuf[RamOffset(g_client_game_addresses.loading_stage)];
 
 			if (sdata_Loading_stage != -1)
 				break;
@@ -394,12 +561,7 @@ void ProcessReceiveEvent(ENetPacket* packet)
 			SG_EverythingKart* r = reinterpret_cast<SG_EverythingKart*>(recvBuf);
 
 			int clientID = r->clientID;
-			if (clientID == octr->DriverID) break;
-			if (clientID < octr->DriverID) slot = clientID + 1;
-			if (clientID > octr->DriverID) slot = clientID;
-
-			//ps1ptr<Gamepad> gamepad = pBuf.at<Gamepad>(0x80096804 + (slot * 0x50), false); //do not prefetch so we can fetch concurrently
-			//ps1ptr<int> psxPtr = pBuf.at<int>(0x8009900c + (slot * 4), false); //do not prefetch so we can fetch concurrently
+			if (!TryGetRemotePlayerSlot(clientID, &slot)) break;
 
 			int curr = r->buttonHold;
 
@@ -426,7 +588,8 @@ void ProcessReceiveEvent(ENetPacket* packet)
 			// released
 			int rel = prev & ~curr;
 
-			Gamepad* gamepad = (Gamepad*)&pBuf[(0x80096804 + (slot * 0x50)) & 0xffffff];
+			Gamepad* gamepad = (Gamepad*)&pBuf[RamOffset(g_client_game_addresses.gamepad_system +
+				static_cast<uint32_t>(slot) * 0x50u)];
 			gamepad->buttonsHeldCurrFrame = curr;
 			gamepad->buttonsTapped = tap;
 			gamepad->buttonsReleased = rel;
@@ -443,8 +606,15 @@ void ProcessReceiveEvent(ENetPacket* packet)
 
 			buttonPrev[slot] = curr;
 
-			int psxPtr = *(int*)&pBuf[(0x8009900c + (slot * 4)) & 0xffffff];
-			psxPtr &= 0xffffff;
+			uint32_t player_address = 0;
+			const uint32_t driver_entry_address = g_client_game_addresses.game_tracker + 0x24ECu +
+				static_cast<uint32_t>(slot) * 4u;
+			if (!ReadRamWord(driver_entry_address, &player_address) || !IsRamRangeValid(player_address, 0x3e4))
+			{
+				SetClientStatus("Client: ignored race data with an invalid player RAM pointer");
+				break;
+			}
+			const size_t psxPtr = RamOffset(player_address);
 
 			// lossless compression, bottom byte is never used,
 			// cause psx renders with 3 bytes, and top byte
@@ -480,12 +650,12 @@ void ProcessReceiveEvent(ENetPacket* packet)
 
 		case SG_WEAPON:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_MessageWeapon)))
+				return;
 			SG_MessageWeapon* r = reinterpret_cast<SG_MessageWeapon*>(recvBuf);
 
 			int clientID = r->clientID;
-			if (clientID == octr->DriverID) break;
-			if (clientID < octr->DriverID) slot = clientID + 1;
-			if (clientID > octr->DriverID) slot = clientID;
+			if (!TryGetRemotePlayerSlot(clientID, &slot)) break;
 
 			octr->Shoot[slot].boolNow = 1;
 			octr->Shoot[slot].Weapon = r->weapon;
@@ -496,6 +666,7 @@ void ProcessReceiveEvent(ENetPacket* packet)
 
 		case SG_WARPCLOCK:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_MessageWarpclock))) return;
 			SG_MessageWarpclock* r = reinterpret_cast<SG_MessageWarpclock*>(recvBuf);
 			prev_warpclock = r->warpclock;
 			if (octr->warpclock != prev_warpclock)
@@ -505,6 +676,7 @@ void ProcessReceiveEvent(ENetPacket* packet)
 
 		case SG_FINISHTIMER:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_MessageFinishTimer))) return;
 			SG_MessageFinishTimer* r = reinterpret_cast<SG_MessageFinishTimer*>(recvBuf);
 			if (r->finishracetimer != prev_finishtimer)
 			{
@@ -516,15 +688,17 @@ void ProcessReceiveEvent(ENetPacket* packet)
 
 		case SG_ENDRACE:
 		{
+			if (!HasPacketSize(packet, sizeof(SG_MessageEndRace)))
+				return;
 			SG_MessageEndRace* r = reinterpret_cast<SG_MessageEndRace*>(recvBuf);
 
 			int clientID = r->clientID;
-			if (clientID == octr->DriverID) break;
-			if (clientID < octr->DriverID) slot = clientID + 1;
-			if (clientID > octr->DriverID) slot = clientID;
+			if (!TryGetRemotePlayerSlot(clientID, &slot) || octr->numDriversEnded >= MAX_NUM_PLAYERS)
+				break;
 
 			// make this player hold SQUARE
-			Gamepad* gamepad = (Gamepad*)&pBuf[(0x80096804 + (slot * 0x50)) & 0xffffff];
+			Gamepad* gamepad = (Gamepad*)&pBuf[RamOffset(g_client_game_addresses.gamepad_system +
+				static_cast<uint32_t>(slot) * 0x50u)];
 			gamepad->buttonsHeldCurrFrame = 0x20;
 			gamepad->buttonsTapped = 0;
 			gamepad->buttonsReleased = 0;
@@ -550,7 +724,9 @@ void ProcessNewMessages()
 	if (clientHost == 0)
 		return;
 
-	while (enet_host_service(clientHost, &event, 0) > 0)
+	bool disconnect_host = false;
+	int service_result = 0;
+	while ((service_result = enet_host_service(clientHost, &event, 0)) > 0)
 	{
 		switch (event.type)
 		{
@@ -566,10 +742,39 @@ void ProcessNewMessages()
 			// to go the lobby browser
 			octr->CurrState = -1;
 			serverPeer = nullptr;
+			octr->boolClientBusy = 0;
+			octr->serverLockIn1 = 0;
+			octr->serverLockIn2 = 0;
+			disconnect_host = true;
 			break;
 
 		default:
 			break;
+		}
+		if (disconnect_host)
+			break;
+	}
+
+	if (service_result < 0)
+	{
+		SetClientStatus("Client: ENet failed while servicing the server connection");
+		disconnect_host = true;
+		if (octr)
+		{
+			octr->CurrState = -1;
+			octr->boolClientBusy = 0;
+			octr->serverLockIn1 = 0;
+			octr->serverLockIn2 = 0;
+		}
+	}
+
+	if (disconnect_host)
+	{
+		serverPeer = nullptr;
+		if (clientHost)
+		{
+			enet_host_destroy(clientHost);
+			clientHost = nullptr;
 		}
 	}
 }
@@ -587,27 +792,15 @@ void ProcessNewMessages()
 	if (show_name == true) printf(" Welcome to Gasmoxian %s!\n", name);
 }
 
-void StartAnimation()
-{
-	char spinner_chars[] = "|/-\\";
-	static int spinner_length = sizeof(spinner_chars) - 1; // exclude the NULL terminator
-	static int i = 0;
-
-	printf("\b%c", spinner_chars[i]); // '\b' moves the cursor back one position
-	fflush(stdout); // ensure the output is printed immediately
-
-	i = (i + 1) % spinner_length;
-}
-
-void StopAnimation()
-{
-	printf("\b \b\n"); // clear the spinner character when done
-	fflush(stdout); // ensure the output is printed immediately
-}
+// The original desktop spinner writes on every client tick. On Android printf
+// maps to logcat, so that produced hundreds of log entries per second without
+// any user-visible value; connection progress is exposed through client status.
+void StartAnimation() {}
+void StopAnimation() {}
 
 void DisconSELECT()
 {
-	int hold = *(int*)&pBuf[(0x80096804 + 0x10) & 0xffffff];
+	int hold = *(int*)&pBuf[RamOffset(g_client_game_addresses.gamepad_system + 0x10u)];
 
 	if ((hold & 0x2000) != 0)
 	{
@@ -615,8 +808,14 @@ void DisconSELECT()
 		// just in case client isnt disconnected
 		StopAnimation();
 		printf("Client: Disconnected (ID: DSELECT)...  ");
-		enet_peer_disconnect_now(serverPeer, 0);
-		serverPeer = 0;
+			if (serverPeer)
+				enet_peer_disconnect_now(serverPeer, 0);
+			serverPeer = nullptr;
+			if (clientHost)
+			{
+				enet_host_destroy(clientHost);
+				clientHost = nullptr;
+			}
 
 		octr->autoRetryJoinRoomIndex = -1;
 		// to go the lobby browser
@@ -685,10 +884,15 @@ void AppendEndpoint(std::vector<ServerEndpoint>& endpoints, const char* host, en
 
 bool WaitForConnectKeepingPs1Alive(ENetHost* host, ENetEvent* event, int total_ms)
 {
-	const int slice_ms = 100;
-	int waited_ms = 0;
-	while (g_client_running.load() && waited_ms < total_ms)
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(0, total_ms));
+	while (g_client_running.load())
 	{
+		const auto now = std::chrono::steady_clock::now();
+		if (now >= deadline)
+			break;
+		const auto remaining_ms = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+		const enet_uint32 service_timeout = static_cast<enet_uint32>(std::clamp<long long>(remaining_ms, 1LL, 100LL));
+
 		if (octr)
 		{
 			octr->windowsClientSync++;
@@ -697,9 +901,24 @@ bool WaitForConnectKeepingPs1Alive(ENetHost* host, ENetEvent* event, int total_m
 			if (octr->CurrState == LAUNCH_ENTER_PID)
 				octr->CurrState = LAUNCH_PICK_SERVER;
 		}
-		if (enet_host_service(host, event, slice_ms) > 0 && event->type == ENET_EVENT_TYPE_CONNECT)
-			return true;
-		waited_ms += slice_ms;
+			const int service_result = enet_host_service(host, event, service_timeout);
+			if (service_result < 0)
+			{
+				SetClientStatus("Client: ENet failed during connection setup");
+				return false;
+			}
+			if (service_result > 0)
+			{
+				if (event->type == ENET_EVENT_TYPE_CONNECT)
+					return true;
+				if (event->type == ENET_EVENT_TYPE_DISCONNECT)
+				{
+					SetClientStatus("Client: server rejected or closed the connection");
+					return false;
+				}
+				if (event->type == ENET_EVENT_TYPE_RECEIVE && event->packet)
+					enet_packet_destroy(event->packet);
+			}
 	}
 	return false;
 }
@@ -715,14 +934,14 @@ void StatePC_Launch_PickServer()
 
 	// quit if disconnected, but not loaded
 	// back into the selection screen yet
-	int gGT_levelID = *(int*)&pBuf[(0x80096b20 + 0x1a10) & 0xffffff];
+	int gGT_levelID = *(int*)&pBuf[RamOffset(g_client_game_addresses.game_tracker + 0x1a10u)];
 
 	// must be in cutscene level to see country selector
 	if (gGT_levelID != LOBBY_LEVEL_ID)
 		return;
 
 	// quit if in loading screen (force-reconnect)
-	int sdata_Loading_stage = *(int*)&pBuf[0x8008d0f8 & 0xffffff];
+	int sdata_Loading_stage = *(int*)&pBuf[RamOffset(g_client_game_addresses.loading_stage)];
 
 	if (sdata_Loading_stage != -1)
 		return;
@@ -732,7 +951,12 @@ void StatePC_Launch_PickServer()
 		//when it dc's it ends up here. Either this is causing the enet dc or the client is bugged to call this function again when it shouldn't
 		printf("Disconnecting from old server...\n");
 		enet_peer_disconnect_now(serverPeer, 0);
-		serverPeer = 0;
+		serverPeer = nullptr;
+	}
+	if (clientHost)
+	{
+		enet_host_destroy(clientHost);
+		clientHost = nullptr;
 	}
 
 	// return now if the server selection hasn't been selected yet
@@ -770,7 +994,6 @@ void StatePC_Launch_PickServer()
 			return;
 		}
 		snprintf(dns_string, sizeof(dns_string), "%s", host.c_str());
-		enet_address_set_host(&addr, dns_string);
 		addr.port = static_cast<enet_uint16>(configured_port > 0 ? configured_port : 64001);
 		localServer = true;
 		snprintf(ip, sizeof(ip), "%s", host.c_str());
@@ -801,15 +1024,7 @@ void StatePC_Launch_PickServer()
 				addr.port = GASMOXIAN_PUBLIC_PORT;
 				break;
 		}
-		enet_address_set_host(&addr, dns_string);
 		localServer = false;
-	}
-
-	if (serverPeer != 0)
-	{
-		printf("NON-`null` enet server peer during server connection (case 2), disconnecting from old server...\n");
-		enet_peer_disconnect_now(serverPeer, 0);
-		serverPeer = 0;
 	}
 
 	ENetEvent event;
@@ -841,7 +1056,8 @@ void StatePC_Launch_PickServer()
 		if (clientHost == NULL)
 		{
 			fprintf(stderr, "Error: Failed to create an ENet client host!\n");
-			return;
+				SetClientStatus("Client: could not create an ENet client host");
+				break;
 		}
 
 		if (enet_address_set_host(&addr, endpoint.host) != 0)
@@ -867,13 +1083,14 @@ void StatePC_Launch_PickServer()
 			continue;
 		}
 
-		const int connect_timeout_ms = localServer ? 5000 : 5000;
+			constexpr int connect_timeout_ms = 5000;
 		if (WaitForConnectKeepingPs1Alive(clientHost, &event, connect_timeout_ms))
 		{
 			StopAnimation();
 			printf("Client: Successfully connected!  ");
 			SetClientStatusFmt("Client: connected to %s:%d", endpoint.host, endpoint.port);
 			connected = true;
+				g_send_failure_reported = false;
 			break;
 		}
 
@@ -912,9 +1129,6 @@ void StatePC_Launch_PickServer()
 		octr->frames_unsynced = 0;
 		return;
 	}
-
-	// 5 seconds
-	enet_peer_timeout(serverPeer, 1000000, 1000000, 5000);
 
 	octr->DriverID = -1;
 	octr->CurrState = LAUNCH_PICK_ROOM;
@@ -1040,7 +1254,7 @@ void StatePC_Lobby_HostTrackPick()
 		numLaps = lapValues[mt.lapID - 4];
 
 	// sdata->gGT->numLaps
-	unsigned char* numLapsV = (unsigned char*)&pBuf[(0x80096b20 + 0x1d33) & 0xffffff];
+	unsigned char* numLapsV = (unsigned char*)&pBuf[RamOffset(g_client_game_addresses.game_tracker + 0x1d33u)];
 	*numLapsV = numLaps;
 
 	sendToHostReliable(&mt, sizeof(CG_MessageTrack));
@@ -1079,7 +1293,7 @@ void StatePC_Lobby_CharacterPick()
 	mc.type = CG_CHARACTER;
 
 	// data.characterIDs[0]
-	char* characterID = (char*)&pBuf[0x80086e84 & 0xffffff];
+	char* characterID = (char*)&pBuf[RamOffset(g_client_game_addresses.character_ids)];
 	mc.characterID = *characterID;
 
 	mc.boolLockedIn = octr->boolLockedInCharacters[octr->DriverID];
@@ -1144,7 +1358,7 @@ void SendEverything()
 	cg.type = CG_RACEDATA;
 
 	// === Position ===
-	int hold = *(int*)&pBuf[(0x80096804 + 0x10) & 0xffffff];
+	int hold = *(int*)&pBuf[RamOffset(g_client_game_addresses.gamepad_system + 0x10u)];
 
 	// lossless compression, bottom byte is never used,
 	// cause psx renders with 3 bytes, and top byte
@@ -1160,8 +1374,11 @@ void SendEverything()
 	cg.buttonHold = (unsigned char)hold;
 
 	// === Position ===
-	int psxPtr = *(int*)&pBuf[0x8009900c & 0xffffff];
-	psxPtr &= 0xffffff;
+	uint32_t player_address = 0;
+	if (!ReadRamWord(g_client_game_addresses.game_tracker + 0x24ECu, &player_address) ||
+		!IsRamRangeValid(player_address, 0x3e4))
+		return;
+	const size_t psxPtr = RamOffset(player_address);
 
 	// lossless compression, bottom byte is never used,
 	// cause psx renders with 3 bytes, and top byte
@@ -1209,7 +1426,7 @@ void SendEverything()
 
 void StatePC_Game_WaitForRace()
 {
-	int gGT_gameMode1 = *(int*)&pBuf[(0x80096b20 + 0x0) & 0xffffff];
+	int gGT_gameMode1 = *(int*)&pBuf[RamOffset(g_client_game_addresses.game_tracker)];
 
 	if (
 		// only send once
@@ -1235,19 +1452,6 @@ void StatePC_Game_StartRace()
 {
 	SendEverything();
 
-	// not using this special event
-#if 0
-	int gGT_levelID = *(int*)&pBuf[(0x80096b20 + 0x1a10) & 0xffffff];
-
-	octr.refresh();
-	// Friday demo mode camera
-	if (octr.get()->special == 3)
-		if ((*gGT_levelID.get()) < 18)
-		{
-			short* val = (short*)&pBuf[0x80098028 & 0xffffff];
-			*val = 0x20;
-		}
-#endif
 }
 
 clock_t timeStart;
@@ -1255,10 +1459,16 @@ void StatePC_Game_EndRace()
 {
 	if (!boolAlreadySent_EndRace)
 	{
+			uint32_t player_address = 0;
+			constexpr size_t END_RACE_DRIVER_BYTES = DRIVER_BESTLAP_OFFSET + sizeof(int);
+			if (!ReadRamWord(g_client_game_addresses.game_tracker + 0x24ECu, &player_address) ||
+				!IsRamRangeValid(player_address, END_RACE_DRIVER_BYTES))
+		{
+			SetClientStatus("Client: cannot send finish data because the player RAM pointer is invalid");
+			return;
+		}
+			const size_t psxPtr = RamOffset(player_address);
 		boolAlreadySent_EndRace = 1;
-
-		int psxPtr = *(int*)&pBuf[0x8009900c & 0xffffff];
-		psxPtr &= 0xffffff;
 
 		CG_MessageEndRace cg = { 0 };
 		cg.type = CG_ENDRACE;
@@ -1272,10 +1482,13 @@ void StatePC_Game_EndRace()
 		sendToHostReliable(&cg, sizeof(CG_MessageEndRace));
 
 		// end race for yourself
-		octr->raceStats[octr->numDriversEnded].slot = 0;
-		octr->raceStats[octr->numDriversEnded].finalTime = courseTime;
-		octr->raceStats[octr->numDriversEnded].bestLap = bestLapTime;
-		octr->numDriversEnded++;
+		if (octr->numDriversEnded < MAX_NUM_PLAYERS)
+		{
+			octr->raceStats[octr->numDriversEnded].slot = 0;
+			octr->raceStats[octr->numDriversEnded].finalTime = courseTime;
+			octr->raceStats[octr->numDriversEnded].bestLap = bestLapTime;
+			octr->numDriversEnded++;
+		}
 
 		// if you finished last
 		timeStart = clock();
@@ -1397,31 +1610,76 @@ void AndroidClientMain(char* ram, std::string player_name)
 
 extern "C" void OnlineCtrClientStart(char* ram, const char* player_name)
 {
-    if (g_client_running.exchange(true))
+    std::lock_guard<std::mutex> thread_lock(g_thread_mutex);
+    if (g_client_running.load())
         return;
-    g_client_thread = std::thread(AndroidClientMain, ram, std::string(player_name ? player_name : "Player"));
+    if (g_client_thread.joinable())
+        g_client_thread.join();
+    {
+        std::lock_guard<std::mutex> config_lock(g_config_mutex);
+        g_client_game_addresses = g_configured_game_addresses;
+    }
+    if (!g_client_game_addresses.valid)
+    {
+        SetClientStatus("Client: online mode is unavailable for this CTR ROM region");
+        return;
+    }
+    if (!ram)
+    {
+        SetClientStatus("Client: cannot start without game RAM");
+        return;
+    }
+    g_client_running.store(true);
+    try
+    {
+        g_client_thread = std::thread(AndroidClientMain, ram, std::string(player_name ? player_name : "Player"));
+    }
+    catch (const std::exception& exception)
+    {
+        g_client_running.store(false);
+        SetClientStatusFmt("Client: failed to start worker thread: %s", exception.what());
+    }
 }
 
-extern "C" void OnlineCtrClientConfigure(const char* private_server_host, int private_server_port, int network_mode)
+extern "C" void OnlineCtrClientConfigure(const char* private_server_host, int private_server_port, int network_mode,
+                                          int game_region)
 {
-    std::lock_guard<std::mutex> lock(g_config_mutex);
-    g_private_server_host = private_server_host ? private_server_host : "";
-    g_private_server_port = (private_server_port > 0 && private_server_port <= 65535) ? private_server_port : 64001;
-    g_network_mode = network_mode;
-    if (!g_private_server_host.empty())
-        SetClientStatusFmt("Client: private server configured: %s:%d", g_private_server_host.c_str(), g_private_server_port);
+    const GameMemoryAddresses addresses = GetGameMemoryAddressesForRegion(game_region);
+    std::string configured_host;
+    int configured_port = 64001;
+    {
+        std::lock_guard<std::mutex> lock(g_config_mutex);
+        g_private_server_host = private_server_host ? private_server_host : "";
+        g_private_server_port = (private_server_port > 0 && private_server_port <= 65535) ? private_server_port : 64001;
+        g_network_mode = network_mode;
+        g_configured_game_addresses = addresses;
+        configured_host = g_private_server_host;
+        configured_port = g_private_server_port;
+    }
+    if (!addresses.valid)
+        SetClientStatus("Client: online mode is unavailable for this CTR ROM region");
+    else if (!configured_host.empty())
+        SetClientStatusFmt("Client: private server configured: %s:%d (%s)", configured_host.c_str(), configured_port,
+                           addresses.region_name);
+    else
+        SetClientStatusFmt("Client: configured for %s", addresses.region_name);
 }
 
 extern "C" void OnlineCtrClientStop()
 {
-    if (!g_client_running.exchange(false))
-        return;
+    std::lock_guard<std::mutex> thread_lock(g_thread_mutex);
+    g_client_running.store(false);
     if (g_client_thread.joinable())
-        g_client_thread.join();
+    {
+        if (g_client_thread.get_id() != std::this_thread::get_id())
+            g_client_thread.join();
+    }
 }
 
-extern "C" const char* OnlineCtrClientGetStatus()
+extern "C" void OnlineCtrClientCopyStatus(char* buffer, unsigned int buffer_size)
 {
+    if (!buffer || buffer_size == 0)
+        return;
     std::lock_guard<std::mutex> lock(g_status_mutex);
-    return g_client_status.c_str();
+    snprintf(buffer, buffer_size, "%s", g_client_status.c_str());
 }

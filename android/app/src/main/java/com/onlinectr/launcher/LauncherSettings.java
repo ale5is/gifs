@@ -36,6 +36,9 @@ final class LauncherSettings {
     boolean showTouchControls;
     String privateServerHost;
     int privateServerPort;
+    int graphicsPreset;
+    int gameRegion;
+    boolean gameRegionDetected;
 
     static LauncherSettings load(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -69,8 +72,11 @@ final class LauncherSettings {
         settings.showTouchControls = prefs.getBoolean("show_touch_controls", true);
         settings.privateServerHost = prefs.getString("private_server_host", "");
         settings.privateServerPort = prefs.getInt("private_server_port", 64001);
+        settings.gameRegion = prefs.getInt("game_region", -1);
+        settings.gameRegionDetected = prefs.getBoolean("game_region_detected", false);
+        SharedPreferences duckPrefs = context.getSharedPreferences("duckstation_settings", Context.MODE_PRIVATE);
+        settings.graphicsPreset = Math.max(0, Math.min(2, duckPrefs.getInt("graphics_preset", 1)));
         if (settings.biosPath.isEmpty()) {
-            SharedPreferences duckPrefs = context.getSharedPreferences("duckstation_settings", Context.MODE_PRIVATE);
             settings.biosPath = duckPrefs.getString("bios_path", "");
             settings.biosName = settings.biosPath.isEmpty() ? "" : "Selected in DuckStation";
         }
@@ -107,6 +113,8 @@ final class LauncherSettings {
                 .putBoolean("show_touch_controls", showTouchControls)
                 .putString("private_server_host", privateServerHost == null ? "" : privateServerHost)
                 .putInt("private_server_port", privateServerPort <= 0 ? 64001 : privateServerPort)
+                .putInt("game_region", gameRegion)
+                .putBoolean("game_region_detected", gameRegionDetected)
                 .apply();
     }
 }

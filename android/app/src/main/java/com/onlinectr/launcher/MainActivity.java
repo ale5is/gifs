@@ -53,6 +53,8 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -570,14 +572,26 @@ public final class MainActivity extends Activity {
         language.setSelection(selectedLanguage);
         layout.addView(label(tr("Application language:", "Idioma de la aplicación:")));
         layout.addView(language);
-        layout.addView(label(tr("The selected language is also applied to the game. Arabic and Japanese follow the PC launcher and use English in-game.",
-                "El idioma seleccionado también se aplica al juego. Árabe y japonés siguen el launcher de PC y usan inglés dentro del juego.")));
+        layout.addView(label(tr("The selected language is applied after a supported CTR ROM region is detected. Arabic and Japanese use English in-game.",
+                "El idioma elegido se aplica al detectar una región CTR compatible. Árabe y japonés usan inglés dentro del juego.")));
+
+        Spinner graphicsQuality = new Spinner(this);
+        String[] graphicsPresets = "es".equals(settings.language)
+                ? new String[]{"Rendimiento (1x)", "Equilibrado (2x)", "Alta calidad (3x)"}
+                : new String[]{"Performance (1x)", "Balanced (2x)", "High quality (3x)"};
+        graphicsQuality.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, graphicsPresets));
+        graphicsQuality.setSelection(Math.max(0, Math.min(2, settings.graphicsPreset)));
+        layout.addView(label(tr("Graphics quality", "Calidad gráfica")));
+        layout.addView(graphicsQuality);
+        layout.addView(label(tr("Higher quality increases GPU and memory use. Applied on next game start.",
+                "La calidad alta consume más GPU y memoria. Se aplica al iniciar el juego.")));
+        layout.addView(label(tr("Detected game region", "Región detectada del juego") + ": " + gameRegionLabel()));
 
         CheckBox showTouch = checkBox(tr("Show touch controls", "Mostrar controles táctiles"), settings.showTouchControls);
         layout.addView(showTouch);
 
         Button touchLayout = new Button(this);
-        touchLayout.setText(tr("Configure touch controls", "Configurar controles táctiles"));
+        touchLayout.setText(tr("Edit touch layout", "Editar diseño táctil"));
         touchLayout.setOnClickListener(view -> showTouchControlsDialog());
         layout.addView(touchLayout);
 
@@ -619,7 +633,7 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         new AlertDialog.Builder(this)
-                .setTitle(tr("Gasmoxian Settings", "Ajustes de Gasmoxian"))
+                .setTitle(tr("Gasmoxian Options", "Opciones de Gasmoxian"))
                 .setView(scrollView)
                 .setPositiveButton(tr("Save and Close", "Guardar y cerrar"), (dialog, which) -> {
                     settings.name = sanitizePlayerName(nameInput.getText().toString());
@@ -630,6 +644,7 @@ public final class MainActivity extends Activity {
                     settings.fastBoot = fastBoot.isChecked();
                     settings.fullscreen = fullscreen.isChecked();
                     settings.showTouchControls = showTouch.isChecked();
+                    settings.graphicsPreset = graphicsQuality.getSelectedItemPosition();
                     settings.duckStationTarget = "embedded";
                     settings.save(this);
                     saveEmbeddedDuckStationSettings();
@@ -649,60 +664,93 @@ public final class MainActivity extends Activity {
         content.setPadding(dp(18), dp(8), dp(18), dp(8));
         content.setBackgroundColor(Color.rgb(6, 29, 18));
 
-        SeekBar size = addTouchSetting(content, tr("Button size", "Tamaño de los botones"), 50, 150, settings.touchSizePercent, "%");
-        SeekBar opacity = addTouchSetting(content, tr("Button opacity", "Opacidad de los botones"), 10, 100, settings.touchOpacityPercent, "%");
-        SeekBar moveX = addTouchSetting(content, tr("Movement pad · horizontal", "Cruceta · horizontal"), -15, 15, settings.touchMoveOffsetX, "%");
-        SeekBar moveY = addTouchSetting(content, tr("Movement pad · vertical", "Cruceta · vertical"), -15, 15, settings.touchMoveOffsetY, "%");
-        SeekBar faceX = addTouchSetting(content, tr("Action buttons · horizontal", "Botones de acción · horizontal"), -15, 15, settings.touchFaceOffsetX, "%");
-        SeekBar faceY = addTouchSetting(content, tr("Action buttons · vertical", "Botones de acción · vertical"), -15, 15, settings.touchFaceOffsetY, "%");
-        SeekBar shoulderX = addTouchSetting(content, tr("Shoulder buttons · horizontal", "Gatillos · horizontal"), -15, 15, settings.touchShoulderOffsetX, "%");
-        SeekBar shoulderY = addTouchSetting(content, tr("Shoulder buttons · vertical", "Gatillos · vertical"), -15, 15, settings.touchShoulderOffsetY, "%");
-        SeekBar centerX = addTouchSetting(content, tr("Start / Select · horizontal", "Start / Select · horizontal"), -15, 15, settings.touchCenterOffsetX, "%");
-        SeekBar centerY = addTouchSetting(content, tr("Start / Select · vertical", "Start / Select · vertical"), -15, 15, settings.touchCenterOffsetY, "%");
+        final int[] original = {
+                settings.touchSizePercent, settings.touchOpacityPercent,
+                settings.touchMoveOffsetX, settings.touchMoveOffsetY,
+                settings.touchFaceOffsetX, settings.touchFaceOffsetY,
+                settings.touchShoulderOffsetX, settings.touchShoulderOffsetY,
+                settings.touchCenterOffsetX, settings.touchCenterOffsetY
+        };
+        Runnable restoreOriginal = () -> {
+            settings.touchSizePercent = original[0];
+            settings.touchOpacityPercent = original[1];
+            settings.touchMoveOffsetX = original[2];
+            settings.touchMoveOffsetY = original[3];
+            settings.touchFaceOffsetX = original[4];
+            settings.touchFaceOffsetY = original[5];
+            settings.touchShoulderOffsetX = original[6];
+            settings.touchShoulderOffsetY = original[7];
+            settings.touchCenterOffsetX = original[8];
+            settings.touchCenterOffsetY = original[9];
+        };
+        content.addView(label(tr("Drag a control group in the preview to move it.",
+                "Arrastrá cada grupo en la vista previa para moverlo.")));
+        TouchLayoutEditorView editor = new TouchLayoutEditorView(this, settings);
+        editor.setAlpha(settings.touchOpacityPercent / 100f);
+        content.addView(editor, new LinearLayout.LayoutParams(-1, -2));
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(content);
-        new AlertDialog.Builder(this)
-                .setTitle(tr("Touch controls", "Controles táctiles"))
-                .setView(scroll)
-                .setPositiveButton(tr("Save", "Guardar"), (dialog, which) -> {
-                    settings.touchSizePercent = size.getProgress() + 50;
-                    settings.touchOpacityPercent = opacity.getProgress() + 10;
-                    settings.touchMoveOffsetX = moveX.getProgress() - 15;
-                    settings.touchMoveOffsetY = moveY.getProgress() - 15;
-                    settings.touchFaceOffsetX = faceX.getProgress() - 15;
-                    settings.touchFaceOffsetY = faceY.getProgress() - 15;
-                    settings.touchShoulderOffsetX = shoulderX.getProgress() - 15;
-                    settings.touchShoulderOffsetY = shoulderY.getProgress() - 15;
-                    settings.touchCenterOffsetX = centerX.getProgress() - 15;
-                    settings.touchCenterOffsetY = centerY.getProgress() - 15;
-                    settings.save(this);
-                    saveEmbeddedDuckStationSettings();
-                    Toast.makeText(this, tr("Touch layout saved", "Diseño táctil guardado"), Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton(tr("Cancel", "Cancelar"), null)
-                .show();
-    }
-
-    private SeekBar addTouchSetting(LinearLayout parent, String title, int min, int max, int value, String suffix) {
-        TextView heading = label(title);
-        parent.addView(heading);
-        TextView valueText = label(value + suffix);
-        valueText.setPadding(0, 0, 0, dp(2));
-        parent.addView(valueText);
-        SeekBar seek = new SeekBar(this);
-        seek.setMax(max - min);
-        seek.setProgress(Math.max(0, Math.min(max - min, value - min)));
-        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        TextView sizeLabel = label(tr("Button size", "Tamaño de botones") + ": " + settings.touchSizePercent + "%");
+        content.addView(sizeLabel);
+        SeekBar size = new SeekBar(this);
+        size.setMax(100);
+        size.setProgress(settings.touchSizePercent - 50);
+        size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                int current = progress + min;
-                valueText.setText(current + suffix);
+                settings.touchSizePercent = progress + 50;
+                sizeLabel.setText(tr("Button size", "Tamaño de botones") + ": " + settings.touchSizePercent + "%");
+                editor.invalidate();
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        parent.addView(seek);
-        return seek;
+        content.addView(size);
+
+        TextView opacityLabel = label(tr("Button opacity", "Opacidad de botones") + ": " + settings.touchOpacityPercent + "%");
+        content.addView(opacityLabel);
+        SeekBar opacity = new SeekBar(this);
+        opacity.setMax(90);
+        opacity.setProgress(settings.touchOpacityPercent - 10);
+        opacity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                settings.touchOpacityPercent = progress + 10;
+                opacityLabel.setText(tr("Button opacity", "Opacidad de botones") + ": " + settings.touchOpacityPercent + "%");
+                editor.setAlpha(settings.touchOpacityPercent / 100f);
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        content.addView(opacity);
+
+        Button reset = new Button(this);
+        reset.setText(tr("Reset layout", "Restablecer diseño"));
+        reset.setOnClickListener(view -> {
+            settings.touchMoveOffsetX = settings.touchMoveOffsetY = 0;
+            settings.touchFaceOffsetX = settings.touchFaceOffsetY = 0;
+            settings.touchShoulderOffsetX = settings.touchShoulderOffsetY = 0;
+            settings.touchCenterOffsetX = settings.touchCenterOffsetY = 0;
+            settings.touchSizePercent = 100;
+            settings.touchOpacityPercent = 78;
+            size.setProgress(50);
+            opacity.setProgress(68);
+            editor.setAlpha(0.78f);
+            editor.invalidate();
+        });
+        content.addView(reset);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        AlertDialog editorDialog = new AlertDialog.Builder(this)
+                .setTitle(tr("Visual touch layout editor", "Editor visual de controles táctiles"))
+                .setView(scroll)
+                .setPositiveButton(tr("Save", "Guardar"), (dialog, which) -> {
+                    settings.save(this);
+                    saveEmbeddedDuckStationSettings();
+                    Toast.makeText(this, tr("Touch layout saved", "Diseño táctil guardado"), Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(tr("Cancel", "Cancelar"), (dialog, which) -> restoreOriginal.run())
+                .create();
+        editorDialog.setOnCancelListener(dialog -> restoreOriginal.run());
+        editorDialog.show();
     }
 
     private void showPrivateServerDialog() {
@@ -930,6 +978,11 @@ public final class MainActivity extends Activity {
             try {
                 if (!hasCtrBackup()) {
                     validateCtrDisc(resolvePatchableRomUri(settings.gameRomUri));
+                    settings.save(this);
+                } else if (!settings.gameRegionDetected) {
+                    File backupBin = new File(new File(getFilesDir(), "ctr_backup"), "CTR.bin");
+                    updateGameRegion(scanFile(backupBin, CTR_SCAN_LIMIT));
+                    settings.save(this);
                 }
                 validatePs1Bios(new File(settings.biosPath));
             } catch (Exception exception) {
@@ -1239,11 +1292,22 @@ public final class MainActivity extends Activity {
             throw new IllegalStateException("That file does not look like a real PlayStation disc image. Select a clean CTR BIN or a CUE that points to its matching BIN.");
         }
 
+        updateGameRegion(scan);
+
         if (scan.containsAny(CTR_DISC_MARKERS)) {
             log("CTR disc accepted by CTR marker check: " + name);
         } else {
             log("PS1 disc accepted for CTR patch test: " + name);
         }
+    }
+
+    private void updateGameRegion(ScanResult scan) {
+        settings.gameRegion = scan == null ? -1 : scan.detectCtrRegion();
+        settings.gameRegionDetected = settings.gameRegion >= 1 && settings.gameRegion <= 3;
+        if (settings.gameRegion == 1) log("Detected CTR region: NTSC-U (SCUS_944.26)");
+        else if (settings.gameRegion == 2) log("Detected CTR region: PAL (SCES_021.05)");
+        else if (settings.gameRegion == 3) log("Detected CTR region: NTSC-J (SCPS_101.18)");
+        else log("CTR region could not be identified safely; in-game language override will be skipped", true);
     }
 
     private Uri resolvePatchableRomUri(Uri uri) throws Exception {
@@ -1345,7 +1409,13 @@ public final class MainActivity extends Activity {
 
     private ScanResult scanStream(InputStream in, int maxBytes) throws Exception {
         byte[] buffer = new byte[1024 * 1024];
-        StringBuilder ascii = new StringBuilder(256 * 1024);
+        String[] markers = new String[PS1_BIOS_MARKERS.length + CTR_DISC_MARKERS.length];
+        System.arraycopy(PS1_BIOS_MARKERS, 0, markers, 0, PS1_BIOS_MARKERS.length);
+        System.arraycopy(CTR_DISC_MARKERS, 0, markers, PS1_BIOS_MARKERS.length, CTR_DISC_MARKERS.length);
+        int maxMarkerLength = 1;
+        for (String marker : markers) maxMarkerLength = Math.max(maxMarkerLength, marker.length());
+        Set<String> foundMarkers = new HashSet<>();
+        String markerTail = "";
         boolean[] seenBytes = new boolean[256];
         int first = -1;
         boolean allSame = true;
@@ -1357,6 +1427,7 @@ public final class MainActivity extends Activity {
             if (read == -1) {
                 break;
             }
+            StringBuilder chunkAscii = new StringBuilder(read);
             for (int i = 0; i < read; i++) {
                 int value = buffer[i] & 0xFF;
                 if (first < 0) {
@@ -1369,40 +1440,55 @@ public final class MainActivity extends Activity {
                     uniqueByteCount++;
                 }
                 if (value >= 32 && value <= 126) {
-                    ascii.append((char) value);
+                    chunkAscii.append((char) value);
                 } else {
-                    ascii.append(' ');
+                    chunkAscii.append(' ');
                 }
             }
-            if (ascii.length() > 512 * 1024) {
-                ascii.delete(0, ascii.length() - 256 * 1024);
+            String combined = markerTail + chunkAscii;
+            String lower = combined.toLowerCase(Locale.US);
+            for (String marker : markers) {
+                String normalized = marker.toLowerCase(Locale.US);
+                if (!foundMarkers.contains(normalized) && lower.contains(normalized)) {
+                    foundMarkers.add(normalized);
+                }
             }
+            int keep = Math.max(0, maxMarkerLength - 1);
+            markerTail = combined.substring(Math.max(0, combined.length() - keep));
             total += read;
         }
-        return new ScanResult(total, first >= 0 && allSame, uniqueByteCount, ascii.toString());
+        return new ScanResult(total, first >= 0 && allSame, uniqueByteCount, foundMarkers);
     }
 
     private static final class ScanResult {
         final int bytesRead;
         final boolean allSameByte;
         final int uniqueByteCount;
-        final String ascii;
+        final Set<String> foundMarkers;
 
-        ScanResult(int bytesRead, boolean allSameByte, int uniqueByteCount, String ascii) {
+        ScanResult(int bytesRead, boolean allSameByte, int uniqueByteCount, Set<String> foundMarkers) {
             this.bytesRead = bytesRead;
             this.allSameByte = allSameByte;
             this.uniqueByteCount = uniqueByteCount;
-            this.ascii = ascii == null ? "" : ascii;
+            this.foundMarkers = foundMarkers == null ? new HashSet<>() : new HashSet<>(foundMarkers);
         }
 
         boolean containsAny(String[] markers) {
-            String lower = ascii.toLowerCase(Locale.US);
             for (String marker : markers) {
-                if (lower.contains(marker.toLowerCase(Locale.US))) {
+                if (foundMarkers.contains(marker.toLowerCase(Locale.US))) {
                     return true;
                 }
             }
             return false;
+        }
+
+        int detectCtrRegion() {
+            boolean usa = foundMarkers.contains("scus_944.26");
+            boolean europe = foundMarkers.contains("sces_021.05");
+            boolean japan = foundMarkers.contains("scps_101.18");
+            int matches = (usa ? 1 : 0) + (europe ? 1 : 0) + (japan ? 1 : 0);
+            if (matches != 1) return -1;
+            return usa ? 1 : europe ? 2 : 3;
         }
     }
 
@@ -1414,6 +1500,14 @@ public final class MainActivity extends Activity {
             return settings.gameRomName;
         }
         return settings.gameRomUri.toString();
+    }
+
+    private String gameRegionLabel() {
+        if (!settings.gameRegionDetected) return tr("Not detected yet", "Todavía no detectada");
+        if (settings.gameRegion == 1) return "NTSC-U / SCUS";
+        if (settings.gameRegion == 2) return "PAL / SCES";
+        if (settings.gameRegion == 3) return "NTSC-J / SCPS";
+        return tr("Unknown; in-game language will not be forced", "Desconocida; no se forzará el idioma del juego");
     }
 
     private String selectedBiosLabel() {
@@ -1465,7 +1559,9 @@ public final class MainActivity extends Activity {
                 .putInt("touch_center_y", settings.touchCenterOffsetY)
                 .putBoolean("fast_boot", settings.fastBoot)
                 .putBoolean("fullscreen", settings.fullscreen)
+                .putInt("graphics_preset", settings.graphicsPreset)
                 .putString("player_name", sanitizePlayerName(settings.name))
+                .putInt("game_region", settings.gameRegion)
                 .putString("private_server_host", settings.privateServerHost == null ? "" : settings.privateServerHost)
                 .putInt("private_server_port", settings.privateServerPort <= 0 ? 64001 : settings.privateServerPort)
                 .putInt("network_mode", settings.networkMode)

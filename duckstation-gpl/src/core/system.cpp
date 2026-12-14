@@ -1994,17 +1994,40 @@ void System::Execute()
       case State::Running:
       {
         s_system_executing = true;
+        struct SystemExecutionFlagReset
+        {
+          ~SystemExecutionFlagReset() { s_system_executing = false; }
+        };
+        [[maybe_unused]] SystemExecutionFlagReset execution_flag_reset;
 
         // TODO: Purge reset/restore
         g_gpu->RestoreDeviceContext();
         TimingEvents::CommitLeftoverTicks();
 
         if (s_rewind_load_counter >= 0)
+        {
           DoRewind();
+#ifdef __ANDROID__
+          // Loading a rewind state may replace guest RAM and the GPU context;
+          // refresh both before applying language/input and control requests.
+          g_gpu->RestoreDeviceContext();
+          Host::PumpMessagesOnCPUThread();
+          if (s_state != State::Running)
+            continue;
+#endif
+        }
         else
+        {
+          // Apply Android input and core-thread requests after the GPU context
+          // is restored and the previous frame's input polling has completed.
+#ifdef __ANDROID__
+          Host::PumpMessagesOnCPUThread();
+          if (s_state != State::Running)
+            continue;
+#endif
           CPU::Execute();
+        }
 
-        s_system_executing = false;
         continue;
       }
 
@@ -2076,7 +2099,9 @@ void System::FrameDone()
       // For runahead, poll input early, that way we can use the remainder of this frame to replay.
       // *technically* this means higher input latency (by less than a frame), but runahead itself
       // counter-acts that.
+#ifndef __ANDROID__
       Host::PumpMessagesOnCPUThread();
+#endif
       InputManager::PollSources();
       g_gpu->RestoreDeviceContext();
       CheckForAndExitExecution();
@@ -2184,7 +2209,9 @@ void System::FrameDone()
   // Input poll already done above
   if (s_runahead_frames == 0)
   {
+#ifndef __ANDROID__
     Host::PumpMessagesOnCPUThread();
+#endif
     InputManager::PollSources();
     CheckForAndExitExecution();
   }
@@ -4792,7 +4819,9 @@ void System::DoRewind()
   }
 
   InvalidateDisplay();
+#ifndef __ANDROID__
   Host::PumpMessagesOnCPUThread();
+#endif
   Internal::IdlePollUpdate();
 
   Throttle(Common::Timer::GetCurrentValue());

@@ -749,7 +749,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         String[] gameLanguageNames = {"English", "Español", "Italiano", "Português", "العربية", "Deutsch", "日本語"};
         String gameLanguageDescription = "ar".equals(selectedLanguage) || "ja".equals(selectedLanguage)
                 ? ui("The PC launcher uses English in-game for Arabic and Japanese.", "El launcher de PC utiliza inglés en el juego para árabe y japonés.")
-                : ui("Linked to the application language and applied through game memory.", "Vinculado al idioma de la aplicación y aplicado mediante la memoria del juego.");
+                : ui("Linked to the application language; the ROM region must be detected first.", "Vinculado al idioma de la aplicación; primero debe detectarse la región de la ROM.");
         layout.addView(label(ui("Game language", "Idioma del juego") + ": " + gameLanguageNames[
                 "es".equals(selectedLanguage) ? 1 : "it".equals(selectedLanguage) ? 2 : "pt".equals(selectedLanguage) ? 3 :
                         "ar".equals(selectedLanguage) ? 4 : "de".equals(selectedLanguage) ? 5 : "ja".equals(selectedLanguage) ? 6 : 0]));
@@ -1073,12 +1073,14 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                     settings.stretchDisplay,
                     settings.showTouchControls,
                     settings.gameLanguage,
+                    settings.gameRegion,
                     settings.graphicsPreset,
                     controlMapper.serialize());
             DuckStationBridge.configureClient(
                     settings.privateServerHost == null ? "" : settings.privateServerHost,
                     settings.privateServerPort <= 0 ? 64001 : settings.privateServerPort,
-                    settings.networkMode);
+                    settings.networkMode,
+                    settings.gameRegion);
         } catch (Throwable throwable) {
             android.util.Log.e("OnlineCTRDuckStation", "configure failed", throwable);
         }
