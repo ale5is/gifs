@@ -33,6 +33,11 @@ constexpr const char* GASMOXIAN_ASIA_HOST = "38.47.191.253";
 std::atomic_bool g_client_running{false};
 std::thread g_client_thread;
 std::mutex g_thread_mutex;
+// The game CPU and the ENet worker both touch the guest RAM/OnlineCTR overlay.
+// Serialize those accesses; the worker drops this lock around blocking network
+// waits so a DNS/connect timeout can never freeze emulation.
+std::mutex g_guest_ram_mutex;
+thread_local std::unique_lock<std::mutex>* g_current_ram_lock = nullptr;
 std::mutex g_status_mutex;
 std::string g_client_status = "stopped";
 std::mutex g_config_mutex;
@@ -51,6 +56,30 @@ struct GameMemoryAddresses
 GameMemoryAddresses g_configured_game_addresses;
 GameMemoryAddresses g_client_game_addresses;
 bool g_send_failure_reported = false;
+
+void UnlockGuestRamForNetworkWait()
+{
+	if (g_current_ram_lock && g_current_ram_lock->owns_lock())
+		g_current_ram_lock->unlock();
+}
+
+bool LockGuestRamAfterNetworkWait()
+{
+	if (!g_current_ram_lock)
+		return false;
+	while (g_client_running.load())
+	{
+		if (g_current_ram_lock->try_lock())
+		{
+			if (g_client_running.load())
+				return true;
+			g_current_ram_lock->unlock();
+			return false;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	return false;
+}
 
 GameMemoryAddresses GetGameMemoryAddressesForRegion(int region)
 {
@@ -901,24 +930,27 @@ bool WaitForConnectKeepingPs1Alive(ENetHost* host, ENetEvent* event, int total_m
 			if (octr->CurrState == LAUNCH_ENTER_PID)
 				octr->CurrState = LAUNCH_PICK_SERVER;
 		}
-			const int service_result = enet_host_service(host, event, service_timeout);
-			if (service_result < 0)
+		UnlockGuestRamForNetworkWait();
+		const int service_result = enet_host_service(host, event, service_timeout);
+		if (!LockGuestRamAfterNetworkWait())
+			return false;
+		if (service_result < 0)
+		{
+			SetClientStatus("Client: ENet failed during connection setup");
+			return false;
+		}
+		if (service_result > 0)
+		{
+			if (event->type == ENET_EVENT_TYPE_CONNECT)
+				return true;
+			if (event->type == ENET_EVENT_TYPE_DISCONNECT)
 			{
-				SetClientStatus("Client: ENet failed during connection setup");
+				SetClientStatus("Client: server rejected or closed the connection");
 				return false;
 			}
-			if (service_result > 0)
-			{
-				if (event->type == ENET_EVENT_TYPE_CONNECT)
-					return true;
-				if (event->type == ENET_EVENT_TYPE_DISCONNECT)
-				{
-					SetClientStatus("Client: server rejected or closed the connection");
-					return false;
-				}
-				if (event->type == ENET_EVENT_TYPE_RECEIVE && event->packet)
-					enet_packet_destroy(event->packet);
-			}
+			if (event->type == ENET_EVENT_TYPE_RECEIVE && event->packet)
+				enet_packet_destroy(event->packet);
+		}
 	}
 	return false;
 }
@@ -1056,11 +1088,15 @@ void StatePC_Launch_PickServer()
 		if (clientHost == NULL)
 		{
 			fprintf(stderr, "Error: Failed to create an ENet client host!\n");
-				SetClientStatus("Client: could not create an ENet client host");
-				break;
+			SetClientStatus("Client: could not create an ENet client host");
+			break;
 		}
 
-		if (enet_address_set_host(&addr, endpoint.host) != 0)
+		UnlockGuestRamForNetworkWait();
+		const int dns_result = enet_address_set_host(&addr, endpoint.host);
+		if (!LockGuestRamAfterNetworkWait() || !g_client_running.load())
+			return;
+		if (dns_result != 0)
 		{
 			SetClientStatusFmt("Client: DNS failed for %s", endpoint.host);
 			enet_host_destroy(clientHost);
@@ -1083,7 +1119,7 @@ void StatePC_Launch_PickServer()
 			continue;
 		}
 
-			constexpr int connect_timeout_ms = 5000;
+		constexpr int connect_timeout_ms = 5000;
 		if (WaitForConnectKeepingPs1Alive(clientHost, &event, connect_timeout_ms))
 		{
 			StopAnimation();
@@ -1093,6 +1129,8 @@ void StatePC_Launch_PickServer()
 				g_send_failure_reported = false;
 			break;
 		}
+		if (!g_client_running.load())
+			return;
 
 		StopAnimation();
 		printf("Error: Failed to connect to %s:%d...  ", endpoint.host, endpoint.port);
@@ -1527,23 +1565,44 @@ void (*ClientState[]) () = {
 
 void FrameStallAndroid()
 {
-    if (octr)
+    bool server_selection_active = false;
     {
-        octr->readyToSend = 0;
-        if (octr->CurrState <= LAUNCH_PICK_SERVER)
-        {
-            usleep(1000);
+        std::unique_lock<std::mutex> ram_lock(g_guest_ram_mutex, std::defer_lock);
+        while (g_client_running.load() && !ram_lock.try_lock())
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (!ram_lock.owns_lock())
             return;
+        if (octr)
+        {
+            octr->readyToSend = 0;
+            server_selection_active = octr->CurrState <= LAUNCH_PICK_SERVER;
         }
+        ram_lock.unlock();
     }
-    usleep(16000);
+    usleep(server_selection_active ? 1000 : 16000);
 }
 
 void AndroidClientMain(char* ram, std::string player_name)
 {
+    std::unique_lock<std::mutex> ram_lock(g_guest_ram_mutex, std::defer_lock);
+    while (g_client_running.load() && !ram_lock.try_lock())
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (!ram_lock.owns_lock())
+    {
+        g_client_running.store(false);
+        return;
+    }
+    if (!g_client_running.load())
+    {
+        ram_lock.unlock();
+        return;
+    }
+    g_current_ram_lock = &ram_lock;
     pBuf = ram;
     if (!pBuf)
     {
+        g_current_ram_lock = nullptr;
+        ram_lock.unlock();
         SetClientStatus("Client: DuckStation RAM is unavailable");
         g_client_running.store(false);
         return;
@@ -1559,14 +1618,26 @@ void AndroidClientMain(char* ram, std::string player_name)
 
     if (enet_initialize() != 0)
     {
+        g_current_ram_lock = nullptr;
+        ram_lock.unlock();
         SetClientStatus("Client: Failed to initialize ENet");
         g_client_running.store(false);
         return;
     }
 
+    ram_lock.unlock();
     bool logged_boot_sync = false;
     while (g_client_running.load())
     {
+        while (g_client_running.load() && !ram_lock.try_lock())
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (!ram_lock.owns_lock())
+            break;
+        if (!g_client_running.load())
+        {
+            ram_lock.unlock();
+            break;
+        }
         octr->windowsClientSync++;
         if (octr->IsBootedPS1 && octr->CurrState == LAUNCH_ENTER_PID)
         {
@@ -1588,9 +1659,21 @@ void AndroidClientMain(char* ram, std::string player_name)
         if (octr->CurrState >= 0 && octr->CurrState < NUM_STATES)
             ClientState[octr->CurrState]();
 
+        // A blocking DNS/connect wait may abandon the RAM lock when shutdown
+        // is requested. Do not process packets or unlock a lock we no longer own.
+        if (!ram_lock.owns_lock() || !g_client_running.load())
+        {
+            if (ram_lock.owns_lock())
+                ram_lock.unlock();
+            break;
+        }
+
         ProcessNewMessages();
+        ram_lock.unlock();
         FrameStallAndroid();
     }
+
+    g_current_ram_lock = nullptr;
 
     if (serverPeer)
     {
@@ -1607,6 +1690,16 @@ void AndroidClientMain(char* ram, std::string player_name)
 }
 
 } // namespace
+
+extern "C" void OnlineCtrClientLockGuestRam()
+{
+	g_guest_ram_mutex.lock();
+}
+
+extern "C" void OnlineCtrClientUnlockGuestRam()
+{
+	g_guest_ram_mutex.unlock();
+}
 
 extern "C" void OnlineCtrClientStart(char* ram, const char* player_name)
 {

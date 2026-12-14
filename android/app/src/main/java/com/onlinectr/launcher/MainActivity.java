@@ -136,21 +136,23 @@ public final class MainActivity extends Activity {
                 {"Close", "Chiudi", "Fechar", "إغلاق", "Schließen", "閉じる"},
                 {"Private Server", "Server privato", "Servidor privado", "خادم خاص", "Privater Server", "プライベートサーバー"},
                 {"Credits", "Crediti", "Créditos", "الاعتمادات", "Mitwirkende", "クレジット"},
-                {"The selected language is also applied to the game. Arabic and Japanese follow the PC launcher and use English in-game.",
-                        "La lingua selezionata viene applicata anche al gioco. Arabo e giapponese seguono il launcher PC e usano l'inglese nel gioco.",
-                        "O idioma selecionado também é aplicado ao jogo. Árabe e japonês seguem o launcher de PC e usam inglês no jogo.",
-                        "يتم تطبيق اللغة المحددة على اللعبة أيضًا. يتبع العربية واليابانية مشغل الكمبيوتر ويستخدمان الإنجليزية داخل اللعبة.",
-                        "Die ausgewählte Sprache wird auch im Spiel verwendet. Arabisch und Japanisch folgen dem PC-Launcher und nutzen Englisch im Spiel.",
-                        "選択した言語はゲームにも適用されます。アラビア語と日本語はPCランチャーと同様にゲーム内では英語になります。"}
+                {"The current Gasmoxian patch supports clean NTSC-U ROMs only; PAL and NTSC-J need separate patches. Arabic and Japanese use English in-game.",
+                        "La modifica Gasmoxian attuale supporta solo ROM NTSC-U pulite; PAL e NTSC-J richiedono patch separate. Arabo e giapponese usano l'inglese nel gioco.",
+                        "O patch atual do Gasmoxian aceita apenas ROMs NTSC-U limpas; PAL e NTSC-J precisam de patches separados. Árabe e japonês usam inglês no jogo.",
+                        "يدعم تصحيح Gasmoxian الحالي ملفات ROM النظيفة NTSC-U فقط؛ تحتاج PAL وNTSC-J إلى تصحيحات منفصلة. تستخدم العربية واليابانية الإنجليزية داخل اللعبة.",
+                        "Der aktuelle Gasmoxian-Patch unterstützt nur saubere NTSC-U-ROMs; PAL und NTSC-J benötigen separate Patches. Arabisch und Japanisch verwenden Englisch im Spiel.",
+                        "現在のGasmoxianパッチはクリーンなNTSC-U ROMのみ対応します。PALとNTSC-Jには別のパッチが必要です。アラビア語と日本語はゲーム内で英語になります。"}
         };
         String[] keys = {"Options", "Start", "Exit", "Player Name:", "Touch Movement:", "Application language:",
                 "Show touch controls", "Configure touch controls", "Fast Boot", "Fullscreen", "Gasmoxian Settings",
                 "Save and Close", "Cancel", "Button size", "Button opacity", "Touch controls", "Save", "Close", "Private Server", "Credits",
-                "The selected language is also applied to the game. Arabic and Japanese follow the PC launcher and use English in-game."};
+                "The current Gasmoxian patch supports clean NTSC-U ROMs only; PAL and NTSC-J need separate patches. Arabic and Japanese use English in-game."};
         for (int i = 0; i < keys.length; i++) {
             if (keys[i].equals(english)) {
-                int languageIndex = "it".equals(language) ? 0 : "pt".equals(language) ? 1
-                        : "ar".equals(language) ? 2 : "de".equals(language) ? 3 : 4;
+                // Translation rows are [English, Italian, Portuguese, Arabic,
+                // German, Japanese]; English and Spanish are handled above.
+                int languageIndex = "it".equals(language) ? 1 : "pt".equals(language) ? 2
+                        : "ar".equals(language) ? 3 : "de".equals(language) ? 4 : 5;
                 return translations[i][languageIndex];
             }
         }
@@ -572,8 +574,8 @@ public final class MainActivity extends Activity {
         language.setSelection(selectedLanguage);
         layout.addView(label(tr("Application language:", "Idioma de la aplicación:")));
         layout.addView(language);
-        layout.addView(label(tr("The selected language is applied after a supported CTR ROM region is detected. Arabic and Japanese use English in-game.",
-                "El idioma elegido se aplica al detectar una región CTR compatible. Árabe y japonés usan inglés dentro del juego.")));
+        layout.addView(label(tr("The current Gasmoxian patch supports clean NTSC-U ROMs only; PAL and NTSC-J need separate patches. Arabic and Japanese use English in-game.",
+                "El parche actual de Gasmoxian solo admite ROM NTSC-U limpias; PAL y NTSC-J necesitan parches separados. Árabe y japonés usan inglés en el juego.")));
 
         Spinner graphicsQuality = new Spinner(this);
         String[] graphicsPresets = "es".equals(settings.language)
@@ -984,6 +986,7 @@ public final class MainActivity extends Activity {
                     updateGameRegion(scanFile(backupBin, CTR_SCAN_LIMIT));
                     settings.save(this);
                 }
+                requireSupportedGasmoxianRegion();
                 validatePs1Bios(new File(settings.biosPath));
             } catch (Exception exception) {
                 showStartError("Selected Files Not Accepted", exception.getMessage());
@@ -1292,6 +1295,10 @@ public final class MainActivity extends Activity {
             throw new IllegalStateException("That file does not look like a real PlayStation disc image. Select a clean CTR BIN or a CUE that points to its matching BIN.");
         }
 
+        int detectedRegion = scan.detectCtrRegion();
+        if (detectedRegion != 1) {
+            throw new IllegalStateException(gasmoxianRegionRequirement(detectedRegion));
+        }
         updateGameRegion(scan);
 
         if (scan.containsAny(CTR_DISC_MARKERS)) {
@@ -1305,9 +1312,25 @@ public final class MainActivity extends Activity {
         settings.gameRegion = scan == null ? -1 : scan.detectCtrRegion();
         settings.gameRegionDetected = settings.gameRegion >= 1 && settings.gameRegion <= 3;
         if (settings.gameRegion == 1) log("Detected CTR region: NTSC-U (SCUS_944.26)");
-        else if (settings.gameRegion == 2) log("Detected CTR region: PAL (SCES_021.05)");
-        else if (settings.gameRegion == 3) log("Detected CTR region: NTSC-J (SCPS_101.18)");
-        else log("CTR region could not be identified safely; in-game language override will be skipped", true);
+        else if (settings.gameRegion == 2) log("Detected CTR region: PAL (SCES_021.05); current Gasmoxian patch does not support PAL", true);
+        else if (settings.gameRegion == 3) log("Detected CTR region: NTSC-J (SCPS_101.18); current Gasmoxian patch does not support NTSC-J", true);
+        else log("CTR region could not be identified safely; current Gasmoxian patch requires NTSC-U", true);
+    }
+
+    private void requireSupportedGasmoxianRegion() {
+        if (!settings.gameRegionDetected || settings.gameRegion != 1) {
+            throw new IllegalStateException(gasmoxianRegionRequirement(settings.gameRegion));
+        }
+    }
+
+    private String gasmoxianRegionRequirement(int region) {
+        if (region == 2) {
+            return "The current Gasmoxian xdelta patch targets a clean NTSC-U CTR ROM (SCUS_944.26). PAL ROMs need a separate verified patch and are not supported by this build.";
+        }
+        if (region == 3) {
+            return "The current Gasmoxian xdelta patch targets a clean NTSC-U CTR ROM (SCUS_944.26). NTSC-J ROMs need a separate verified patch and are not supported by this build.";
+        }
+        return "The current Gasmoxian xdelta patch requires a clean, identifiable NTSC-U CTR ROM (SCUS_944.26). The selected disc region could not be verified.";
     }
 
     private Uri resolvePatchableRomUri(Uri uri) throws Exception {
@@ -1504,10 +1527,10 @@ public final class MainActivity extends Activity {
 
     private String gameRegionLabel() {
         if (!settings.gameRegionDetected) return tr("Not detected yet", "Todavía no detectada");
-        if (settings.gameRegion == 1) return "NTSC-U / SCUS";
-        if (settings.gameRegion == 2) return "PAL / SCES";
-        if (settings.gameRegion == 3) return "NTSC-J / SCPS";
-        return tr("Unknown; in-game language will not be forced", "Desconocida; no se forzará el idioma del juego");
+        if (settings.gameRegion == 1) return "NTSC-U / SCUS — Gasmoxian patch supported";
+        if (settings.gameRegion == 2) return "PAL / SCES — unsupported by current patch";
+        if (settings.gameRegion == 3) return "NTSC-J / SCPS — unsupported by current patch";
+        return tr("Unknown; current patch requires NTSC-U", "Desconocida; el parche actual requiere NTSC-U");
     }
 
     private String selectedBiosLabel() {

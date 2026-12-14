@@ -106,6 +106,9 @@ if(ONLINECTR_LINK_DUCKSTATION_CORE)
   add_subdirectory("${DUCKSTATION_ROOT}/src/common" "${CMAKE_CURRENT_BINARY_DIR}/duckstation-common" EXCLUDE_FROM_ALL)
   add_subdirectory("${DUCKSTATION_ROOT}/src/util" "${CMAKE_CURRENT_BINARY_DIR}/duckstation-util" EXCLUDE_FROM_ALL)
   add_subdirectory("${DUCKSTATION_ROOT}/src/core" "${CMAKE_CURRENT_BINARY_DIR}/duckstation-core" EXCLUDE_FROM_ALL)
+  # System::Execute is compiled in the core target, so propagate the Android
+  # guest-RAM lock integration define to that target as well as the bridge.
+  target_compile_definitions(core PRIVATE ONLINECTR_DUCKSTATION_CORE_LINK=1)
   add_subdirectory("${DUCKSTATION_ROOT}/src/scmversion" "${CMAKE_CURRENT_BINARY_DIR}/duckstation-scmversion" EXCLUDE_FROM_ALL)
   target_include_directories(util PRIVATE "${DUCKSTATION_ROOT}/android")
 

@@ -746,13 +746,23 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         layout.addView(renderer);
 
         String selectedLanguage = getSharedPreferences("onlinectr_settings", MODE_PRIVATE).getString("language", "es");
-        String[] gameLanguageNames = {"English", "Español", "Italiano", "Português", "العربية", "Deutsch", "日本語"};
-        String gameLanguageDescription = "ar".equals(selectedLanguage) || "ja".equals(selectedLanguage)
-                ? ui("The PC launcher uses English in-game for Arabic and Japanese.", "El launcher de PC utiliza inglés en el juego para árabe y japonés.")
-                : ui("Linked to the application language; the ROM region must be detected first.", "Vinculado al idioma de la aplicación; primero debe detectarse la región de la ROM.");
-        layout.addView(label(ui("Game language", "Idioma del juego") + ": " + gameLanguageNames[
-                "es".equals(selectedLanguage) ? 1 : "it".equals(selectedLanguage) ? 2 : "pt".equals(selectedLanguage) ? 3 :
-                        "ar".equals(selectedLanguage) ? 4 : "de".equals(selectedLanguage) ? 5 : "ja".equals(selectedLanguage) ? 6 : 0]));
+        String gameLanguageName = "es".equals(selectedLanguage) ? "Español"
+                : "it".equals(selectedLanguage) ? "Italiano"
+                : "pt".equals(selectedLanguage) ? "Português"
+                : "de".equals(selectedLanguage) ? "Deutsch" : "English";
+        String gameLanguageDescription;
+        if (settings.gameRegion != 1) {
+            gameLanguageDescription = ui(
+                    "The current Gasmoxian patch supports NTSC-U only; PAL and NTSC-J require separate patch builds.",
+                    "El parche actual de Gasmoxian solo admite NTSC-U; PAL y NTSC-J necesitan compilaciones de parche separadas.");
+        } else if ("ar".equals(selectedLanguage) || "ja".equals(selectedLanguage)) {
+            gameLanguageDescription = ui("The PC launcher uses English in-game for Arabic and Japanese.",
+                    "El launcher de PC utiliza inglés en el juego para árabe y japonés.");
+        } else {
+            gameLanguageDescription = ui("Linked to the application language for the NTSC-U Gasmoxian patch.",
+                    "Vinculado al idioma de la aplicación para el parche Gasmoxian NTSC-U.");
+        }
+        layout.addView(label(ui("Game language", "Idioma del juego") + ": " + gameLanguageName));
         layout.addView(label(gameLanguageDescription));
 
         Spinner graphics = new Spinner(this);

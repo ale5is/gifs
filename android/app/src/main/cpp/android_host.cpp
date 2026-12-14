@@ -369,21 +369,13 @@ bool GetGasmoxianLanguageAddresses(int region, GasmoxianLanguageAddresses* addre
   if (!addresses)
     return false;
 
-  // CTR-ModSDK regionsEXE.h documents different SDATA/BSS layouts per retail region.
-  // Keep these region IDs aligned with GetGameMemoryAddressesForRegion() in
-  // onlinectr_client_android.cpp; both tables are selected from detectCtrRegion().
-  // USA addresses are explicit; PAL and NTSC-J are derived from the matching
-  // region offsets for bookmarkID/mainGameState and boolUseDisc/unused_8008d700.
+  // The Gasmoxian PC launcher contract writes the mod's language selector at
+  // 0x8008D700 and documents a clean NTSC-U ROM patch. Do not extrapolate that
+  // reserved SDATA slot to PAL/NTSC-J without their corresponding patch builds.
   switch (region)
   {
     case 1: // SCUS_944.26, UsaRetail
       *addresses = {UINT32_C(0x8008D0F4), UINT32_C(0x8008D700), "NTSC-U"};
-      return true;
-    case 2: // SCES_021.05, EurRetail
-      *addresses = {UINT32_C(0x8008D48C), UINT32_C(0x8008DAB4), "PAL"};
-      return true;
-    case 3: // SCPS_101.18, JpnRetail
-      *addresses = {UINT32_C(0x80090500), UINT32_C(0x80090B28), "NTSC-J"};
       return true;
     default:
       return false;
@@ -406,11 +398,29 @@ void ProcessCoreThreadControlRequests()
 #endif
 }
 
+#ifdef ONLINECTR_DUCKSTATION_CORE_LINK
+extern "C" void OnlineCtrClientLockGuestRam();
+extern "C" void OnlineCtrClientUnlockGuestRam();
+
+class OnlineCtrGuestRamLock
+{
+public:
+  OnlineCtrGuestRamLock() { OnlineCtrClientLockGuestRam(); }
+  ~OnlineCtrGuestRamLock() { OnlineCtrClientUnlockGuestRam(); }
+  OnlineCtrGuestRamLock(const OnlineCtrGuestRamLock&) = delete;
+  OnlineCtrGuestRamLock& operator=(const OnlineCtrGuestRamLock&) = delete;
+};
+#endif
+
 void ApplyGasmoxianLanguageOverride()
 {
 #ifdef ONLINECTR_DUCKSTATION_CORE_LINK
-  if (s_has_language_addresses)
+  // The PC launcher waits for mainGameState, writes the selected language once,
+  // and then leaves the game's language state alone. Avoid polling guest RAM on
+  // every emulation frame after the write has been verified.
+  if (s_has_language_addresses && !s_language_verified_once)
   {
+    OnlineCtrGuestRamLock guest_ram_lock;
     u32 game_state = 0;
     if (CPU::SafeReadMemoryWord(s_language_addresses.main_game_state, &game_state) && game_state != 0)
     {
@@ -517,8 +527,11 @@ const char* GetControllerName(ControllerType type)
 void ConfigureBaseSettingsLocked(SettingsInterface& si)
 {
   si.SetStringValue("GPU", "Renderer", Settings::GetRendererName(GetConfiguredRendererLocked()));
-  si.SetBoolValue("GPU", "DisableShaderCache", true);
-  si.SetBoolValue("GPU", "UseThread", false);
+  // Keep DuckStation's shader cache enabled. Disabling it forces shaders to be
+  // recompiled instead of reusing cached pipelines, causing avoidable stutter.
+  si.SetBoolValue("GPU", "DisableShaderCache", false);
+  // Retain the GPU worker so CPU emulation and GPU submission can overlap.
+  si.SetBoolValue("GPU", "UseThread", true);
   const int graphics_preset = std::clamp(s_graphics_preset, 0, 2);
   si.SetIntValue("GPU", "ResolutionScale", graphics_preset + 1);
   si.SetStringValue("GPU", "TextureFilter", graphics_preset == 0 ? "Nearest" : "Bilinear");
@@ -548,13 +561,18 @@ void ConfigureBaseSettingsLocked(SettingsInterface& si)
   si.SetBoolValue("Cheats", "LoadCheatsFromDatabase", false);
   si.SetStringValue("CPU", "ExecutionMode", "Recompiler");
   si.SetStringValue("CPU", "FastmemMode", "LUT");
-  si.SetBoolValue("CPU", "OverclockEnable", true);
-  si.SetIntValue("CPU", "OverclockNumerator", 4);
+  // Guest CPU overclocking is not a host-performance optimization. A 4x guest
+  // clock can alter game timing and online synchronization, so keep stock PS1
+  // timing unless a game-specific profile is explicitly validated.
+  si.SetBoolValue("CPU", "OverclockEnable", false);
+  si.SetIntValue("CPU", "OverclockNumerator", 1);
   si.SetIntValue("CPU", "OverclockDenominator", 1);
   si.SetBoolValue("CPU", "RecompilerMemoryExceptions", false);
   si.SetBoolValue("CPU", "RecompilerBlockLinking", true);
   si.SetBoolValue("CPU", "RecompilerICache", false);
-  si.SetUIntValue("CDROM", "ReadSpeedup", 10);
+  // Read speedup changes emulated CD timing (10 means 20x effective speed),
+  // not Android storage throughput. Keep stock timing for CTR compatibility.
+  si.SetUIntValue("CDROM", "ReadSpeedup", 1);
   si.SetUIntValue("CDROM", "SeekSpeedup", 0);
   si.SetBoolValue("CDROM", "DisableSpeedupOnMDEC", false);
   si.SetBoolValue("BIOS", "PatchFastBoot", s_fast_boot);
@@ -785,8 +803,8 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   }
   else
   {
-    SetCoreStatus("Gasmoxian language override skipped: unknown game region");
-    AppendPersistentLog("Gasmoxian game language override skipped: unsupported/unknown CTR ROM region\n");
+    SetCoreStatus("Gasmoxian language override unavailable for this ROM region");
+    AppendPersistentLog("Gasmoxian game language override skipped: the verified PC language patch contract is NTSC-U only\n");
   }
   bool execution_threw = false;
   std::string execution_error_status;
@@ -1607,9 +1625,13 @@ void CheckForSettingsChanges(const Settings& old_settings) {}
 #endif
 void OnSystemStarting() { s_core_state.store(static_cast<int>(System::GetState())); }
 void OnSystemStarted() { s_core_state.store(static_cast<int>(System::GetState())); }
-#ifndef ONLINECTR_DUCKSTATION_GPL
-void OnSystemStopping() { s_core_state.store(static_cast<int>(System::GetState())); }
+void OnSystemStopping()
+{
+  s_core_state.store(static_cast<int>(System::GetState()));
+#ifdef ONLINECTR_DUCKSTATION_CORE_LINK
+  OnlineCtrClientStop();
 #endif
+}
 void OnSystemDestroyed()
 {
   s_paused.store(false);
@@ -1674,7 +1696,7 @@ void OnPerformanceCountersUpdated() {}
 void OnGameChanged(const std::string& disc_path, const std::string& game_serial, const std::string& game_name) {}
 void AddFixedInputBindings(SettingsInterface& si) {}
 void CommitBaseSettingChanges() {}
-void FrameDone() { ApplyGasmoxianLanguageOverride(); }
+void FrameDone() {}
 void OnInputDeviceConnected(std::string_view identifier, std::string_view device_name) {}
 void OnInputDeviceDisconnected(InputBindingKey key, std::string_view identifier) {}
 bool ShouldPreferHostFileSelector()

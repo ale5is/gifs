@@ -97,6 +97,11 @@ void ReleaseGPUDevice();
 /// Called at the end of the frame, before presentation.
 void FrameDone();
 
+#ifdef __ANDROID__
+/// Called before system teardown so Android can stop workers that reference guest RAM.
+void OnSystemStopping();
+#endif
+
 namespace Internal {
 /// Retrieves the base settings layer. Must call with lock held.
 SettingsInterface* GetBaseSettingsLayer();

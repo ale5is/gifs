@@ -98,6 +98,23 @@ Log_SetChannel(System);
 #include "pine_server.h"
 #endif
 
+#if defined(__ANDROID__) && defined(ONLINECTR_DUCKSTATION_CORE_LINK)
+extern "C" void OnlineCtrClientLockGuestRam();
+extern "C" void OnlineCtrClientUnlockGuestRam();
+
+namespace
+{
+class OnlineCtrGuestRamLock
+{
+public:
+  OnlineCtrGuestRamLock() { OnlineCtrClientLockGuestRam(); }
+  ~OnlineCtrGuestRamLock() { OnlineCtrClientUnlockGuestRam(); }
+  OnlineCtrGuestRamLock(const OnlineCtrGuestRamLock&) = delete;
+  OnlineCtrGuestRamLock& operator=(const OnlineCtrGuestRamLock&) = delete;
+};
+} // namespace
+#endif
+
 // #define PROFILE_MEMORY_SAVE_STATES 1
 
 SystemBootParameters::SystemBootParameters() = default;
@@ -1897,6 +1914,13 @@ void System::DestroySystem()
   if (s_state == State::Shutdown)
     return;
 
+#if defined(__ANDROID__) && defined(ONLINECTR_DUCKSTATION_CORE_LINK)
+  // The ENet worker retains pointers into guest RAM. Stop and join it before
+  // any subsystem teardown can release Bus::g_unprotected_ram. This location
+  // also covers direct DestroySystem() paths, not only ShutdownSystem().
+  Host::OnSystemStopping();
+#endif
+
 #ifndef __ANDROID__
   if (s_media_capture)
     StopMediaCapture();
@@ -2002,11 +2026,25 @@ void System::Execute()
 
         // TODO: Purge reset/restore
         g_gpu->RestoreDeviceContext();
+#if defined(__ANDROID__) && defined(ONLINECTR_DUCKSTATION_CORE_LINK)
+        {
+          OnlineCtrGuestRamLock guest_ram_lock;
+          TimingEvents::CommitLeftoverTicks();
+        }
+#else
         TimingEvents::CommitLeftoverTicks();
+#endif
 
         if (s_rewind_load_counter >= 0)
         {
+#if defined(__ANDROID__) && defined(ONLINECTR_DUCKSTATION_CORE_LINK)
+          {
+            OnlineCtrGuestRamLock guest_ram_lock;
+            DoRewind();
+          }
+#else
           DoRewind();
+#endif
 #ifdef __ANDROID__
           // Loading a rewind state may replace guest RAM and the GPU context;
           // refresh both before applying language/input and control requests.
@@ -2024,6 +2062,9 @@ void System::Execute()
           Host::PumpMessagesOnCPUThread();
           if (s_state != State::Running)
             continue;
+#endif
+#if defined(__ANDROID__) && defined(ONLINECTR_DUCKSTATION_CORE_LINK)
+          OnlineCtrGuestRamLock guest_ram_lock;
 #endif
           CPU::Execute();
         }
