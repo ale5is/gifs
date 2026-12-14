@@ -2,6 +2,7 @@ package com.onlinectr.launcher.duckstation;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
@@ -10,6 +11,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.drawable.ColorDrawable;
 import android.hardware.input.InputManager;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -40,6 +42,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.onlinectr.launcher.CrashReporter;
+import com.onlinectr.launcher.TouchControlSettings;
 
 import java.io.File;
 import java.io.FileInputStream;
