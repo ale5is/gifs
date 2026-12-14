@@ -23,9 +23,9 @@ final class OnlineCtrUpdater {
 
     private static final String URL_GASMOXIAN_XDELTA = "https://github.com/kkv0n/Penguin-MODSK/releases/download/Patch/octr_gasmoxian.xdelta";
     private static final String URL_GASMOXIAN_VERSION = "https://raw.githubusercontent.com/kkv0n/Gasmox-Launcher/main/update.json";
-    private static final String GASMOXIAN_RELEASE_VERSION = "1.0.3";
-    // Gasmox-Launcher is the maintained updater manifest. Its xdelta_version
-    // is paired with the protocol-v3 asset published by Penguin-MODSK.
+    // Keep a digest pin for the currently published asset, but follow the
+    // official Gasmox-Launcher manifest for later xdelta_version updates.
+    private static final String GASMOXIAN_PINNED_VERSION = "1.0.3";
     private static final String GASMOXIAN_PATCH_REVISION = "protocol3-20260427";
     private static final long GASMOXIAN_PATCH_SIZE_BYTES = 2164811L;
     private static final String GASMOXIAN_PATCH_SHA256 =
@@ -66,8 +66,8 @@ final class OnlineCtrUpdater {
         listener.log("Local Gasmoxian version: " + localVersion);
         listener.log("Gasmoxian version: " + currentVersion);
         File patchFile = new File(new File(context.getFilesDir(), "patches"), "octr_gasmoxian.xdelta");
-        boolean available = !currentVersion.equals(localVersion) || !hasVerifiedGasmoxianPatch(patchFile);
-        return new UpdateInfo(available, "Gasmoxian protocol v3", localVersion, currentVersion, available);
+        boolean available = !currentVersion.equals(localVersion) || !hasVerifiedGasmoxianPatch(patchFile, currentVersion);
+        return new UpdateInfo(available, "Gasmoxian patch", localVersion, currentVersion, available);
     }
 
     private void checkAndDownloadGasmoxian() throws Exception {
@@ -78,7 +78,7 @@ final class OnlineCtrUpdater {
         listener.log("Gasmoxian version: " + currentVersion);
 
         File patchFile = new File(new File(context.getFilesDir(), "patches"), "octr_gasmoxian.xdelta");
-        if (currentVersion.equals(localVersion) && hasVerifiedGasmoxianPatch(patchFile)) {
+        if (currentVersion.equals(localVersion) && hasVerifiedGasmoxianPatch(patchFile, currentVersion)) {
             listener.log("No Gasmoxian updates found...");
             return;
         }
@@ -89,24 +89,29 @@ final class OnlineCtrUpdater {
         }
 
         listener.log("Downloading octr_gasmoxian.xdelta");
-        downloadGasmoxianPatch(patchFile);
+        downloadGasmoxianPatch(patchFile, currentVersion);
         writeLocalVersion("gasmoxian_version", currentVersion);
     }
 
     void ensurePatchFile(LauncherSettings settings) throws Exception {
         File patchFile = expectedPatchFile(settings);
         String localVersion = readLocalVersion("gasmoxian_version");
-        // Preserve offline launch for users who already have this exact
-        // protocol-v3 asset installed. Only require the network when migrating
-        // an older marker or when the patch file is missing.
-        String installedProtocolV3Marker = GASMOXIAN_RELEASE_VERSION + "-" + GASMOXIAN_PATCH_REVISION;
-        if (installedProtocolV3Marker.equals(localVersion) && hasVerifiedGasmoxianPatch(patchFile)) {
-            listener.log("Installed Gasmoxian protocol-v3 patch SHA-256 verified");
-            return;
+        final String currentVersion;
+        try {
+            // Always consult the maintained manifest before deciding that the
+            // installed patch is current. The old early return could pin users
+            // forever to 1.0.3 even after the official launcher published 1.0.4+.
+            currentVersion = currentGasmoxianVersion();
+        } catch (Exception networkError) {
+            if (isPinnedPatchVersion(localVersion) && hasVerifiedGasmoxianPatch(patchFile, localVersion)) {
+                listener.log("Gasmoxian manifest unavailable; using the previously verified offline patch");
+                return;
+            }
+            throw networkError;
         }
 
-        String currentVersion = currentGasmoxianVersion();
-        if (currentVersion.equals(localVersion) && hasVerifiedGasmoxianPatch(patchFile)) {
+        if (currentVersion.equals(localVersion) && hasVerifiedGasmoxianPatch(patchFile, currentVersion)) {
+            listener.log("Installed Gasmoxian patch is current and verified");
             return;
         }
 
@@ -118,11 +123,11 @@ final class OnlineCtrUpdater {
         listener.log(patchFile.exists()
                 ? "Refreshing outdated Gasmoxian protocol patch"
                 : "Downloading missing octr_gasmoxian.xdelta");
-        downloadGasmoxianPatch(patchFile);
+        downloadGasmoxianPatch(patchFile, currentVersion);
         writeLocalVersion("gasmoxian_version", currentVersion);
     }
 
-    private void downloadGasmoxianPatch(File destination) throws Exception {
+    private void downloadGasmoxianPatch(File destination, String version) throws Exception {
         File parent = destination.getParentFile();
         File candidate = new File(parent, destination.getName() + ".candidate");
         File backup = new File(parent, destination.getName() + ".previous");
@@ -130,12 +135,16 @@ final class OnlineCtrUpdater {
             throw new IllegalStateException("Could not clear previous Gasmoxian patch candidate");
         }
 
-        listener.log("Downloading verified Gasmoxian protocol-v3 patch");
+        listener.log("Downloading Gasmoxian patch version " + version);
         download(URL_GASMOXIAN_XDELTA, candidate);
-        if (!candidate.exists() || candidate.length() != GASMOXIAN_PATCH_SIZE_BYTES
-                || !GASMOXIAN_PATCH_SHA256.equals(sha256(candidate))) {
+        boolean valid = candidate.isFile() && candidate.length() > 0;
+        if (valid && isPinnedPatchVersion(version)) {
+            valid = candidate.length() == GASMOXIAN_PATCH_SIZE_BYTES
+                    && GASMOXIAN_PATCH_SHA256.equals(sha256(candidate));
+        }
+        if (!valid) {
             candidate.delete();
-            throw new IllegalStateException("Downloaded Gasmoxian patch does not match the verified protocol-v3 asset");
+            throw new IllegalStateException("Downloaded Gasmoxian patch is empty or failed its version-specific integrity check");
         }
 
         if (backup.exists() && !backup.delete()) {
@@ -157,11 +166,19 @@ final class OnlineCtrUpdater {
         if (backup.exists()) {
             backup.delete();
         }
-        listener.log("Verified Gasmoxian protocol-v3 patch SHA-256");
+        listener.log(isPinnedPatchVersion(version)
+                ? "Verified pinned Gasmoxian protocol-v3 patch SHA-256"
+                : "Downloaded non-empty Gasmoxian patch from the official version manifest");
     }
 
-    private boolean hasVerifiedGasmoxianPatch(File patchFile) throws Exception {
-        if (patchFile == null || !patchFile.isFile() || patchFile.length() != GASMOXIAN_PATCH_SIZE_BYTES) {
+    private boolean hasVerifiedGasmoxianPatch(File patchFile, String version) throws Exception {
+        if (patchFile == null || !patchFile.isFile() || patchFile.length() <= 0) {
+            return false;
+        }
+        if (!isPinnedPatchVersion(version)) {
+            return true;
+        }
+        if (patchFile.length() != GASMOXIAN_PATCH_SIZE_BYTES) {
             return false;
         }
         boolean verified = GASMOXIAN_PATCH_SHA256.equals(sha256(patchFile));
@@ -196,7 +213,18 @@ final class OnlineCtrUpdater {
         if (releaseVersion.isEmpty()) {
             throw new IllegalStateException("Gasmoxian update server returned an empty version");
         }
-        return releaseVersion + "-" + GASMOXIAN_PATCH_REVISION;
+        return versionMarker(releaseVersion);
+    }
+
+    private String versionMarker(String releaseVersion) {
+        return GASMOXIAN_PINNED_VERSION.equals(releaseVersion)
+                ? releaseVersion + "-" + GASMOXIAN_PATCH_REVISION
+                : releaseVersion;
+    }
+
+    private boolean isPinnedPatchVersion(String version) {
+        return version != null && (GASMOXIAN_PINNED_VERSION.equals(version)
+                || versionMarker(GASMOXIAN_PINNED_VERSION).equals(version));
     }
 
     File expectedPatchedFile(LauncherSettings settings) {

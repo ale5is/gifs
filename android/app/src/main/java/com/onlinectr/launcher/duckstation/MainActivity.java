@@ -113,6 +113,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     private boolean touchControlsManuallyShown;
     private int surfaceBootWaitAttempts;
     private boolean userRequestedFinish;
+    private boolean returnDialogShowing;
     private String lastPersistedStatus = "";
     private String lastLoggedStatus = "";
     private InputManager inputManager;
@@ -402,14 +403,24 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
     @Override
     public void onBackPressed() {
-        if (hardwareControllerActive) {
-            DuckStationBridge.onButton(PAD_CIRCLE, true);
-            surfaceView.postDelayed(() -> DuckStationBridge.onButton(PAD_CIRCLE, false), 60);
+        showReturnToLauncherDialog();
+    }
+
+    private void showReturnToLauncherDialog() {
+        if (returnDialogShowing || isFinishing()) {
             return;
         }
-        userRequestedFinish = true;
-        persistentLog(describeActivityExit("Back pressed", readNativeStatusSafely()));
-        super.onBackPressed();
+        returnDialogShowing = true;
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(ui("Pause menu", "Menú de pausa"))
+                .setMessage(ui("Do you want to leave the game and return to the launcher?",
+                        "¿Quieres salir de la partida y volver al launcher?"))
+                .setPositiveButton(ui("Return to launcher", "Volver al launcher"), (value, which) -> finish())
+                .setNegativeButton(ui("Continue playing", "Seguir jugando"), (value, which) -> value.dismiss())
+                .setOnCancelListener(value -> returnDialogShowing = false)
+                .create();
+        dialog.setOnDismissListener(value -> returnDialogShowing = false);
+        dialog.show();
     }
 
     @Override
