@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - build/gasmoxian-touch-controls
+      - rebuild/graphics-touch-functional-base
   workflow_dispatch:
 
 permissions:

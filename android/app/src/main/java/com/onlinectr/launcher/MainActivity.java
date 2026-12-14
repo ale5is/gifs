@@ -4,14 +4,17 @@ import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ContentValues;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ActivityInfo;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
@@ -27,6 +30,8 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.ArrayAdapter;
@@ -95,6 +100,7 @@ public final class MainActivity extends Activity {
     private ProgressBar progressBar;
     private OnlineCtrUpdater updater;
     private MediaPlayer menuMusicPlayer;
+    private ObjectAnimator logoAnimator;
     private ImageButton muteMusicButton;
     private int rootBasePadding;
     private volatile boolean skipNextUpdateDownload;
@@ -171,6 +177,13 @@ public final class MainActivity extends Activity {
         log("Gasmoxian Android Version: 1.3b2");
         showCapturedCrashIfAny();
         startMenuMusic();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        buildMainUi();
+        restorePersistentLog();
     }
 
     private void showCapturedCrashIfAny() {
@@ -270,11 +283,19 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         saveMenuMusicMuted();
         releaseMenuMusic();
+        if (logoAnimator != null) {
+            logoAnimator.cancel();
+            logoAnimator = null;
+        }
         executor.shutdownNow();
         super.onDestroy();
     }
 
     private void buildMainUi() {
+        if (logoAnimator != null) {
+            logoAnimator.cancel();
+            logoAnimator = null;
+        }
         boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -422,12 +443,12 @@ public final class MainActivity extends Activity {
 
     private void startLogoFloatAnimation(View logo) {
         logo.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        ObjectAnimator animator = ObjectAnimator.ofFloat(logo, "translationY", -dp(4), dp(7));
-        animator.setDuration(3400L);
-        animator.setInterpolator(new AccelerateDecelerateInterpolator());
-        animator.setRepeatMode(ValueAnimator.REVERSE);
-        animator.setRepeatCount(ValueAnimator.INFINITE);
-        animator.start();
+        logoAnimator = ObjectAnimator.ofFloat(logo, "translationY", -dp(4), dp(7));
+        logoAnimator.setDuration(3400L);
+        logoAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+        logoAnimator.setRepeatMode(ValueAnimator.REVERSE);
+        logoAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        logoAnimator.start();
     }
 
     private Button actionButton(String label) {
@@ -559,6 +580,21 @@ public final class MainActivity extends Activity {
 
         Spinner touchMovement = spinner("D-Pad", "Analog Stick");
         touchMovement.setSelection("Analog Stick".equals(settings.touchControlMode) ? 1 : 0);
+        touchMovement.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                String selectedMode = position == 1 ? "Analog Stick" : "D-Pad";
+                if (!selectedMode.equals(settings.touchControlMode)) {
+                    settings.touchControlMode = selectedMode;
+                    settings.save(MainActivity.this);
+                    saveEmbeddedDuckStationSettings();
+                    log(tr("Touch movement saved", "Movimiento táctil guardado") + ": " + selectedMode);
+                }
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
+        settings.touchControlMode = touchMovement.getSelectedItemPosition() == 1 ? "Analog Stick" : "D-Pad";
+        settings.save(this);
+        saveEmbeddedDuckStationSettings();
         layout.addView(label(tr("Touch Movement:", "Movimiento táctil:")));
         layout.addView(touchMovement);
         String[] languageCodes = {"en", "es", "it", "pt", "ar", "de", "ja"};
@@ -572,6 +608,17 @@ public final class MainActivity extends Activity {
         layout.addView(language);
         layout.addView(label(tr("The selected language is also applied to the game. Arabic and Japanese follow the PC launcher and use English in-game.",
                 "El idioma seleccionado también se aplica al juego. Árabe y japonés siguen el launcher de PC y usan inglés dentro del juego.")));
+
+        Spinner graphicsQuality = new Spinner(this);
+        String[] graphicsPresets = "es".equals(settings.language)
+                ? new String[]{"Rendimiento (1x)", "Equilibrado (2x)", "Alta calidad (3x)"}
+                : new String[]{"Performance (1x)", "Balanced (2x)", "High quality (3x)"};
+        graphicsQuality.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, graphicsPresets));
+        graphicsQuality.setSelection(Math.max(0, Math.min(2, settings.graphicsPreset)));
+        layout.addView(label(tr("Graphics quality", "Calidad gráfica")));
+        layout.addView(graphicsQuality);
+        layout.addView(label(tr("Higher quality increases GPU and memory use. Applied on next game start.",
+                "La calidad alta consume más GPU y memoria. Se aplica al iniciar el juego.")));
 
         CheckBox showTouch = checkBox(tr("Show touch controls", "Mostrar controles táctiles"), settings.showTouchControls);
         layout.addView(showTouch);
@@ -630,6 +677,7 @@ public final class MainActivity extends Activity {
                     settings.fastBoot = fastBoot.isChecked();
                     settings.fullscreen = fullscreen.isChecked();
                     settings.showTouchControls = showTouch.isChecked();
+                    settings.graphicsPreset = graphicsQuality.getSelectedItemPosition();
                     settings.duckStationTarget = "embedded";
                     settings.save(this);
                     saveEmbeddedDuckStationSettings();
@@ -644,65 +692,184 @@ public final class MainActivity extends Activity {
     }
 
     private void showTouchControlsDialog() {
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(18), dp(8), dp(18), dp(8));
+        TouchControlSettings originalControls = settings.touchControls.copy();
+        final int[] originalLegacy = {settings.touchSizePercent, settings.touchOpacityPercent,
+                settings.touchMoveOffsetX, settings.touchMoveOffsetY, settings.touchFaceOffsetX,
+                settings.touchFaceOffsetY, settings.touchShoulderOffsetX, settings.touchShoulderOffsetY,
+                settings.touchCenterOffsetX, settings.touchCenterOffsetY};
+        Runnable restoreOriginal = () -> {
+            settings.touchControls.copyFrom(originalControls);
+            settings.touchSizePercent = originalLegacy[0]; settings.touchOpacityPercent = originalLegacy[1];
+            settings.touchMoveOffsetX = originalLegacy[2]; settings.touchMoveOffsetY = originalLegacy[3];
+            settings.touchFaceOffsetX = originalLegacy[4]; settings.touchFaceOffsetY = originalLegacy[5];
+            settings.touchShoulderOffsetX = originalLegacy[6]; settings.touchShoulderOffsetY = originalLegacy[7];
+            settings.touchCenterOffsetX = originalLegacy[8]; settings.touchCenterOffsetY = originalLegacy[9];
+        };
+        FrameLayout content = new FrameLayout(this);
         content.setBackgroundColor(Color.rgb(6, 29, 18));
+        TouchLayoutEditorView editor = new TouchLayoutEditorView(this, settings);
+        content.addView(editor, new FrameLayout.LayoutParams(-1, -1));
 
-        SeekBar size = addTouchSetting(content, tr("Button size", "Tamaño de los botones"), 50, 150, settings.touchSizePercent, "%");
-        SeekBar opacity = addTouchSetting(content, tr("Button opacity", "Opacidad de los botones"), 10, 100, settings.touchOpacityPercent, "%");
-        SeekBar moveX = addTouchSetting(content, tr("Movement pad · horizontal", "Cruceta · horizontal"), -15, 15, settings.touchMoveOffsetX, "%");
-        SeekBar moveY = addTouchSetting(content, tr("Movement pad · vertical", "Cruceta · vertical"), -15, 15, settings.touchMoveOffsetY, "%");
-        SeekBar faceX = addTouchSetting(content, tr("Action buttons · horizontal", "Botones de acción · horizontal"), -15, 15, settings.touchFaceOffsetX, "%");
-        SeekBar faceY = addTouchSetting(content, tr("Action buttons · vertical", "Botones de acción · vertical"), -15, 15, settings.touchFaceOffsetY, "%");
-        SeekBar shoulderX = addTouchSetting(content, tr("Shoulder buttons · horizontal", "Gatillos · horizontal"), -15, 15, settings.touchShoulderOffsetX, "%");
-        SeekBar shoulderY = addTouchSetting(content, tr("Shoulder buttons · vertical", "Gatillos · vertical"), -15, 15, settings.touchShoulderOffsetY, "%");
-        SeekBar centerX = addTouchSetting(content, tr("Start / Select · horizontal", "Start / Select · horizontal"), -15, 15, settings.touchCenterOffsetX, "%");
-        SeekBar centerY = addTouchSetting(content, tr("Start / Select · vertical", "Start / Select · vertical"), -15, 15, settings.touchCenterOffsetY, "%");
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setOrientation(LinearLayout.HORIZONTAL);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(dp(2), dp(2), dp(2), dp(2));
+        toolbar.setBackgroundColor(Color.argb(220, 4, 21, 13));
+        Button reset = new Button(this);
+        reset.setText("↺");
+        reset.setContentDescription(tr("Reset layout", "Restablecer diseño"));
+        reset.setTextSize(16);
+        reset.setMinWidth(0); reset.setPadding(0, 0, 0, 0);
+        toolbar.addView(reset, new LinearLayout.LayoutParams(dp(28), dp(40)));
+        Button cancel = new Button(this);
+        cancel.setText("×");
+        cancel.setContentDescription(tr("Cancel", "Cancelar"));
+        cancel.setTextSize(18);
+        cancel.setMinWidth(0); cancel.setPadding(0, 0, 0, 0);
+        toolbar.addView(cancel, new LinearLayout.LayoutParams(dp(28), dp(40)));
+        Button save = new Button(this);
+        save.setText("✓");
+        save.setContentDescription(tr("Save", "Guardar"));
+        save.setTextSize(16);
+        save.setMinWidth(0); save.setPadding(0, 0, 0, 0);
+        toolbar.addView(save, new LinearLayout.LayoutParams(dp(28), dp(40)));
+        FrameLayout.LayoutParams toolbarParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        content.addView(toolbar, toolbarParams);
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(content);
-        new AlertDialog.Builder(this)
-                .setTitle(tr("Touch controls", "Controles táctiles"))
-                .setView(scroll)
-                .setPositiveButton(tr("Save", "Guardar"), (dialog, which) -> {
-                    settings.touchSizePercent = size.getProgress() + 50;
-                    settings.touchOpacityPercent = opacity.getProgress() + 10;
-                    settings.touchMoveOffsetX = moveX.getProgress() - 15;
-                    settings.touchMoveOffsetY = moveY.getProgress() - 15;
-                    settings.touchFaceOffsetX = faceX.getProgress() - 15;
-                    settings.touchFaceOffsetY = faceY.getProgress() - 15;
-                    settings.touchShoulderOffsetX = shoulderX.getProgress() - 15;
-                    settings.touchShoulderOffsetY = shoulderY.getProgress() - 15;
-                    settings.touchCenterOffsetX = centerX.getProgress() - 15;
-                    settings.touchCenterOffsetY = centerY.getProgress() - 15;
-                    settings.save(this);
-                    saveEmbeddedDuckStationSettings();
-                    Toast.makeText(this, tr("Touch layout saved", "Diseño táctil guardado"), Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton(tr("Cancel", "Cancelar"), null)
-                .show();
+        int previousOrientation = getRequestedOrientation();
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        Dialog editorDialog = new Dialog(this);
+        editorDialog.setContentView(content);
+        editorDialog.setCancelable(true);
+        editorDialog.setCanceledOnTouchOutside(false);
+        editorDialog.setOnCancelListener(dialog -> restoreOriginal.run());
+        editorDialog.setOnDismissListener(dialog -> setRequestedOrientation(previousOrientation));
+        editor.setOnControlSelectedListener(controlId -> showTouchControlPropertiesDialog(editor, controlId));
+        reset.setOnClickListener(view -> {
+            settings.touchControls.reset();
+            settings.touchMoveOffsetX = settings.touchMoveOffsetY = 0;
+            settings.touchFaceOffsetX = settings.touchFaceOffsetY = 0;
+            settings.touchShoulderOffsetX = settings.touchShoulderOffsetY = 0;
+            settings.touchCenterOffsetX = settings.touchCenterOffsetY = 0;
+            settings.touchSizePercent = 100;
+            settings.touchOpacityPercent = 78;
+            editor.invalidate();
+        });
+        cancel.setOnClickListener(view -> {
+            restoreOriginal.run();
+            editorDialog.dismiss();
+        });
+        save.setOnClickListener(view -> {
+            settings.save(this);
+            saveEmbeddedDuckStationSettings();
+            Toast.makeText(this, tr("Touch layout saved", "Diseño táctil guardado"), Toast.LENGTH_SHORT).show();
+            editorDialog.dismiss();
+        });
+        editorDialog.show();
+        Window window = editorDialog.getWindow();
+        if (window != null) {
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+            window.setBackgroundDrawable(new ColorDrawable(Color.rgb(6, 29, 18)));
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            window.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
     }
 
-    private SeekBar addTouchSetting(LinearLayout parent, String title, int min, int max, int value, String suffix) {
-        TextView heading = label(title);
-        parent.addView(heading);
-        TextView valueText = label(value + suffix);
-        valueText.setPadding(0, 0, 0, dp(2));
-        parent.addView(valueText);
-        SeekBar seek = new SeekBar(this);
-        seek.setMax(max - min);
-        seek.setProgress(Math.max(0, Math.min(max - min, value - min)));
-        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+    private void showTouchControlPropertiesDialog(TouchLayoutEditorView editor, String controlId) {
+        TouchControlSettings.Style style = settings.touchControls.get(controlId);
+        TouchControlSettings.Style original = style.copy();
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setGravity(Gravity.TOP);
+        page.setPadding(dp(18), dp(18), dp(18), dp(14));
+        page.setBackgroundColor(Color.rgb(6, 29, 18));
+        TextView title = label(tr("Control settings", "Configuración del control") + " · " + controlId);
+        title.setTextSize(18);
+        page.addView(title);
+        page.addView(label(tr("Drag the control in the preview to change its position. Size and opacity apply only to this control.",
+                "Arrastrá el control en la vista previa para cambiar su posición. El tamaño y la opacidad solo afectan a este control.")));
+
+        TextView sizeLabel = label(tr("Size", "Tamaño") + ": " + style.sizePercent + "%");
+        page.addView(sizeLabel);
+        SeekBar size = new SeekBar(this);
+        size.setMax(125);
+        size.setProgress(style.sizePercent - 50);
+        page.addView(size);
+        size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                int current = progress + min;
-                valueText.setText(current + suffix);
+                style.sizePercent = progress + 50;
+                sizeLabel.setText(tr("Size", "Tamaño") + ": " + style.sizePercent + "%");
+                editor.invalidate();
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        parent.addView(seek);
-        return seek;
+
+        TextView opacityLabel = label(tr("Opacity", "Opacidad") + ": " + style.opacityPercent + "%");
+        page.addView(opacityLabel);
+        SeekBar opacity = new SeekBar(this);
+        opacity.setMax(90);
+        opacity.setProgress(style.opacityPercent - 10);
+        page.addView(opacity);
+        opacity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                style.opacityPercent = progress + 10;
+                opacityLabel.setText(tr("Opacity", "Opacidad") + ": " + style.opacityPercent + "%");
+                editor.invalidate();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        page.addView(actions);
+        Button back = new Button(this);
+        back.setText(tr("Back", "Volver"));
+        actions.addView(back, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button save = new Button(this);
+        save.setText(tr("Apply", "Aplicar"));
+        actions.addView(save, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
+        Dialog properties = new Dialog(this);
+        properties.setContentView(scroll);
+        properties.setCancelable(true);
+        properties.setOnCancelListener(dialog -> { copyTouchStyle(style, original); editor.invalidate(); });
+        properties.setOnDismissListener(dialog -> { });
+        back.setOnClickListener(view -> {
+            copyTouchStyle(style, original);
+            editor.invalidate();
+            properties.dismiss();
+        });
+        save.setOnClickListener(view -> {
+            editor.invalidate();
+            properties.dismiss();
+        });
+        properties.show();
+        Window window = properties.getWindow();
+        if (window != null) {
+            int compactWidth = Math.min(dp(360), Math.max(dp(260), getResources().getDisplayMetrics().widthPixels - dp(40)));
+            int compactHeight = Math.min(dp(280), Math.max(dp(180), getResources().getDisplayMetrics().heightPixels - dp(96)));
+            window.setLayout(compactWidth, compactHeight);
+            window.setBackgroundDrawable(new ColorDrawable(Color.rgb(6, 29, 18)));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams attributes = window.getAttributes();
+            attributes.dimAmount = 0.62f;
+            window.setAttributes(attributes);
+        }
+    }
+
+    private void copyTouchStyle(TouchControlSettings.Style target, TouchControlSettings.Style source) {
+        target.sizePercent = source.sizePercent;
+        target.opacityPercent = source.opacityPercent;
+        target.offsetX = source.offsetX;
+        target.offsetY = source.offsetY;
     }
 
     private void showPrivateServerDialog() {
@@ -1448,7 +1615,7 @@ public final class MainActivity extends Activity {
     }
 
     private void saveEmbeddedDuckStationSettings() {
-        getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE)
+        android.content.SharedPreferences.Editor editor = getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE)
                 .edit()
                 .putString("touch_control_mode", settings.touchControlMode == null ? "D-Pad" : settings.touchControlMode)
                 .putString("language", settings.language == null ? "es" : settings.language)
@@ -1465,11 +1632,13 @@ public final class MainActivity extends Activity {
                 .putInt("touch_center_y", settings.touchCenterOffsetY)
                 .putBoolean("fast_boot", settings.fastBoot)
                 .putBoolean("fullscreen", settings.fullscreen)
+                .putInt("graphics_preset", settings.graphicsPreset)
                 .putString("player_name", sanitizePlayerName(settings.name))
                 .putString("private_server_host", settings.privateServerHost == null ? "" : settings.privateServerHost)
                 .putInt("private_server_port", settings.privateServerPort <= 0 ? 64001 : settings.privateServerPort)
-                .putInt("network_mode", settings.networkMode)
-                .apply();
+                .putInt("network_mode", settings.networkMode);
+        if (settings.touchControls != null) settings.touchControls.write(editor);
+        editor.apply();
     }
 
     private void showStartError(String title, String message) {

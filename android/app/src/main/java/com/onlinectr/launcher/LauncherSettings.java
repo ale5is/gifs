@@ -32,10 +32,12 @@ final class LauncherSettings {
     int touchShoulderOffsetY;
     int touchCenterOffsetX;
     int touchCenterOffsetY;
+    TouchControlSettings touchControls;
     boolean menuMusicMuted;
     boolean showTouchControls;
     String privateServerHost;
     int privateServerPort;
+    int graphicsPreset;
 
     static LauncherSettings load(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -65,12 +67,17 @@ final class LauncherSettings {
         settings.touchShoulderOffsetY = prefs.getInt("touch_shoulder_y", 0);
         settings.touchCenterOffsetX = prefs.getInt("touch_center_x", 0);
         settings.touchCenterOffsetY = prefs.getInt("touch_center_y", 0);
+        settings.touchControls = TouchControlSettings.load(prefs, settings.touchSizePercent,
+                settings.touchOpacityPercent, settings.touchMoveOffsetX, settings.touchMoveOffsetY,
+                settings.touchFaceOffsetX, settings.touchFaceOffsetY, settings.touchShoulderOffsetX,
+                settings.touchShoulderOffsetY, settings.touchCenterOffsetX, settings.touchCenterOffsetY);
         settings.menuMusicMuted = prefs.getBoolean(KEY_MENU_MUSIC_MUTED, false);
         settings.showTouchControls = prefs.getBoolean("show_touch_controls", true);
         settings.privateServerHost = prefs.getString("private_server_host", "");
         settings.privateServerPort = prefs.getInt("private_server_port", 64001);
+        SharedPreferences duckPrefs = context.getSharedPreferences("duckstation_settings", Context.MODE_PRIVATE);
+        settings.graphicsPreset = Math.max(0, Math.min(2, duckPrefs.getInt("graphics_preset", 1)));
         if (settings.biosPath.isEmpty()) {
-            SharedPreferences duckPrefs = context.getSharedPreferences("duckstation_settings", Context.MODE_PRIVATE);
             settings.biosPath = duckPrefs.getString("bios_path", "");
             settings.biosName = settings.biosPath.isEmpty() ? "" : "Selected in DuckStation";
         }
@@ -78,7 +85,7 @@ final class LauncherSettings {
     }
 
     void save(Context context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        SharedPreferences.Editor editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putString("name", name)
                 .putInt("network_mode", MODE_GASMOXIAN)
@@ -106,7 +113,8 @@ final class LauncherSettings {
                 .putBoolean(KEY_MENU_MUSIC_MUTED, menuMusicMuted)
                 .putBoolean("show_touch_controls", showTouchControls)
                 .putString("private_server_host", privateServerHost == null ? "" : privateServerHost)
-                .putInt("private_server_port", privateServerPort <= 0 ? 64001 : privateServerPort)
-                .apply();
+                .putInt("private_server_port", privateServerPort <= 0 ? 64001 : privateServerPort);
+        if (touchControls != null) touchControls.write(editor);
+        editor.apply();
     }
 }
