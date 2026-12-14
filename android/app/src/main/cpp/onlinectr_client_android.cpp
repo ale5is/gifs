@@ -911,7 +911,8 @@ void AppendEndpoint(std::vector<ServerEndpoint>& endpoints, const char* host, en
 	endpoints.push_back({host, port});
 }
 
-bool WaitForConnectKeepingPs1Alive(ENetHost* host, ENetEvent* event, int total_ms)
+bool WaitForConnectKeepingPs1Alive(ENetHost* host, ENetEvent* event, int total_ms,
+	char* failure_reason, size_t failure_reason_size)
 {
 	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(0, total_ms));
 	while (g_client_running.load())
@@ -936,7 +937,10 @@ bool WaitForConnectKeepingPs1Alive(ENetHost* host, ENetEvent* event, int total_m
 			return false;
 		if (service_result < 0)
 		{
-			SetClientStatus("Client: ENet failed during connection setup");
+				if (failure_reason && failure_reason_size > 0)
+					snprintf(failure_reason, failure_reason_size, "Client: ENet failed during connection setup");
+				SetClientStatus(failure_reason && failure_reason_size > 0
+					? failure_reason : "Client: ENet failed during connection setup");
 			return false;
 		}
 		if (service_result > 0)
@@ -945,7 +949,10 @@ bool WaitForConnectKeepingPs1Alive(ENetHost* host, ENetEvent* event, int total_m
 				return true;
 			if (event->type == ENET_EVENT_TYPE_DISCONNECT)
 			{
-				SetClientStatus("Client: server rejected or closed the connection");
+					if (failure_reason && failure_reason_size > 0)
+						snprintf(failure_reason, failure_reason_size, "Client: server rejected or closed the connection");
+					SetClientStatus(failure_reason && failure_reason_size > 0
+						? failure_reason : "Client: server rejected or closed the connection");
 				return false;
 			}
 			if (event->type == ENET_EVENT_TYPE_RECEIVE && event->packet)
@@ -1061,6 +1068,7 @@ void StatePC_Launch_PickServer()
 
 	ENetEvent event;
 	char connected = false;
+	char last_connect_failure[256] = { 0 };
 	std::vector<ServerEndpoint> endpoints_to_try;
 	if (localServer)
 		endpoints_to_try.push_back({ip, addr.port});
@@ -1075,6 +1083,7 @@ void StatePC_Launch_PickServer()
 
 	for (const ServerEndpoint& endpoint : endpoints_to_try)
 	{
+		last_connect_failure[0] = '\0';
 		StopAnimation();
 		printf("Client: Attempting to connect to \"%s:%d\" (ID: %d)...  ", endpoint.host, endpoint.port, StaticServerID);
 		SetClientStatusFmt("Client: probing %s:%d", endpoint.host, endpoint.port);
@@ -1088,7 +1097,9 @@ void StatePC_Launch_PickServer()
 		if (clientHost == NULL)
 		{
 			fprintf(stderr, "Error: Failed to create an ENet client host!\n");
-			SetClientStatus("Client: could not create an ENet client host");
+				snprintf(last_connect_failure, sizeof(last_connect_failure),
+					"Client: could not create an ENet client host");
+				SetClientStatus(last_connect_failure);
 			break;
 		}
 
@@ -1098,7 +1109,9 @@ void StatePC_Launch_PickServer()
 			return;
 		if (dns_result != 0)
 		{
-			SetClientStatusFmt("Client: DNS failed for %s", endpoint.host);
+				snprintf(last_connect_failure, sizeof(last_connect_failure),
+					"Client: DNS failed for %s", endpoint.host);
+				SetClientStatus(last_connect_failure);
 			enet_host_destroy(clientHost);
 			clientHost = nullptr;
 			if (octr)
@@ -1110,35 +1123,53 @@ void StatePC_Launch_PickServer()
 			continue;
 		}
 		addr.port = endpoint.port;
-		serverPeer = enet_host_connect(clientHost, &addr, 2, 0);
-		if (serverPeer == NULL)
+		// Match the current Gasmoxian PC client's three 3-second connection
+		// attempts. Reset the peer between attempts so a refused/expired peer
+		// cannot poison the next mobile retry.
+		constexpr int max_connect_attempts = 3;
+		constexpr int connect_timeout_ms = 3000;
+		for (int attempt = 0; attempt < max_connect_attempts && !connected; ++attempt)
 		{
-			SetClientStatusFmt("Client: no ENet peer for %s", endpoint.host);
-			enet_host_destroy(clientHost);
-			clientHost = nullptr;
-			continue;
-		}
+			last_connect_failure[0] = '\0';
+			serverPeer = enet_host_connect(clientHost, &addr, 2, 0);
+			if (serverPeer == NULL)
+			{
+				snprintf(last_connect_failure, sizeof(last_connect_failure),
+					"Client: ENet could not allocate a peer for %s:%d", endpoint.host, endpoint.port);
+				SetClientStatus(last_connect_failure);
+				break;
+			}
 
-		constexpr int connect_timeout_ms = 5000;
-		if (WaitForConnectKeepingPs1Alive(clientHost, &event, connect_timeout_ms))
-		{
-			StopAnimation();
-			printf("Client: Successfully connected!  ");
-			SetClientStatusFmt("Client: connected to %s:%d", endpoint.host, endpoint.port);
-			connected = true;
+			if (WaitForConnectKeepingPs1Alive(clientHost, &event, connect_timeout_ms,
+				last_connect_failure, sizeof(last_connect_failure)))
+			{
+				// Keep the same peer timeout policy as the official Gasmoxian client.
+				enet_peer_timeout(serverPeer, 1000000, 1000000, 5000);
+				StopAnimation();
+				printf("Client: Successfully connected!  ");
+				SetClientStatusFmt("Client: connected to %s:%d", endpoint.host, endpoint.port);
+				connected = true;
 				g_send_failure_reported = false;
-			break;
-		}
-		if (!g_client_running.load())
-			return;
+				break;
+			}
+			if (!g_client_running.load())
+				return;
+			if (last_connect_failure[0] == '\0')
+				snprintf(last_connect_failure, sizeof(last_connect_failure),
+					"Client: ENet handshake timed out at %s:%d after %d ms",
+					endpoint.host, endpoint.port, connect_timeout_ms);
 
-		StopAnimation();
-		printf("Error: Failed to connect to %s:%d...  ", endpoint.host, endpoint.port);
-		if (serverPeer)
-		{
+			StopAnimation();
+			printf("Error: Failed to connect to %s:%d (attempt %d/%d)...  ",
+				endpoint.host, endpoint.port, attempt + 1, max_connect_attempts);
 			enet_peer_reset(serverPeer);
 			serverPeer = nullptr;
+			if (attempt + 1 < max_connect_attempts)
+				SetClientStatusFmt("Client: retrying %s:%d (%d/%d)",
+					endpoint.host, endpoint.port, attempt + 2, max_connect_attempts);
 		}
+		if (connected)
+			break;
 		if (clientHost)
 		{
 			enet_host_destroy(clientHost);
@@ -1148,7 +1179,10 @@ void StatePC_Launch_PickServer()
 
 	if (!connected)
 	{
-		SetClientStatus("Client: Gasmoxian servers unavailable; choose another region");
+		if (last_connect_failure[0] == '\0')
+			snprintf(last_connect_failure, sizeof(last_connect_failure),
+				"Client: unable to connect to the selected Gasmoxian server");
+		SetClientStatus(last_connect_failure);
 		if (serverPeer)
 		{
 			enet_peer_reset(serverPeer);
@@ -1565,21 +1599,30 @@ void (*ClientState[]) () = {
 
 void FrameStallAndroid()
 {
-    bool server_selection_active = false;
+    // Match the current Gasmoxian PC client: advance only after the game
+    // thread publishes readyToSend from MainFrame_GameLogic. A fixed sleep
+    // can run the network state machine ahead of the emulated frame and let
+    // windowsClientSync drift. Never hold guest RAM while waiting for a frame.
+    while (g_client_running.load())
     {
         std::unique_lock<std::mutex> ram_lock(g_guest_ram_mutex, std::defer_lock);
         while (g_client_running.load() && !ram_lock.try_lock())
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        if (!ram_lock.owns_lock())
+        if (!ram_lock.owns_lock() || !g_client_running.load())
             return;
-        if (octr)
-        {
+        if (!octr)
+            return;
+
+        const bool frame_ready = octr->readyToSend != 0;
+        if (frame_ready)
             octr->readyToSend = 0;
-            server_selection_active = octr->CurrState <= LAUNCH_PICK_SERVER;
-        }
         ram_lock.unlock();
+
+        if (frame_ready)
+            return;
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    usleep(server_selection_active ? 1000 : 16000);
 }
 
 void AndroidClientMain(char* ram, std::string player_name)

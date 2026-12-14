@@ -4,14 +4,17 @@ import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ContentValues;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ActivityInfo;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
@@ -27,6 +30,8 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.ArrayAdapter;
@@ -97,6 +102,7 @@ public final class MainActivity extends Activity {
     private ProgressBar progressBar;
     private OnlineCtrUpdater updater;
     private MediaPlayer menuMusicPlayer;
+    private ObjectAnimator logoAnimator;
     private ImageButton muteMusicButton;
     private int rootBasePadding;
     private volatile boolean skipNextUpdateDownload;
@@ -175,6 +181,15 @@ public final class MainActivity extends Activity {
         log("Gasmoxian Android Version: 1.3b2");
         showCapturedCrashIfAny();
         startMenuMusic();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // Keep the launcher Activity (and its executor/current settings) alive
+        // across rotation, then rebuild the programmatic layout for the new size.
+        buildMainUi();
+        restorePersistentLog();
     }
 
     private void showCapturedCrashIfAny() {
@@ -274,11 +289,19 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         saveMenuMusicMuted();
         releaseMenuMusic();
+        if (logoAnimator != null) {
+            logoAnimator.cancel();
+            logoAnimator = null;
+        }
         executor.shutdownNow();
         super.onDestroy();
     }
 
     private void buildMainUi() {
+        if (logoAnimator != null) {
+            logoAnimator.cancel();
+            logoAnimator = null;
+        }
         boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -426,12 +449,12 @@ public final class MainActivity extends Activity {
 
     private void startLogoFloatAnimation(View logo) {
         logo.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        ObjectAnimator animator = ObjectAnimator.ofFloat(logo, "translationY", -dp(4), dp(7));
-        animator.setDuration(3400L);
-        animator.setInterpolator(new AccelerateDecelerateInterpolator());
-        animator.setRepeatMode(ValueAnimator.REVERSE);
-        animator.setRepeatCount(ValueAnimator.INFINITE);
-        animator.start();
+        logoAnimator = ObjectAnimator.ofFloat(logo, "translationY", -dp(4), dp(7));
+        logoAnimator.setDuration(3400L);
+        logoAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+        logoAnimator.setRepeatMode(ValueAnimator.REVERSE);
+        logoAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        logoAnimator.start();
     }
 
     private Button actionButton(String label) {
@@ -663,7 +686,7 @@ public final class MainActivity extends Activity {
     private void showTouchControlsDialog() {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(18), dp(8), dp(18), dp(8));
+        content.setPadding(dp(18), dp(10), dp(18), dp(10));
         content.setBackgroundColor(Color.rgb(6, 29, 18));
 
         final int[] original = {
@@ -685,14 +708,32 @@ public final class MainActivity extends Activity {
             settings.touchCenterOffsetX = original[8];
             settings.touchCenterOffsetY = original[9];
         };
+        TextView title = label(tr("Visual touch layout editor", "Editor visual de controles táctiles"));
+        title.setTextSize(18);
+        content.addView(title);
         content.addView(label(tr("Drag a control group in the preview to move it.",
                 "Arrastrá cada grupo en la vista previa para moverlo.")));
         TouchLayoutEditorView editor = new TouchLayoutEditorView(this, settings);
         editor.setAlpha(settings.touchOpacityPercent / 100f);
-        content.addView(editor, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        previewParams.setMargins(0, dp(8), 0, dp(8));
+        content.addView(editor, previewParams);
+
+        LinearLayout adjustments = new LinearLayout(this);
+        adjustments.setOrientation(LinearLayout.HORIZONTAL);
+        adjustments.setGravity(Gravity.CENTER_VERTICAL);
+        content.addView(adjustments, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout sizeGroup = new LinearLayout(this);
+        sizeGroup.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams sizeGroupParams = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        sizeGroupParams.setMargins(0, 0, dp(10), 0);
+        adjustments.addView(sizeGroup, sizeGroupParams);
 
         TextView sizeLabel = label(tr("Button size", "Tamaño de botones") + ": " + settings.touchSizePercent + "%");
-        content.addView(sizeLabel);
+        sizeGroup.addView(sizeLabel);
         SeekBar size = new SeekBar(this);
         size.setMax(100);
         size.setProgress(settings.touchSizePercent - 50);
@@ -705,10 +746,15 @@ public final class MainActivity extends Activity {
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        content.addView(size);
+        sizeGroup.addView(size);
+
+        LinearLayout opacityGroup = new LinearLayout(this);
+        opacityGroup.setOrientation(LinearLayout.VERTICAL);
+        adjustments.addView(opacityGroup, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView opacityLabel = label(tr("Button opacity", "Opacidad de botones") + ": " + settings.touchOpacityPercent + "%");
-        content.addView(opacityLabel);
+        opacityGroup.addView(opacityLabel);
         SeekBar opacity = new SeekBar(this);
         opacity.setMax(90);
         opacity.setProgress(settings.touchOpacityPercent - 10);
@@ -721,7 +767,12 @@ public final class MainActivity extends Activity {
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        content.addView(opacity);
+        opacityGroup.addView(opacity);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        content.addView(actions, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         Button reset = new Button(this);
         reset.setText(tr("Reset layout", "Restablecer diseño"));
@@ -737,22 +788,45 @@ public final class MainActivity extends Activity {
             editor.setAlpha(0.78f);
             editor.invalidate();
         });
-        content.addView(reset);
+        actions.addView(reset, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(content);
-        AlertDialog editorDialog = new AlertDialog.Builder(this)
-                .setTitle(tr("Visual touch layout editor", "Editor visual de controles táctiles"))
-                .setView(scroll)
-                .setPositiveButton(tr("Save", "Guardar"), (dialog, which) -> {
-                    settings.save(this);
-                    saveEmbeddedDuckStationSettings();
-                    Toast.makeText(this, tr("Touch layout saved", "Diseño táctil guardado"), Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton(tr("Cancel", "Cancelar"), (dialog, which) -> restoreOriginal.run())
-                .create();
+        Button cancel = new Button(this);
+        cancel.setText(tr("Cancel", "Cancelar"));
+        actions.addView(cancel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button save = new Button(this);
+        save.setText(tr("Save", "Guardar"));
+        actions.addView(save, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        int previousOrientation = getRequestedOrientation();
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        Dialog editorDialog = new Dialog(this);
+        editorDialog.setContentView(content);
+        editorDialog.setCancelable(true);
+        editorDialog.setCanceledOnTouchOutside(false);
         editorDialog.setOnCancelListener(dialog -> restoreOriginal.run());
+        editorDialog.setOnDismissListener(dialog -> setRequestedOrientation(previousOrientation));
+        cancel.setOnClickListener(view -> {
+            restoreOriginal.run();
+            editorDialog.dismiss();
+        });
+        save.setOnClickListener(view -> {
+            settings.save(this);
+            saveEmbeddedDuckStationSettings();
+            Toast.makeText(this, tr("Touch layout saved", "Diseño táctil guardado"), Toast.LENGTH_SHORT).show();
+            editorDialog.dismiss();
+        });
         editorDialog.show();
+        Window window = editorDialog.getWindow();
+        if (window != null) {
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+            window.setBackgroundDrawable(new ColorDrawable(Color.rgb(6, 29, 18)));
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            window.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
     }
 
     private void showPrivateServerDialog() {
