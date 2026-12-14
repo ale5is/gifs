@@ -4,12 +4,15 @@ import android.content.Context;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Locale;
 
 final class OnlineCtrUpdater {
     interface Listener {
@@ -19,6 +22,14 @@ final class OnlineCtrUpdater {
 
     private static final String URL_GASMOXIAN_XDELTA = "https://github.com/kkv0n/Penguin-MODSK/releases/download/Patch/octr_gasmoxian.xdelta";
     private static final String URL_GASMOXIAN_VERSION = "https://raw.githubusercontent.com/kkv0n/onlinectr-1015Launcher/main/update.txt";
+    private static final String GASMOXIAN_RELEASE_VERSION = "1.6.3";
+    // The release asset was refreshed with the protocol-v3 source on 2026-04-27,
+    // but update.txt stayed at 1.6.3. Include the asset revision in our local
+    // marker so installations that cached the older asset download it again.
+    private static final String GASMOXIAN_PATCH_REVISION = "protocol3-20260427";
+    private static final long GASMOXIAN_PATCH_SIZE_BYTES = 2164811L;
+    private static final String GASMOXIAN_PATCH_SHA256 =
+            "d4e9ba448369b9ac6cb179d16e19052c74763d0eca619599ecbe9529c9485ae8";
 
     private final Context context;
     private final Listener listener;
@@ -28,12 +39,14 @@ final class OnlineCtrUpdater {
         final String label;
         final String localVersion;
         final String currentVersion;
+        final boolean mandatory;
 
-        UpdateInfo(boolean available, String label, String localVersion, String currentVersion) {
+        UpdateInfo(boolean available, String label, String localVersion, String currentVersion, boolean mandatory) {
             this.available = available;
             this.label = label;
             this.localVersion = localVersion;
             this.currentVersion = currentVersion;
+            this.mandatory = mandatory;
         }
     }
 
@@ -49,18 +62,18 @@ final class OnlineCtrUpdater {
     UpdateInfo checkForUpdate(LauncherSettings settings) throws Exception {
         listener.log("Checking Gasmoxian updates...");
         String localVersion = readLocalVersion("gasmoxian_version");
-        String currentVersion = fetchText(URL_GASMOXIAN_VERSION).trim();
+        String currentVersion = currentGasmoxianVersion();
         listener.log("Local Gasmoxian version: " + localVersion);
         listener.log("Gasmoxian version: " + currentVersion);
         File patchFile = new File(new File(context.getFilesDir(), "patches"), "octr_gasmoxian.xdelta");
-        return new UpdateInfo(!currentVersion.equals(localVersion) || !patchFile.exists(),
-                "Gasmoxian", localVersion, currentVersion);
+        boolean available = !currentVersion.equals(localVersion) || !patchFile.exists();
+        return new UpdateInfo(available, "Gasmoxian protocol v3", localVersion, currentVersion, available);
     }
 
     private void checkAndDownloadGasmoxian() throws Exception {
         listener.log("Checking Gasmoxian updates...");
         String localVersion = readLocalVersion("gasmoxian_version");
-        String currentVersion = fetchText(URL_GASMOXIAN_VERSION).trim();
+        String currentVersion = currentGasmoxianVersion();
         listener.log("Local Gasmoxian version: " + localVersion);
         listener.log("Gasmoxian version: " + currentVersion);
 
@@ -76,13 +89,23 @@ final class OnlineCtrUpdater {
         }
 
         listener.log("Downloading octr_gasmoxian.xdelta");
-        download(URL_GASMOXIAN_XDELTA, patchFile);
+        downloadGasmoxianPatch(patchFile);
         writeLocalVersion("gasmoxian_version", currentVersion);
     }
 
     void ensurePatchFile(LauncherSettings settings) throws Exception {
         File patchFile = expectedPatchFile(settings);
-        if (patchFile.exists()) {
+        String localVersion = readLocalVersion("gasmoxian_version");
+        // Preserve offline launch for users who already have this exact
+        // protocol-v3 asset installed. Only require the network when migrating
+        // an older marker or when the patch file is missing.
+        String installedProtocolV3Marker = GASMOXIAN_RELEASE_VERSION + "-" + GASMOXIAN_PATCH_REVISION;
+        if (patchFile.exists() && installedProtocolV3Marker.equals(localVersion)) {
+            return;
+        }
+
+        String currentVersion = currentGasmoxianVersion();
+        if (patchFile.exists() && currentVersion.equals(localVersion)) {
             return;
         }
 
@@ -91,8 +114,73 @@ final class OnlineCtrUpdater {
             patchDir.mkdirs();
         }
 
-        listener.log("Downloading missing octr_gasmoxian.xdelta");
-        download(URL_GASMOXIAN_XDELTA, patchFile);
+        listener.log(patchFile.exists()
+                ? "Refreshing outdated Gasmoxian protocol patch"
+                : "Downloading missing octr_gasmoxian.xdelta");
+        downloadGasmoxianPatch(patchFile);
+        writeLocalVersion("gasmoxian_version", currentVersion);
+    }
+
+    private void downloadGasmoxianPatch(File destination) throws Exception {
+        File parent = destination.getParentFile();
+        File candidate = new File(parent, destination.getName() + ".candidate");
+        File backup = new File(parent, destination.getName() + ".previous");
+        if (candidate.exists() && !candidate.delete()) {
+            throw new IllegalStateException("Could not clear previous Gasmoxian patch candidate");
+        }
+
+        listener.log("Downloading verified Gasmoxian protocol-v3 patch");
+        download(URL_GASMOXIAN_XDELTA, candidate);
+        if (!candidate.exists() || candidate.length() != GASMOXIAN_PATCH_SIZE_BYTES
+                || !GASMOXIAN_PATCH_SHA256.equals(sha256(candidate))) {
+            candidate.delete();
+            throw new IllegalStateException("Downloaded Gasmoxian patch does not match the verified protocol-v3 asset");
+        }
+
+        if (backup.exists() && !backup.delete()) {
+            candidate.delete();
+            throw new IllegalStateException("Could not clear previous Gasmoxian patch backup");
+        }
+        boolean hadDestination = destination.exists();
+        if (hadDestination && !destination.renameTo(backup)) {
+            candidate.delete();
+            throw new IllegalStateException("Could not preserve the previously installed Gasmoxian patch");
+        }
+        if (!candidate.renameTo(destination)) {
+            if (hadDestination) {
+                backup.renameTo(destination);
+            }
+            candidate.delete();
+            throw new IllegalStateException("Could not install the verified Gasmoxian patch");
+        }
+        if (backup.exists()) {
+            backup.delete();
+        }
+        listener.log("Verified Gasmoxian protocol-v3 patch SHA-256");
+    }
+
+    private String sha256(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        byte[] buffer = new byte[8192];
+        try (InputStream input = new FileInputStream(file)) {
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                digest.update(buffer, 0, read);
+            }
+        }
+        StringBuilder hex = new StringBuilder(64);
+        for (byte value : digest.digest()) {
+            hex.append(String.format(Locale.US, "%02x", value & 0xff));
+        }
+        return hex.toString();
+    }
+
+    private String currentGasmoxianVersion() throws Exception {
+        String releaseVersion = fetchText(URL_GASMOXIAN_VERSION).trim();
+        if (releaseVersion.isEmpty()) {
+            throw new IllegalStateException("Gasmoxian update server returned an empty version");
+        }
+        return releaseVersion + "-" + GASMOXIAN_PATCH_REVISION;
     }
 
     File expectedPatchedFile(LauncherSettings settings) {
@@ -150,6 +238,16 @@ final class OnlineCtrUpdater {
     }
 
     private void download(String url, File destination) throws Exception {
+        File parent = destination.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IllegalStateException("Unable to create patch download directory");
+        }
+        File temporary = new File(parent, destination.getName() + ".download");
+        File backup = new File(parent, destination.getName() + ".previous");
+        if (temporary.exists() && !temporary.delete()) {
+            throw new IllegalStateException("Could not clear previous temporary patch download");
+        }
+
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(60000);
@@ -158,18 +256,47 @@ final class OnlineCtrUpdater {
         int downloaded = 0;
         byte[] buffer = new byte[8192];
 
-        try (InputStream in = connection.getInputStream();
-             FileOutputStream out = new FileOutputStream(destination)) {
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                out.write(buffer, 0, read);
-                downloaded += read;
-                if (total > 0) {
-                    listener.progress(Math.min(100, (downloaded * 100) / total));
+        try {
+            try (InputStream in = connection.getInputStream();
+                 FileOutputStream out = new FileOutputStream(temporary)) {
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, read);
+                    downloaded += read;
+                    if (total > 0) {
+                        listener.progress(Math.min(100, (downloaded * 100) / total));
+                    }
                 }
             }
+        } catch (Exception exception) {
+            temporary.delete();
+            throw exception;
         } finally {
             connection.disconnect();
+        }
+
+        if (!temporary.exists() || temporary.length() == 0) {
+            temporary.delete();
+            throw new IllegalStateException("Downloaded Gasmoxian patch is empty");
+        }
+        if (backup.exists() && !backup.delete()) {
+            temporary.delete();
+            throw new IllegalStateException("Could not clear previous patch backup");
+        }
+        boolean hadDestination = destination.exists();
+        if (hadDestination && !destination.renameTo(backup)) {
+            temporary.delete();
+            throw new IllegalStateException("Could not preserve the previously installed patch");
+        }
+        if (!temporary.renameTo(destination)) {
+            if (hadDestination) {
+                backup.renameTo(destination);
+            }
+            temporary.delete();
+            throw new IllegalStateException("Could not move the downloaded patch into place");
+        }
+        if (backup.exists()) {
+            backup.delete();
         }
         listener.progress(0);
     }

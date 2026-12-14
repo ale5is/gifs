@@ -1613,6 +1613,16 @@ void FrameStallAndroid()
         if (!octr)
             return;
 
+        // Older local patches do not publish the current readyToSend
+        // handshake. Keep their legacy pacing so they cannot strand the
+        // Android worker here; AndroidClientMain reports the version mismatch.
+        if (octr->ver_psx != GASMOXIAN_VER)
+        {
+            ram_lock.unlock();
+            usleep(16000);
+            return;
+        }
+
         const bool frame_ready = octr->readyToSend != 0;
         if (frame_ready)
             octr->readyToSend = 0;
@@ -1670,6 +1680,7 @@ void AndroidClientMain(char* ram, std::string player_name)
 
     ram_lock.unlock();
     bool logged_boot_sync = false;
+    bool logged_patch_mismatch = false;
     while (g_client_running.load())
     {
         while (g_client_running.load() && !ram_lock.try_lock())
@@ -1682,6 +1693,12 @@ void AndroidClientMain(char* ram, std::string player_name)
             break;
         }
         octr->windowsClientSync++;
+        if (octr->IsBootedPS1 && octr->ver_psx != GASMOXIAN_VER && !logged_patch_mismatch)
+        {
+            SetClientStatusFmt("Client: outdated Gasmoxian game patch (PS1 version %d; required %d). Update the patch.",
+                octr->ver_psx, GASMOXIAN_VER);
+            logged_patch_mismatch = true;
+        }
         if (octr->IsBootedPS1 && octr->CurrState == LAUNCH_ENTER_PID)
         {
             octr->lastWindowsClientSync = octr->windowsClientSync;

@@ -243,6 +243,11 @@ public final class MainActivity extends Activity {
                 || normalized.contains("no such file")
                 || normalized.contains("unable to")
                 || normalized.contains("required")
+                || normalized.contains("mismatch")
+                || normalized.contains("outdated")
+                || normalized.contains("timed out")
+                || normalized.contains("rejected")
+                || normalized.contains("could not")
                 || normalized.contains("did not become ready")
                 || normalized.contains("core execution ended unexpectedly")
                 || normalized.contains("native fatal signal");
@@ -1117,16 +1122,22 @@ public final class MainActivity extends Activity {
     }
 
     private void promptForUpdate(OnlineCtrUpdater.UpdateInfo updateInfo) {
-        runOnUiThread(() -> new AlertDialog.Builder(this)
-                .setTitle(updateInfo.label + " Update Available")
-                .setMessage("Local version: " + updateInfo.localVersion + "\nOnline version: " + updateInfo.currentVersion
-                        + "\n\nDownload this update before patching?")
-                .setPositiveButton("Update", (dialog, which) -> launchGame(true))
-                .setNegativeButton("Skip", (dialog, which) -> {
+        runOnUiThread(() -> {
+            AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                    .setTitle(updateInfo.label + (updateInfo.mandatory ? " Update Required" : " Update Available"))
+                    .setMessage("Local version: " + updateInfo.localVersion + "\nOnline version: " + updateInfo.currentVersion
+                            + (updateInfo.mandatory
+                            ? "\n\nThis protocol update is required to connect to current Gasmoxian servers. The old patch cannot be used online."
+                            : "\n\nDownload this update before patching?"))
+                    .setPositiveButton("Update", (dialog, which) -> launchGame(true));
+            if (!updateInfo.mandatory) {
+                builder.setNegativeButton("Skip", (dialog, which) -> {
                     skipNextUpdateDownload = true;
                     launchGame(true);
-                })
-                .show());
+                });
+            }
+            builder.show();
+        });
     }
 
     private boolean patchGame(File patchFile, File patchedFile, String patchKey) {
