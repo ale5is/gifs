@@ -798,7 +798,7 @@ public final class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.TOP);
-        page.setPadding(dp(24), dp(24), dp(24), dp(24));
+        page.setPadding(dp(18), dp(18), dp(18), dp(14));
         page.setBackgroundColor(Color.rgb(6, 29, 18));
         TextView title = label(tr("Control settings", "Configuración del control") + " · " + controlId);
         title.setTextSize(18);
@@ -848,8 +848,11 @@ public final class MainActivity extends Activity {
         save.setText(tr("Apply", "Aplicar"));
         actions.addView(save, new LinearLayout.LayoutParams(0, -2, 1f));
 
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
         Dialog properties = new Dialog(this);
-        properties.setContentView(page);
+        properties.setContentView(scroll);
         properties.setCancelable(true);
         properties.setOnCancelListener(dialog -> { copyTouchStyle(style, original); editor.invalidate(); });
         properties.setOnDismissListener(dialog -> { });
@@ -866,7 +869,8 @@ public final class MainActivity extends Activity {
         Window window = properties.getWindow();
         if (window != null) {
             int compactWidth = Math.min(dp(360), Math.max(dp(260), getResources().getDisplayMetrics().widthPixels - dp(40)));
-            window.setLayout(compactWidth, WindowManager.LayoutParams.WRAP_CONTENT);
+            int compactHeight = Math.min(dp(280), Math.max(dp(180), getResources().getDisplayMetrics().heightPixels - dp(96)));
+            window.setLayout(compactWidth, compactHeight);
             window.setBackgroundDrawable(new ColorDrawable(Color.rgb(6, 29, 18)));
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams attributes = window.getAttributes();

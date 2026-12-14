@@ -1011,8 +1011,11 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         actions.addView(back, new LinearLayout.LayoutParams(0, -2, 1f));
         actions.addView(apply, new LinearLayout.LayoutParams(0, -2, 1f));
 
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
         Dialog properties = new Dialog(this);
-        properties.setContentView(page);
+        properties.setContentView(scroll);
         properties.setCancelable(true);
         properties.setOnCancelListener(dialog -> { copyTouchStyle(style, original); editor.invalidate(); });
         back.setOnClickListener(view -> {
@@ -1028,7 +1031,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         Window window = properties.getWindow();
         if (window != null) {
             int compactWidth = Math.min(dp(360), Math.max(dp(260), getResources().getDisplayMetrics().widthPixels - dp(40)));
-            window.setLayout(compactWidth, WindowManager.LayoutParams.WRAP_CONTENT);
+            int compactHeight = Math.min(dp(280), Math.max(dp(180), getResources().getDisplayMetrics().heightPixels - dp(96)));
+            window.setLayout(compactWidth, compactHeight);
             window.setBackgroundDrawable(new ColorDrawable(0xFF061D12));
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams attributes = window.getAttributes();
