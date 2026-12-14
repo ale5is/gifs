@@ -82,14 +82,9 @@ final class TouchLayoutEditorView extends View {
             layoutControls();
             float x = event.getX();
             float y = event.getY();
-            editingControl = null;
-            for (Map.Entry<String, RectF> entry : buttons.entrySet()) {
-                if (entry.getValue().contains(x, y)) {
-                    editingControl = entry.getKey();
-                    break;
-                }
-            }
-            if (editingControl == null && Math.hypot(x - movementCenterX, y - movementCenterY) < movementRadius * 1.5f) {
+            editingControl = findControlAt(x, y);
+            if (editingControl == null && "Analog Stick".equals(settings.touchControlMode)
+                    && Math.hypot(x - movementCenterX, y - movementCenterY) < movementRadius * 1.5f) {
                 editingControl = "Move";
             }
             lastX = x;
@@ -154,10 +149,13 @@ final class TouchLayoutEditorView extends View {
 
         TouchControlSettings.Style move = settings.touchControls.get("Move");
         float moveScale = move.sizePercent / 100.0f;
-        movementCenterX = Math.max(dp(78), w * 0.095f) + w * move.offsetX / 100.0f;
-        movementCenterY = h - Math.max(dp(120), h * 0.25f) + h * move.offsetY / 100.0f;
         movementRadius = Math.max(dp(54), Math.min(w, h) * 0.145f)
                 * ("Analog Stick".equals(settings.touchControlMode) ? moveScale : 1.0f);
+        float movementSafeRadius = movementRadius * ("Analog Stick".equals(settings.touchControlMode) ? 1.0f : 1.05f);
+        movementCenterX = clampPosition(Math.max(dp(78), w * 0.095f) + w * move.offsetX / 100.0f,
+                movementSafeRadius, w - movementSafeRadius);
+        movementCenterY = clampPosition(h - Math.max(dp(120), h * 0.25f) + h * move.offsetY / 100.0f,
+                movementSafeRadius, h - movementSafeRadius);
         if (!"Analog Stick".equals(settings.touchControlMode)) {
             float arm = movementRadius * 0.62f;
             putStyledRect("Up", new RectF(movementCenterX - arm / 2f, movementCenterY - arm * 1.5f, movementCenterX + arm / 2f, movementCenterY - arm * 0.25f));
@@ -170,12 +168,33 @@ final class TouchLayoutEditorView extends View {
     private void putStyledRect(String id, RectF base) {
         TouchControlSettings.Style style = settings.touchControls.get(id);
         float scale = style.sizePercent / 100.0f;
-        float dx = getWidth() * style.offsetX / 100.0f;
-        float dy = getHeight() * style.offsetY / 100.0f;
         float halfW = base.width() * scale / 2f;
         float halfH = base.height() * scale / 2f;
-        buttons.put(id, new RectF(base.centerX() + dx - halfW, base.centerY() + dy - halfH,
-                base.centerX() + dx + halfW, base.centerY() + dy + halfH));
+        float centerX = clampPosition(base.centerX() + getWidth() * style.offsetX / 100.0f, halfW, getWidth() - halfW);
+        float centerY = clampPosition(base.centerY() + getHeight() * style.offsetY / 100.0f, halfH, getHeight() - halfH);
+        buttons.put(id, new RectF(centerX - halfW, centerY - halfH, centerX + halfW, centerY + halfH));
+    }
+
+    private String findControlAt(float x, float y) {
+        String closest = null;
+        double closestDistance = Double.MAX_VALUE;
+        for (Map.Entry<String, RectF> entry : buttons.entrySet()) {
+            RectF rect = entry.getValue();
+            if (!rect.contains(x, y)) continue;
+            double dx = x - rect.centerX();
+            double dy = y - rect.centerY();
+            double distance = dx * dx + dy * dy;
+            if (distance < closestDistance) {
+                closestDistance = distance;
+                closest = entry.getKey();
+            }
+        }
+        return closest;
+    }
+
+    private float clampPosition(float value, float min, float max) {
+        if (max < min) return (min + max) * 0.5f;
+        return Math.max(min, Math.min(max, value));
     }
 
     private void drawMovement(Canvas canvas) {
@@ -188,6 +207,7 @@ final class TouchLayoutEditorView extends View {
             canvas.drawCircle(movementCenterX, movementCenterY, movementRadius, fill);
             canvas.drawCircle(movementCenterX, movementCenterY, movementRadius, stroke);
             fill.setColor(0xAA333333);
+            fill.setAlpha(move.opacityPercent * 255 / 100);
             canvas.drawCircle(movementCenterX, movementCenterY, movementRadius * 0.56f, fill);
             canvas.drawCircle(movementCenterX, movementCenterY, movementRadius * 0.56f, stroke);
             return;
@@ -209,7 +229,6 @@ final class TouchLayoutEditorView extends View {
         else if ("Square".equals(name)) stroke.setColor(0xFFFF6DB5);
         else stroke.setColor(0xDDFFFFFF);
         stroke.setAlpha(alpha);
-        text.setAlpha(alpha);
         if (isFaceButton(name)) {
             canvas.drawOval(rect, fill);
             canvas.drawOval(rect, stroke);
@@ -220,6 +239,7 @@ final class TouchLayoutEditorView extends View {
         text.setTextSize((isFaceButton(name) ? dp(33) : ("Up".equals(name) || "Down".equals(name)
                 || "Left".equals(name) || "Right".equals(name) ? dp(24) : dp(14))) * size);
         text.setColor(stroke.getColor());
+        text.setAlpha(alpha);
         String symbol = "Triangle".equals(name) ? "△" : "Circle".equals(name) ? "○"
                 : "Cross".equals(name) ? "×" : "Square".equals(name) ? "□"
                 : "Start".equals(name) ? "▷" : "Select".equals(name) ? "▭"

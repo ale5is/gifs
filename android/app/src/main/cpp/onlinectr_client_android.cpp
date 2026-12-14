@@ -1608,25 +1608,7 @@ void FrameStallAndroid()
     // thread publishes readyToSend from MainFrame_GameLogic. A fixed sleep
     // can run the network state machine ahead of the emulated frame and let
     // windowsClientSync drift. Never hold guest RAM while waiting for a frame.
-    // The boot/launcher states are the exception: MainFrame_GameLogic does
-    // not publish readyToSend while the PS1 patch is waiting for its external
-    // client. Keep polling those states, otherwise the first client tick can
-    // stall before it ever observes IsBootedPS1 and the game remains on
-    // "Attach Windows Client To Continue" forever.
-    {
-        std::unique_lock<std::mutex> ram_lock(g_guest_ram_mutex, std::defer_lock);
-        while (g_client_running.load() && !ram_lock.try_lock())
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        if (!ram_lock.owns_lock() || !g_client_running.load() || !octr)
-            return;
-        if (octr->CurrState <= LAUNCH_PICK_SERVER)
-        {
-            ram_lock.unlock();
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            return;
-        }
-    }
-
+    auto next_sync_diagnostic = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     while (g_client_running.load())
     {
         std::unique_lock<std::mutex> ram_lock(g_guest_ram_mutex, std::defer_lock);
@@ -1654,6 +1636,18 @@ void FrameStallAndroid()
 
         if (frame_ready)
             return;
+
+        if (std::chrono::steady_clock::now() >= next_sync_diagnostic)
+        {
+            std::unique_lock<std::mutex> diagnostic_lock(g_guest_ram_mutex, std::defer_lock);
+            if (diagnostic_lock.try_lock())
+            {
+                if (octr)
+                    SetClientStatusFmt("Client: waiting for PS1 frame sync (state=%d boot=%u patch=%d)",
+                        octr->CurrState, static_cast<unsigned int>(octr->IsBootedPS1), octr->ver_psx);
+            }
+            next_sync_diagnostic = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        }
 
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }

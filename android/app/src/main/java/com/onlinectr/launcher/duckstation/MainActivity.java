@@ -916,13 +916,13 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setPadding(dp(6), dp(3), dp(6), dp(3));
+        toolbar.setPadding(dp(2), dp(2), dp(2), dp(2));
         toolbar.setBackgroundColor(0xDD04150D);
-        TextView hint = label(ui("Tap a control to edit it", "Toca un control para configurarlo"));
+        TextView hint = label(ui("Tap", "Toca"));
         hint.setTextColor(Color.WHITE);
-        hint.setTextSize(12);
-        toolbar.addView(hint, new LinearLayout.LayoutParams(0, -2, 1f));
-        Button reset = commandButton("Reset", view -> {
+        hint.setTextSize(10);
+        toolbar.addView(hint, new LinearLayout.LayoutParams(dp(42), -2));
+        Button reset = commandButton("↺", view -> {
             settings.touchControls.reset();
             settings.touchMoveOffsetX = settings.touchMoveOffsetY = 0;
             settings.touchFaceOffsetX = settings.touchFaceOffsetY = 0;
@@ -931,15 +931,23 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             settings.touchSizePercent = 100; settings.touchOpacityPercent = 78;
             editor.invalidate();
         }, false);
-        Button cancel = commandButton("Cancel", view -> { settings = original; editorDialogHolder[0].dismiss(); }, false);
-        Button save = commandButton("Save", view -> {
+        reset.setContentDescription(ui("Reset layout", "Restablecer diseño"));
+        Button cancel = commandButton("×", view -> { settings = original; editorDialogHolder[0].dismiss(); }, false);
+        cancel.setContentDescription(ui("Cancel", "Cancelar"));
+        Button save = commandButton("✓", view -> {
             settings.save(this);
             saveTouchControlsToLauncherPreferences();
             if (touchControls != null) touchControls.invalidate();
             editorDialogHolder[0].dismiss();
         }, false);
-        toolbar.addView(reset); toolbar.addView(cancel); toolbar.addView(save);
-        FrameLayout.LayoutParams toolbarParams = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        save.setContentDescription(ui("Save", "Guardar"));
+        for (Button action : new Button[]{reset, cancel, save}) {
+            action.setMinWidth(0);
+            action.setPadding(0, 0, 0, 0);
+            action.setTextSize(16);
+            toolbar.addView(action, new LinearLayout.LayoutParams(dp(38), dp(40)));
+        }
+        FrameLayout.LayoutParams toolbarParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         root.addView(toolbar, toolbarParams);
 
         Dialog editorDialog = new Dialog(this);
@@ -947,7 +955,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         editorDialog.setContentView(root);
         editorDialog.setCancelable(true);
         editorDialog.setCanceledOnTouchOutside(false);
-        editorDialog.setOnCancelListener(dialog -> settings = original);
+        editorDialog.setOnCancelListener(dialog -> { settings = original; if (touchControls != null) touchControls.invalidate(); });
         editorDialog.show();
         Window window = editorDialog.getWindow();
         if (window != null) {
@@ -964,7 +972,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         TouchControlSettings.Style original = style.copy();
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setGravity(Gravity.CENTER_VERTICAL);
+        page.setGravity(Gravity.TOP);
         page.setPadding(dp(24), dp(24), dp(24), dp(24));
         page.setBackgroundColor(0xFF061D12);
         TextView title = label(ui("Control settings", "Configuración del control") + " · " + controlId);
@@ -1032,8 +1040,11 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         actions.addView(back, new LinearLayout.LayoutParams(0, -2, 1f));
         actions.addView(apply, new LinearLayout.LayoutParams(0, -2, 1f));
 
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
         Dialog properties = new Dialog(this);
-        properties.setContentView(page);
+        properties.setContentView(scroll);
         properties.setCancelable(true);
         properties.setOnCancelListener(dialog -> { copyTouchStyle(style, original); editor.invalidate(); });
         back.setOnClickListener(view -> {
@@ -1562,7 +1573,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final java.util.Map<String, RectF> buttons = new java.util.HashMap<>();
+        private final java.util.Map<String, RectF> buttons = new java.util.LinkedHashMap<>();
         private final java.util.Map<Integer, java.util.Set<String>> pointerButtons = new java.util.HashMap<>();
         private final java.util.Set<String> activeButtons = new java.util.HashSet<>();
         private final java.util.Set<String> activeAnalogDirections = new java.util.HashSet<>();
@@ -1612,7 +1623,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                     layoutButtons();
                     float x = event.getX(), y = event.getY();
                     editingControl = findButton(x, y);
-                    if (editingControl == null && Math.hypot(x - movementCenterX, y - movementCenterY) < analogRadius * 1.5f)
+                    if (editingControl == null && useAnalogStick()
+                            && Math.hypot(x - movementCenterX, y - movementCenterY) < analogRadius * 1.5f)
                         editingControl = "Move";
                     editDragged = false;
                     editLastX = x; editLastY = y; return true;
@@ -1671,9 +1683,12 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
             TouchControlSettings.Style move = settings.touchControls.get("Move");
             float moveScale = move.sizePercent / 100.0f;
-            movementCenterX = Math.max(dp(78), w * 0.095f) + w * move.offsetX / 100.0f;
-            movementCenterY = h - Math.max(dp(120), h * 0.25f) + h * move.offsetY / 100.0f;
             analogRadius = Math.max(dp(54), Math.min(w, h) * 0.145f) * (useAnalogStick() ? moveScale : 1.0f);
+            float movementSafeRadius = analogRadius * (useAnalogStick() ? 1.0f : 1.05f);
+            movementCenterX = clampPosition(Math.max(dp(78), w * 0.095f) + w * move.offsetX / 100.0f,
+                    movementSafeRadius, w - movementSafeRadius);
+            movementCenterY = clampPosition(h - Math.max(dp(120), h * 0.25f) + h * move.offsetY / 100.0f,
+                    movementSafeRadius, h - movementSafeRadius);
             if (!useAnalogStick()) {
                 float arm = analogRadius * 0.62f;
                 putStyledButton("Up", new RectF(movementCenterX - arm / 2f, movementCenterY - arm * 1.5f, movementCenterX + arm / 2f, movementCenterY - arm * 0.25f));
@@ -1690,12 +1705,18 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         private void putStyledButton(String id, RectF base) {
             TouchControlSettings.Style style = settings.touchControls.get(id);
             float scale = style.sizePercent / 100.0f;
-            float dx = getWidth() * style.offsetX / 100.0f;
-            float dy = getHeight() * style.offsetY / 100.0f;
             float halfW = base.width() * scale / 2f;
             float halfH = base.height() * scale / 2f;
-            buttons.put(id, new RectF(base.centerX() + dx - halfW, base.centerY() + dy - halfH,
-                    base.centerX() + dx + halfW, base.centerY() + dy + halfH));
+            float centerX = clampPosition(base.centerX() + getWidth() * style.offsetX / 100.0f,
+                    halfW, getWidth() - halfW);
+            float centerY = clampPosition(base.centerY() + getHeight() * style.offsetY / 100.0f,
+                    halfH, getHeight() - halfH);
+            buttons.put(id, new RectF(centerX - halfW, centerY - halfH, centerX + halfW, centerY + halfH));
+        }
+
+        private float clampPosition(float value, float min, float max) {
+            if (max < min) return (min + max) * 0.5f;
+            return Math.max(min, Math.min(max, value));
         }
 
         private RectF square(float centerX, float centerY, float size) {
@@ -1717,7 +1738,6 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             else if (name.equals("Square")) stroke.setColor(0xFFFF6DB5);
             else stroke.setColor(0xDDFFFFFF);
             stroke.setAlpha(alpha);
-            text.setAlpha(alpha);
 
             if (isFaceButton(name)) {
                 canvas.drawOval(drawRect, fill);
@@ -1730,6 +1750,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             text.setTextSize((isFaceButton(name) ? dp(33) : ("Up".equals(name) || "Down".equals(name)
                     || "Left".equals(name) || "Right".equals(name) ? dp(24) : dp(14))) * size);
             text.setColor(stroke.getColor());
+            text.setAlpha(alpha);
             canvas.drawText(symbolFor(name), drawRect.centerX(), drawRect.centerY() - ((text.descent() + text.ascent()) / 2f), text);
         }
 
@@ -1757,6 +1778,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             canvas.drawCircle(movementCenterX, movementCenterY, analogRadius, fill);
             canvas.drawCircle(movementCenterX, movementCenterY, analogRadius, stroke);
             fill.setColor(activeAnalogDirections.isEmpty() ? 0xAA333333 : 0xDD444444);
+            fill.setAlpha(alpha);
             float knobRadius = analogRadius * (activeAnalogDirections.isEmpty() ? 0.56f : 0.64f);
             canvas.drawCircle(analogKnobX, analogKnobY, knobRadius, fill);
             canvas.drawCircle(analogKnobX, analogKnobY, knobRadius, stroke);
@@ -1792,41 +1814,35 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         }
 
         private String findButton(float x, float y) {
+            String closest = null;
+            double closestDistance = Double.MAX_VALUE;
             for (java.util.Map.Entry<String, RectF> entry : buttons.entrySet()) {
-                if (entry.getValue().contains(x, y)) {
-                    return entry.getKey();
-                }
+                RectF rect = entry.getValue();
+                if (!rect.contains(x, y)) continue;
+                double dx = x - rect.centerX();
+                double dy = y - rect.centerY();
+                double distance = dx * dx + dy * dy;
+                if (distance < closestDistance) { closestDistance = distance; closest = entry.getKey(); }
             }
-            return null;
+            return closest;
         }
 
         private java.util.Set<String> findButtons(float x, float y) {
             java.util.Set<String> hits = new java.util.HashSet<>();
+            String closest = null;
+            double closestDistance = Double.MAX_VALUE;
             for (java.util.Map.Entry<String, RectF> entry : buttons.entrySet()) {
-                RectF hitbox = scaledRect(entry.getValue(), isFaceButton(entry.getKey()) ? 1.42f : 1.28f);
+                RectF rect = entry.getValue();
+                RectF hitbox = scaledRect(rect, isFaceButton(entry.getKey()) ? 1.42f : 1.28f);
                 if (hitbox.contains(x, y)) {
-                    hits.add(entry.getKey());
+                    double dx = x - rect.centerX();
+                    double dy = y - rect.centerY();
+                    double distance = dx * dx + dy * dy;
+                    if (distance < closestDistance) { closestDistance = distance; closest = entry.getKey(); }
                 }
             }
-            if (hits.isEmpty() && !useAnalogStick()) {
-                hits.addAll(dpadDirectionsFor(x, y));
-            }
+            if (closest != null) hits.add(closest);
             return hits;
-        }
-
-        private java.util.Set<String> dpadDirectionsFor(float x, float y) {
-            java.util.Set<String> directions = new java.util.HashSet<>();
-            float dx = x - movementCenterX;
-            float dy = y - movementCenterY;
-            float distance = (float) Math.sqrt(dx * dx + dy * dy);
-            if (distance > analogRadius * 1.35f || distance < analogRadius * 0.18f) {
-                return directions;
-            }
-            if (dy < -analogRadius * 0.18f) directions.add("Up");
-            if (dy > analogRadius * 0.18f) directions.add("Down");
-            if (dx < -analogRadius * 0.18f) directions.add("Left");
-            if (dx > analogRadius * 0.18f) directions.add("Right");
-            return directions;
         }
 
         private void handlePointerDown(int pointerId, float x, float y) {
