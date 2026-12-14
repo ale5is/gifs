@@ -24,6 +24,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.text.InputFilter;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -33,6 +34,7 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -717,6 +719,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
         EditText playerName = new EditText(this);
         playerName.setSingleLine(true);
+        playerName.setFilters(new InputFilter[]{new InputFilter.LengthFilter(11)});
         playerName.setText(settings.playerName);
         layout.addView(label(ui("Gasmoxian Player Name", "Nombre de jugador")));
         layout.addView(playerName);
@@ -827,9 +830,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                 .setTitle(ui("DuckStation Settings", "Ajustes de DuckStation"))
                 .setView(scrollView)
                 .setPositiveButton(ui("Save", "Guardar"), (dialog, which) -> {
-                    settings.playerName = playerName.getText().toString().trim().isEmpty()
-                            ? "YourName"
-                            : playerName.getText().toString().trim();
+                    settings.playerName = sanitizePlayerName(playerName.getText().toString());
                     settings.graphicsPreset = graphics.getSelectedItemPosition();
                     settings.fastBoot = fastBoot.isChecked();
                     settings.fullscreen = fullscreen.isChecked();
@@ -843,6 +844,19 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                 })
                 .setNegativeButton(ui("Cancel", "Cancelar"), null)
                 .show();
+    }
+
+    private String sanitizePlayerName(String value) {
+        String input = value == null ? "" : value.trim();
+        StringBuilder output = new StringBuilder(11);
+        for (int i = 0; i < input.length() && output.length() < 11; i++) {
+            char c = input.charAt(i);
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                    (c >= '0' && c <= '9') || c == '_' || c == '-') {
+                output.append(c);
+            }
+        }
+        return output.length() == 0 ? "YourName" : output.toString();
     }
 
     private void showControlMapper() {

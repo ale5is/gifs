@@ -22,6 +22,7 @@ import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.text.InputFilter;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -548,6 +549,7 @@ public final class MainActivity extends Activity {
         layout.setBackgroundColor(Color.rgb(6, 29, 18));
 
         EditText nameInput = textInput(settings.name);
+        nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(11)});
         layout.addView(label(tr("Player Name:", "Nombre del jugador:")));
         layout.addView(nameInput);
 
@@ -1434,7 +1436,7 @@ public final class MainActivity extends Activity {
     private String sanitizePlayerName(String value) {
         String input = value == null ? "" : value.trim();
         StringBuilder output = new StringBuilder();
-        for (int i = 0; i < input.length() && output.length() < 9; i++) {
+        for (int i = 0; i < input.length() && output.length() < 11; i++) {
             char c = input.charAt(i);
             if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
                 output.append(c);
