@@ -66,7 +66,7 @@ final class OnlineCtrUpdater {
         listener.log("Local Gasmoxian version: " + localVersion);
         listener.log("Gasmoxian version: " + currentVersion);
         File patchFile = new File(new File(context.getFilesDir(), "patches"), "octr_gasmoxian.xdelta");
-        boolean available = !currentVersion.equals(localVersion) || !patchFile.exists();
+        boolean available = !currentVersion.equals(localVersion) || !hasVerifiedGasmoxianPatch(patchFile);
         return new UpdateInfo(available, "Gasmoxian protocol v3", localVersion, currentVersion, available);
     }
 
@@ -78,7 +78,7 @@ final class OnlineCtrUpdater {
         listener.log("Gasmoxian version: " + currentVersion);
 
         File patchFile = new File(new File(context.getFilesDir(), "patches"), "octr_gasmoxian.xdelta");
-        if (currentVersion.equals(localVersion) && patchFile.exists()) {
+        if (currentVersion.equals(localVersion) && hasVerifiedGasmoxianPatch(patchFile)) {
             listener.log("No Gasmoxian updates found...");
             return;
         }
@@ -100,12 +100,12 @@ final class OnlineCtrUpdater {
         // protocol-v3 asset installed. Only require the network when migrating
         // an older marker or when the patch file is missing.
         String installedProtocolV3Marker = GASMOXIAN_RELEASE_VERSION + "-" + GASMOXIAN_PATCH_REVISION;
-        if (patchFile.exists() && installedProtocolV3Marker.equals(localVersion)) {
+        if (installedProtocolV3Marker.equals(localVersion) && hasVerifiedGasmoxianPatch(patchFile)) {
             return;
         }
 
         String currentVersion = currentGasmoxianVersion();
-        if (patchFile.exists() && currentVersion.equals(localVersion)) {
+        if (currentVersion.equals(localVersion) && hasVerifiedGasmoxianPatch(patchFile)) {
             return;
         }
 
@@ -157,6 +157,17 @@ final class OnlineCtrUpdater {
             backup.delete();
         }
         listener.log("Verified Gasmoxian protocol-v3 patch SHA-256");
+    }
+
+    private boolean hasVerifiedGasmoxianPatch(File patchFile) throws Exception {
+        if (patchFile == null || !patchFile.isFile() || patchFile.length() != GASMOXIAN_PATCH_SIZE_BYTES) {
+            return false;
+        }
+        boolean verified = GASMOXIAN_PATCH_SHA256.equals(sha256(patchFile));
+        if (!verified) {
+            listener.log("Installed Gasmoxian patch hash mismatch; it will be refreshed");
+        }
+        return verified;
     }
 
     private String sha256(File file) throws Exception {
