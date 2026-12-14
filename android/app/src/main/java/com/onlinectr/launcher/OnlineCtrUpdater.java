@@ -101,6 +101,7 @@ final class OnlineCtrUpdater {
         // an older marker or when the patch file is missing.
         String installedProtocolV3Marker = GASMOXIAN_RELEASE_VERSION + "-" + GASMOXIAN_PATCH_REVISION;
         if (installedProtocolV3Marker.equals(localVersion) && hasVerifiedGasmoxianPatch(patchFile)) {
+            listener.log("Installed Gasmoxian protocol-v3 patch SHA-256 verified");
             return;
         }
 

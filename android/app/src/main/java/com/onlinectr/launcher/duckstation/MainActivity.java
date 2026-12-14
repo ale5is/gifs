@@ -921,7 +921,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         TextView hint = label(ui("Tap", "Toca"));
         hint.setTextColor(Color.WHITE);
         hint.setTextSize(10);
-        toolbar.addView(hint, new LinearLayout.LayoutParams(dp(42), -2));
+        toolbar.addView(hint, new LinearLayout.LayoutParams(dp(36), -2));
         Button reset = commandButton("↺", view -> {
             settings.touchControls.reset();
             settings.touchMoveOffsetX = settings.touchMoveOffsetY = 0;
@@ -945,7 +945,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             action.setMinWidth(0);
             action.setPadding(0, 0, 0, 0);
             action.setTextSize(16);
-            toolbar.addView(action, new LinearLayout.LayoutParams(dp(38), dp(40)));
+            toolbar.addView(action, new LinearLayout.LayoutParams(dp(32), dp(40)));
         }
         FrameLayout.LayoutParams toolbarParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         root.addView(toolbar, toolbarParams);
@@ -1623,8 +1623,9 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                     layoutButtons();
                     float x = event.getX(), y = event.getY();
                     editingControl = findButton(x, y);
-                    if (editingControl == null && useAnalogStick()
-                            && Math.hypot(x - movementCenterX, y - movementCenterY) < analogRadius * 1.5f)
+                    double movementDistance = Math.hypot(x - movementCenterX, y - movementCenterY);
+                    if (editingControl == null && (useAnalogStick()
+                            ? movementDistance < analogRadius * 1.5f : movementDistance < analogRadius * 0.30f))
                         editingControl = "Move";
                     editDragged = false;
                     editLastX = x; editLastY = y; return true;
@@ -1683,7 +1684,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
             TouchControlSettings.Style move = settings.touchControls.get("Move");
             float moveScale = move.sizePercent / 100.0f;
-            analogRadius = Math.max(dp(54), Math.min(w, h) * 0.145f) * (useAnalogStick() ? moveScale : 1.0f);
+            analogRadius = Math.max(dp(54), Math.min(w, h) * 0.145f) * moveScale;
             float movementSafeRadius = analogRadius * (useAnalogStick() ? 1.0f : 1.05f);
             movementCenterX = clampPosition(Math.max(dp(78), w * 0.095f) + w * move.offsetX / 100.0f,
                     movementSafeRadius, w - movementSafeRadius);
@@ -1856,7 +1857,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             java.util.Set<String> hits = findButtons(x, y);
             if (!hits.isEmpty()) {
                 pointerButtons.put(pointerId, hits);
-                setButtonsPressed(hits, true);
+                refreshPointerButtonStates();
             }
         }
 
@@ -1874,21 +1875,12 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             if (previous.equals(next)) {
                 return;
             }
-            for (String name : previous) {
-                if (!next.contains(name)) {
-                    press(name, false);
-                }
-            }
-            for (String name : next) {
-                if (!previous.contains(name)) {
-                    press(name, true);
-                }
-            }
             if (next.isEmpty()) {
                 pointerButtons.remove(pointerId);
             } else {
                 pointerButtons.put(pointerId, next);
             }
+            refreshPointerButtonStates();
         }
 
         private void handlePointerUp(int pointerId) {
@@ -1903,7 +1895,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             }
             java.util.Set<String> hits = pointerButtons.remove(pointerId);
             if (hits != null) {
-                setButtonsPressed(hits, false);
+                refreshPointerButtonStates();
             }
         }
 
@@ -1934,23 +1926,21 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         }
 
         private void setAnalogDirections(java.util.Set<String> directions) {
-            for (String name : new java.util.HashSet<>(activeAnalogDirections)) {
-                if (!directions.contains(name)) {
-                    press(name, false);
-                    activeAnalogDirections.remove(name);
-                }
-            }
-            for (String name : directions) {
-                if (!activeAnalogDirections.contains(name)) {
-                    press(name, true);
-                    activeAnalogDirections.add(name);
-                }
-            }
+            activeAnalogDirections.clear();
+            activeAnalogDirections.addAll(directions);
+            refreshPointerButtonStates();
         }
 
-        private void setButtonsPressed(java.util.Set<String> names, boolean pressed) {
-            for (String name : names) {
-                press(name, pressed);
+        private void refreshPointerButtonStates() {
+            java.util.Set<String> desired = new java.util.HashSet<>(activeAnalogDirections);
+            for (java.util.Set<String> pointerNames : pointerButtons.values()) {
+                desired.addAll(pointerNames);
+            }
+            for (String name : new java.util.HashSet<>(activeButtons)) {
+                if (!desired.contains(name)) press(name, false);
+            }
+            for (String name : desired) {
+                if (!activeButtons.contains(name)) press(name, true);
             }
             invalidate();
         }

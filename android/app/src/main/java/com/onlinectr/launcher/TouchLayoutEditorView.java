@@ -83,8 +83,9 @@ final class TouchLayoutEditorView extends View {
             float x = event.getX();
             float y = event.getY();
             editingControl = findControlAt(x, y);
-            if (editingControl == null && "Analog Stick".equals(settings.touchControlMode)
-                    && Math.hypot(x - movementCenterX, y - movementCenterY) < movementRadius * 1.5f) {
+            double movementDistance = Math.hypot(x - movementCenterX, y - movementCenterY);
+            if (editingControl == null && ("Analog Stick".equals(settings.touchControlMode)
+                    ? movementDistance < movementRadius * 1.5f : movementDistance < movementRadius * 0.30f)) {
                 editingControl = "Move";
             }
             lastX = x;
@@ -149,8 +150,7 @@ final class TouchLayoutEditorView extends View {
 
         TouchControlSettings.Style move = settings.touchControls.get("Move");
         float moveScale = move.sizePercent / 100.0f;
-        movementRadius = Math.max(dp(54), Math.min(w, h) * 0.145f)
-                * ("Analog Stick".equals(settings.touchControlMode) ? moveScale : 1.0f);
+        movementRadius = Math.max(dp(54), Math.min(w, h) * 0.145f) * moveScale;
         float movementSafeRadius = movementRadius * ("Analog Stick".equals(settings.touchControlMode) ? 1.0f : 1.05f);
         movementCenterX = clampPosition(Math.max(dp(78), w * 0.095f) + w * move.offsetX / 100.0f,
                 movementSafeRadius, w - movementSafeRadius);
