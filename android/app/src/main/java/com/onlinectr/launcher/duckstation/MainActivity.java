@@ -82,13 +82,20 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         String language = newBase.getSharedPreferences("onlinectr_settings", Context.MODE_PRIVATE)
                 .getString("language", "es");
         Configuration configuration = new Configuration(newBase.getResources().getConfiguration());
-        configuration.setLocale(new Locale("en".equals(language) ? "en" : "es"));
+        configuration.setLocale(new Locale(language));
         super.attachBaseContext(newBase.createConfigurationContext(configuration));
     }
 
     private String ui(String english, String spanish) {
-        return "en".equals(getSharedPreferences("onlinectr_settings", MODE_PRIVATE).getString("language", "es"))
-                ? english : spanish;
+        String language = getSharedPreferences("onlinectr_settings", MODE_PRIVATE).getString("language", "es");
+        if ("en".equals(language)) return english;
+        if ("es".equals(language)) return spanish;
+        if ("it".equals(language)) return english.equals("Game language") ? "Lingua del gioco" : english;
+        if ("pt".equals(language)) return english.equals("Game language") ? "Idioma do jogo" : english;
+        if ("ar".equals(language)) return english.equals("Game language") ? "لغة اللعبة" : english;
+        if ("de".equals(language)) return english.equals("Game language") ? "Spielsprache" : english;
+        if ("ja".equals(language)) return english.equals("Game language") ? "ゲーム言語" : english;
+        return english;
     }
 
     private DuckStationSurfaceView surfaceView;
@@ -731,14 +738,15 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         layout.addView(label(ui("Renderer", "Renderizador gráfico")));
         layout.addView(renderer);
 
-        Spinner gameLanguage = new Spinner(this);
-        String[] gameLanguages = {"English", "Español", "Italiano", "Português", "Deutsch"};
-        gameLanguage.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, gameLanguages));
-        gameLanguage.setSelection(Math.max(0, Math.min(4, settings.gameLanguage)));
-        layout.addView(label(ui("Game language", "Idioma del juego")));
-        layout.addView(gameLanguage);
-        layout.addView(label(ui("Applied through game memory, like the original PC launcher. The disc must contain that language.",
-                "Se aplica mediante la memoria del juego, igual que en el launcher original de PC. El disco debe incluir ese idioma.")));
+        String selectedLanguage = getSharedPreferences("onlinectr_settings", MODE_PRIVATE).getString("language", "es");
+        String[] gameLanguageNames = {"English", "Español", "Italiano", "Português", "العربية", "Deutsch", "日本語"};
+        String gameLanguageDescription = "ar".equals(selectedLanguage) || "ja".equals(selectedLanguage)
+                ? ui("The PC launcher uses English in-game for Arabic and Japanese.", "El launcher de PC utiliza inglés en el juego para árabe y japonés.")
+                : ui("Linked to the application language and applied through game memory.", "Vinculado al idioma de la aplicación y aplicado mediante la memoria del juego.");
+        layout.addView(label(ui("Game language", "Idioma del juego") + ": " + gameLanguageNames[
+                "es".equals(selectedLanguage) ? 1 : "it".equals(selectedLanguage) ? 2 : "pt".equals(selectedLanguage) ? 3 :
+                        "ar".equals(selectedLanguage) ? 4 : "de".equals(selectedLanguage) ? 5 : "ja".equals(selectedLanguage) ? 6 : 0]));
+        layout.addView(label(gameLanguageDescription));
 
         Spinner graphics = new Spinner(this);
         String[] graphicsPresets = ui("Performance (1x)", "Rendimiento (1x)").equals("Performance (1x)")
@@ -814,7 +822,6 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                     settings.playerName = playerName.getText().toString().trim().isEmpty()
                             ? "YourName"
                             : playerName.getText().toString().trim();
-                    settings.gameLanguage = gameLanguage.getSelectedItemPosition();
                     settings.graphicsPreset = graphics.getSelectedItemPosition();
                     settings.fastBoot = fastBoot.isChecked();
                     settings.fullscreen = fullscreen.isChecked();

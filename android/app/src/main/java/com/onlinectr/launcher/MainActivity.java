@@ -104,12 +104,54 @@ public final class MainActivity extends Activity {
         String language = newBase.getSharedPreferences(LauncherSettings.PREFS, Context.MODE_PRIVATE)
                 .getString("language", "es");
         Configuration configuration = new Configuration(newBase.getResources().getConfiguration());
-        configuration.setLocale(new Locale("en".equals(language) ? "en" : "es"));
+        configuration.setLocale(new Locale(language));
         super.attachBaseContext(newBase.createConfigurationContext(configuration));
     }
 
     private String tr(String english, String spanish) {
-        return settings != null && "en".equals(settings.language) ? english : spanish;
+        String language = settings == null ? "es" : settings.language;
+        if ("en".equals(language)) return english;
+        if ("es".equals(language)) return spanish;
+        String[][] translations = {
+                {"Options", "Opzioni", "Opções", "خيارات", "Optionen", "オプション"},
+                {"Start", "Avvia", "Iniciar", "ابدأ", "Starten", "開始"},
+                {"Exit", "Esci", "Sair", "خروج", "Beenden", "終了"},
+                {"Player Name:", "Nome giocatore:", "Nome do jogador:", "اسم اللاعب:", "Spielername:", "プレイヤー名:"},
+                {"Touch Movement:", "Movimento touch:", "Movimento tátil:", "حركة اللمس:", "Touch-Steuerung:", "タッチ操作:"},
+                {"Application language:", "Lingua dell'app:", "Idioma do aplicativo:", "لغة التطبيق:", "App-Sprache:", "アプリの言語:"},
+                {"Show touch controls", "Mostra controlli touch", "Mostrar controles táteis", "إظهار عناصر التحكم باللمس", "Touch-Steuerung anzeigen", "タッチ操作を表示"},
+                {"Configure touch controls", "Configura controlli touch", "Configurar controles táteis", "إعداد عناصر التحكم باللمس", "Touch-Steuerung konfigurieren", "タッチ操作を設定"},
+                {"Fast Boot", "Avvio rapido", "Inicialização rápida", "تشغيل سريع", "Schnellstart", "高速起動"},
+                {"Fullscreen", "Schermo intero", "Tela cheia", "ملء الشاشة", "Vollbild", "全画面"},
+                {"Gasmoxian Settings", "Impostazioni Gasmoxian", "Configurações Gasmoxian", "إعدادات Gasmoxian", "Gasmoxian-Einstellungen", "Gasmoxian設定"},
+                {"Save and Close", "Salva e chiudi", "Salvar e fechar", "حفظ وإغلاق", "Speichern und schließen", "保存して閉じる"},
+                {"Cancel", "Annulla", "Cancelar", "إلغاء", "Abbrechen", "キャンセル"},
+                {"Button size", "Dimensione pulsanti", "Tamanho dos botões", "حجم الأزرار", "Tastengröße", "ボタンサイズ"},
+                {"Button opacity", "Opacità pulsanti", "Opacidade dos botões", "شفافية الأزرار", "Tastendeckkraft", "ボタンの不透明度"},
+                {"Touch controls", "Controlli touch", "Controles táteis", "عناصر التحكم باللمس", "Touch-Steuerung", "タッチ操作"},
+                {"Save", "Salva", "Salvar", "حفظ", "Speichern", "保存"},
+                {"Close", "Chiudi", "Fechar", "إغلاق", "Schließen", "閉じる"},
+                {"Private Server", "Server privato", "Servidor privado", "خادم خاص", "Privater Server", "プライベートサーバー"},
+                {"Credits", "Crediti", "Créditos", "الاعتمادات", "Mitwirkende", "クレジット"},
+                {"The selected language is also applied to the game. Arabic and Japanese follow the PC launcher and use English in-game.",
+                        "La lingua selezionata viene applicata anche al gioco. Arabo e giapponese seguono il launcher PC e usano l'inglese nel gioco.",
+                        "O idioma selecionado também é aplicado ao jogo. Árabe e japonês seguem o launcher de PC e usam inglês no jogo.",
+                        "يتم تطبيق اللغة المحددة على اللعبة أيضًا. يتبع العربية واليابانية مشغل الكمبيوتر ويستخدمان الإنجليزية داخل اللعبة.",
+                        "Die ausgewählte Sprache wird auch im Spiel verwendet. Arabisch und Japanisch folgen dem PC-Launcher und nutzen Englisch im Spiel.",
+                        "選択した言語はゲームにも適用されます。アラビア語と日本語はPCランチャーと同様にゲーム内では英語になります。"}
+        };
+        String[] keys = {"Options", "Start", "Exit", "Player Name:", "Touch Movement:", "Application language:",
+                "Show touch controls", "Configure touch controls", "Fast Boot", "Fullscreen", "Gasmoxian Settings",
+                "Save and Close", "Cancel", "Button size", "Button opacity", "Touch controls", "Save", "Close", "Private Server", "Credits",
+                "The selected language is also applied to the game. Arabic and Japanese follow the PC launcher and use English in-game."};
+        for (int i = 0; i < keys.length; i++) {
+            if (keys[i].equals(english)) {
+                int languageIndex = "it".equals(language) ? 0 : "pt".equals(language) ? 1
+                        : "ar".equals(language) ? 2 : "de".equals(language) ? 3 : 4;
+                return translations[i][languageIndex];
+            }
+        }
+        return english;
     }
 
     @Override
@@ -516,13 +558,17 @@ public final class MainActivity extends Activity {
         touchMovement.setSelection("Analog Stick".equals(settings.touchControlMode) ? 1 : 0);
         layout.addView(label(tr("Touch Movement:", "Movimiento táctil:")));
         layout.addView(touchMovement);
-        Spinner language = spinner("Español", "English");
-        language.setSelection("en".equals(settings.language) ? 1 : 0);
+        String[] languageCodes = {"en", "es", "it", "pt", "ar", "de", "ja"};
+        String[] languageNames = {"English", "Español", "Italiano", "Português", "العربية", "Deutsch", "日本語"};
+        Spinner language = new Spinner(this);
+        language.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, languageNames));
+        int selectedLanguage = 0;
+        for (int i = 0; i < languageCodes.length; i++) if (languageCodes[i].equals(settings.language)) selectedLanguage = i;
+        language.setSelection(selectedLanguage);
         layout.addView(label(tr("Application language:", "Idioma de la aplicación:")));
         layout.addView(language);
-        layout.addView(label(tr(
-                "Game language depends on the selected disc and the languages it contains. This emulator build cannot force a language that the game does not expose.",
-                "El idioma del juego depende del disco seleccionado y de los idiomas que incluya. Esta versión del emulador no puede forzar un idioma que el juego no ofrezca.")));
+        layout.addView(label(tr("The selected language is also applied to the game. Arabic and Japanese follow the PC launcher and use English in-game.",
+                "El idioma seleccionado también se aplica al juego. Árabe y japonés siguen el launcher de PC y usan inglés dentro del juego.")));
 
         CheckBox showTouch = checkBox(tr("Show touch controls", "Mostrar controles táctiles"), settings.showTouchControls);
         layout.addView(showTouch);
@@ -577,7 +623,7 @@ public final class MainActivity extends Activity {
                     settings.networkMode = LauncherSettings.MODE_GASMOXIAN;
                     settings.touchControlMode = touchMovement.getSelectedItemPosition() == 1 ? "Analog Stick" : "D-Pad";
                     String previousLanguage = settings.language;
-                    settings.language = language.getSelectedItemPosition() == 1 ? "en" : "es";
+                    settings.language = languageCodes[language.getSelectedItemPosition()];
                     settings.fastBoot = fastBoot.isChecked();
                     settings.fullscreen = fullscreen.isChecked();
                     settings.showTouchControls = showTouch.isChecked();
@@ -1402,6 +1448,7 @@ public final class MainActivity extends Activity {
         getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE)
                 .edit()
                 .putString("touch_control_mode", settings.touchControlMode == null ? "D-Pad" : settings.touchControlMode)
+                .putString("language", settings.language == null ? "es" : settings.language)
                 .putBoolean("show_touch_controls", settings.showTouchControls)
                 .putInt("touch_size_percent", settings.touchSizePercent)
                 .putInt("touch_opacity_percent", settings.touchOpacityPercent)

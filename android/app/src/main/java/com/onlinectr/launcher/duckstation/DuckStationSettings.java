@@ -42,7 +42,13 @@ final class DuckStationSettings {
         settings.playerName = prefs.getString("player_name", "YourName");
         settings.renderer = prefs.getString("renderer", "Vulkan");
         settings.audioBackend = prefs.getString("audio_backend", "AAudio");
-        settings.gameLanguage = Math.max(0, Math.min(4, prefs.getInt("game_language", 0)));
+        String selectedLanguage = context.getSharedPreferences("onlinectr_settings", Context.MODE_PRIVATE)
+                .getString("language", "es");
+        // Match the PC launcher's SET_ROM_LANG: Arabic and Japanese fall back to English in-game.
+        settings.gameLanguage = "es".equals(selectedLanguage) ? 1
+                : "it".equals(selectedLanguage) ? 2
+                : "pt".equals(selectedLanguage) ? 3
+                : "de".equals(selectedLanguage) ? 4 : 0;
         settings.graphicsPreset = Math.max(0, Math.min(2, prefs.getInt("graphics_preset", 1)));
         settings.fastBoot = prefs.getBoolean("fast_boot", true);
         settings.fullscreen = prefs.getBoolean("fullscreen", true);
@@ -74,7 +80,6 @@ final class DuckStationSettings {
                 .putString("player_name", playerName)
                 .putString("renderer", renderer)
                 .putString("audio_backend", audioBackend)
-                .putInt("game_language", gameLanguage)
                 .putInt("graphics_preset", graphicsPreset)
                 .putBoolean("fast_boot", fastBoot)
                 .putBoolean("fullscreen", fullscreen)
