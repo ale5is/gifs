@@ -1,6 +1,7 @@
 package com.onlinectr.launcher;
 
 import android.content.Context;
+import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -21,11 +22,10 @@ final class OnlineCtrUpdater {
     }
 
     private static final String URL_GASMOXIAN_XDELTA = "https://github.com/kkv0n/Penguin-MODSK/releases/download/Patch/octr_gasmoxian.xdelta";
-    private static final String URL_GASMOXIAN_VERSION = "https://raw.githubusercontent.com/kkv0n/onlinectr-1015Launcher/main/update.txt";
-    private static final String GASMOXIAN_RELEASE_VERSION = "1.6.3";
-    // The release asset was refreshed with the protocol-v3 source on 2026-04-27,
-    // but update.txt stayed at 1.6.3. Include the asset revision in our local
-    // marker so installations that cached the older asset download it again.
+    private static final String URL_GASMOXIAN_VERSION = "https://raw.githubusercontent.com/kkv0n/Gasmox-Launcher/main/update.json";
+    private static final String GASMOXIAN_RELEASE_VERSION = "1.0.3";
+    // Gasmox-Launcher is the maintained updater manifest. Its xdelta_version
+    // is paired with the protocol-v3 asset published by Penguin-MODSK.
     private static final String GASMOXIAN_PATCH_REVISION = "protocol3-20260427";
     private static final long GASMOXIAN_PATCH_SIZE_BYTES = 2164811L;
     private static final String GASMOXIAN_PATCH_SHA256 =
@@ -188,7 +188,11 @@ final class OnlineCtrUpdater {
     }
 
     private String currentGasmoxianVersion() throws Exception {
-        String releaseVersion = fetchText(URL_GASMOXIAN_VERSION).trim();
+        String manifest = fetchText(URL_GASMOXIAN_VERSION);
+        String releaseVersion = new JSONObject(manifest)
+                .getJSONObject("Versions")
+                .getString("xdelta_version")
+                .trim();
         if (releaseVersion.isEmpty()) {
             throw new IllegalStateException("Gasmoxian update server returned an empty version");
         }

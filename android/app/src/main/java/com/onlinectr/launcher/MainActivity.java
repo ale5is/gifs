@@ -591,6 +591,23 @@ public final class MainActivity extends Activity {
 
         Spinner touchMovement = spinner("D-Pad", "Analog Stick");
         touchMovement.setSelection("Analog Stick".equals(settings.touchControlMode) ? 1 : 0);
+        touchMovement.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                String selectedMode = position == 1 ? "Analog Stick" : "D-Pad";
+                if (!selectedMode.equals(settings.touchControlMode)) {
+                    settings.touchControlMode = selectedMode;
+                    settings.save(MainActivity.this);
+                    saveEmbeddedDuckStationSettings();
+                    log(tr("Touch movement saved", "Movimiento táctil guardado") + ": " + selectedMode);
+                }
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
+        // Keep the launcher's saved selection and DuckStation's runtime copy
+        // aligned even when the user opens this dialog without changing it.
+        settings.touchControlMode = touchMovement.getSelectedItemPosition() == 1 ? "Analog Stick" : "D-Pad";
+        settings.save(this);
+        saveEmbeddedDuckStationSettings();
         layout.addView(label(tr("Touch Movement:", "Movimiento táctil:")));
         layout.addView(touchMovement);
         String[] languageCodes = {"en", "es", "it", "pt", "ar", "de", "ja"};
@@ -784,9 +801,10 @@ public final class MainActivity extends Activity {
         page.setPadding(dp(24), dp(24), dp(24), dp(24));
         page.setBackgroundColor(Color.rgb(6, 29, 18));
         TextView title = label(tr("Control settings", "Configuración del control") + " · " + controlId);
-        title.setTextSize(22);
+        title.setTextSize(18);
         page.addView(title);
-        page.addView(label(tr("Changes apply only to this control.", "Los cambios se aplican solo a este control.")));
+        page.addView(label(tr("Drag the control in the preview to change its position. Size and opacity apply only to this control.",
+                "Arrastrá el control en la vista previa para cambiar su posición. El tamaño y la opacidad solo afectan a este control.")));
 
         TextView sizeLabel = label(tr("Size", "Tamaño") + ": " + style.sizePercent + "%");
         page.addView(sizeLabel);
@@ -820,38 +838,6 @@ public final class MainActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
 
-        TextView horizontalLabel = label(tr("Horizontal position", "Posición horizontal") + ": " + style.offsetX);
-        page.addView(horizontalLabel);
-        SeekBar horizontal = new SeekBar(this);
-        horizontal.setMax(90);
-        horizontal.setProgress(style.offsetX + 45);
-        page.addView(horizontal);
-        horizontal.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                style.offsetX = progress - 45;
-                horizontalLabel.setText(tr("Horizontal position", "Posición horizontal") + ": " + style.offsetX);
-                editor.invalidate();
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
-        });
-
-        TextView verticalLabel = label(tr("Vertical position", "Posición vertical") + ": " + style.offsetY);
-        page.addView(verticalLabel);
-        SeekBar vertical = new SeekBar(this);
-        vertical.setMax(90);
-        vertical.setProgress(style.offsetY + 45);
-        page.addView(vertical);
-        vertical.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                style.offsetY = progress - 45;
-                verticalLabel.setText(tr("Vertical position", "Posición vertical") + ": " + style.offsetY);
-                editor.invalidate();
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
-        });
-
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         page.addView(actions);
@@ -862,11 +848,8 @@ public final class MainActivity extends Activity {
         save.setText(tr("Apply", "Aplicar"));
         actions.addView(save, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
         Dialog properties = new Dialog(this);
-        properties.setContentView(scroll);
+        properties.setContentView(page);
         properties.setCancelable(true);
         properties.setOnCancelListener(dialog -> { copyTouchStyle(style, original); editor.invalidate(); });
         properties.setOnDismissListener(dialog -> { });
@@ -882,11 +865,13 @@ public final class MainActivity extends Activity {
         properties.show();
         Window window = properties.getWindow();
         if (window != null) {
-            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+            int compactWidth = Math.min(dp(360), Math.max(dp(260), getResources().getDisplayMetrics().widthPixels - dp(40)));
+            window.setLayout(compactWidth, WindowManager.LayoutParams.WRAP_CONTENT);
             window.setBackgroundDrawable(new ColorDrawable(Color.rgb(6, 29, 18)));
-            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
-                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams attributes = window.getAttributes();
+            attributes.dimAmount = 0.62f;
+            window.setAttributes(attributes);
         }
     }
 

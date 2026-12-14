@@ -1604,27 +1604,44 @@ void (*ClientState[]) () = {
 
 void FrameStallAndroid()
 {
-    // Match the current Gasmoxian PC client: advance only after the game
-    // thread publishes readyToSend from MainFrame_GameLogic. A fixed sleep
-    // can run the network state machine ahead of the emulated frame and let
-    // windowsClientSync drift. Never hold guest RAM while waiting for a frame.
+    // Preserve the Android port's original startup cadence: before the
+    // server picker it deliberately polled every 1 ms instead of blocking
+    // on the Windows client's per-frame readyToSend handshake. Blocking in
+    // these launch states can stop windowsClientSync before the attach.
+    if (!LockGuestRamAfterNetworkWait())
+        return;
+    if (!octr)
+    {
+        UnlockGuestRamForNetworkWait();
+        return;
+    }
+    if (octr->CurrState <= LAUNCH_PICK_SERVER)
+    {
+        octr->readyToSend = 0;
+        UnlockGuestRamForNetworkWait();
+        usleep(1000);
+        return;
+    }
+    UnlockGuestRamForNetworkWait();
+
+    // Once the room/lobby flow begins, use the same per-frame handshake as
+    // the official Windows client: wait for MainFrame_GameLogic and consume
+    // exactly one readyToSend signal. Reacquire the existing client lock via
+    // the helpers; do not create a second lock on the same mutex.
     auto next_sync_diagnostic = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     while (g_client_running.load())
     {
-        std::unique_lock<std::mutex> ram_lock(g_guest_ram_mutex, std::defer_lock);
-        while (g_client_running.load() && !ram_lock.try_lock())
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        if (!ram_lock.owns_lock() || !g_client_running.load())
+        if (!LockGuestRamAfterNetworkWait())
             return;
         if (!octr)
+        {
+            UnlockGuestRamForNetworkWait();
             return;
+        }
 
-        // Older local patches do not publish the current readyToSend
-        // handshake. Keep their legacy pacing so they cannot strand the
-        // Android worker here; AndroidClientMain reports the version mismatch.
         if (octr->ver_psx != GASMOXIAN_VER)
         {
-            ram_lock.unlock();
+            UnlockGuestRamForNetworkWait();
             usleep(16000);
             return;
         }
@@ -1632,20 +1649,18 @@ void FrameStallAndroid()
         const bool frame_ready = octr->readyToSend != 0;
         if (frame_ready)
             octr->readyToSend = 0;
-        ram_lock.unlock();
+        const int current_state = octr->CurrState;
+        const unsigned int booted = static_cast<unsigned int>(octr->IsBootedPS1);
+        const int patch_version = octr->ver_psx;
+        UnlockGuestRamForNetworkWait();
 
         if (frame_ready)
             return;
 
         if (std::chrono::steady_clock::now() >= next_sync_diagnostic)
         {
-            std::unique_lock<std::mutex> diagnostic_lock(g_guest_ram_mutex, std::defer_lock);
-            if (diagnostic_lock.try_lock())
-            {
-                if (octr)
-                    SetClientStatusFmt("Client: waiting for PS1 frame sync (state=%d boot=%u patch=%d)",
-                        octr->CurrState, static_cast<unsigned int>(octr->IsBootedPS1), octr->ver_psx);
-            }
+            SetClientStatusFmt("Client: waiting for PS1 frame sync (state=%d boot=%u patch=%d)",
+                current_state, booted, patch_version);
             next_sync_diagnostic = std::chrono::steady_clock::now() + std::chrono::seconds(3);
         }
 
@@ -1725,7 +1740,8 @@ void AndroidClientMain(char* ram, std::string player_name)
                 octr->ver_psx, GASMOXIAN_VER);
             logged_patch_mismatch = true;
         }
-        if (octr->IsBootedPS1 && octr->CurrState == LAUNCH_ENTER_PID)
+        if (octr->IsBootedPS1 && octr->ver_psx == GASMOXIAN_VER
+                && octr->CurrState == LAUNCH_ENTER_PID)
         {
             octr->lastWindowsClientSync = octr->windowsClientSync;
             octr->frames_unsynced = 0;
