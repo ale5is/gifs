@@ -65,20 +65,18 @@ void UnlockGuestRamForNetworkWait()
 
 bool LockGuestRamAfterNetworkWait()
 {
-	if (!g_current_ram_lock)
+	if (!g_current_ram_lock || !g_client_running.load())
 		return false;
-	while (g_client_running.load())
-	{
-		if (g_current_ram_lock->try_lock())
-		{
-			if (g_client_running.load())
-				return true;
-			g_current_ram_lock->unlock();
-			return false;
-		}
-		std::this_thread::sleep_for(std::chrono::milliseconds(1));
-	}
-	return false;
+
+	// Queue as a real mutex waiter instead of polling with try_lock(). The
+	// emulation thread releases and immediately reacquires this mutex for
+	// every CPU slice; a polling worker can miss that short gap indefinitely.
+    g_current_ram_lock->lock();
+    if (g_client_running.load())
+        return true;
+
+    g_current_ram_lock->unlock();
+    return false;
 }
 
 GameMemoryAddresses GetGameMemoryAddressesForRegion(int region)
@@ -1671,13 +1669,9 @@ void FrameStallAndroid()
 void AndroidClientMain(char* ram, std::string player_name)
 {
     std::unique_lock<std::mutex> ram_lock(g_guest_ram_mutex, std::defer_lock);
-    while (g_client_running.load() && !ram_lock.try_lock())
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    if (!ram_lock.owns_lock())
-    {
-        g_client_running.store(false);
+    if (!g_client_running.load())
         return;
-    }
+    ram_lock.lock();
     if (!g_client_running.load())
     {
         ram_lock.unlock();
@@ -1717,10 +1711,7 @@ void AndroidClientMain(char* ram, std::string player_name)
     auto next_boot_diagnostic = std::chrono::steady_clock::time_point::min();
     while (g_client_running.load())
     {
-        while (g_client_running.load() && !ram_lock.try_lock())
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        if (!ram_lock.owns_lock())
-            break;
+        ram_lock.lock();
         if (!g_client_running.load())
         {
             ram_lock.unlock();
@@ -1801,6 +1792,9 @@ extern "C" void OnlineCtrClientLockGuestRam()
 extern "C" void OnlineCtrClientUnlockGuestRam()
 {
 	g_guest_ram_mutex.unlock();
+	// Let the queued ENet worker acquire guest RAM before the core thread
+	// immediately starts the next CPU slice.
+	std::this_thread::yield();
 }
 
 extern "C" void OnlineCtrClientStart(char* ram, const char* player_name)
