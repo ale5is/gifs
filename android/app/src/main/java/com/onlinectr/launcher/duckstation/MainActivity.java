@@ -918,10 +918,6 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         toolbar.setPadding(dp(2), dp(2), dp(2), dp(2));
         toolbar.setBackgroundColor(0xDD04150D);
-        TextView hint = label(ui("Tap", "Toca"));
-        hint.setTextColor(Color.WHITE);
-        hint.setTextSize(10);
-        toolbar.addView(hint, new LinearLayout.LayoutParams(dp(36), -2));
         Button reset = commandButton("↺", view -> {
             settings.touchControls.reset();
             settings.touchMoveOffsetX = settings.touchMoveOffsetY = 0;
@@ -945,7 +941,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             action.setMinWidth(0);
             action.setPadding(0, 0, 0, 0);
             action.setTextSize(16);
-            toolbar.addView(action, new LinearLayout.LayoutParams(dp(32), dp(40)));
+            toolbar.addView(action, new LinearLayout.LayoutParams(dp(28), dp(40)));
         }
         FrameLayout.LayoutParams toolbarParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         root.addView(toolbar, toolbarParams);
@@ -1652,8 +1648,9 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                 for (int i = 0; i < event.getPointerCount(); i++) {
                     handlePointerMove(event.getPointerId(i), event.getX(i), event.getY(i));
                 }
-            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL ||
-                    action == MotionEvent.ACTION_POINTER_UP) {
+            } else if (action == MotionEvent.ACTION_CANCEL) {
+                cancelAllPointers();
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
                 handlePointerUp(event.getPointerId(index));
             }
             return true;
@@ -1897,6 +1894,16 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             if (hits != null) {
                 refreshPointerButtonStates();
             }
+        }
+
+        private void cancelAllPointers() {
+            pointerButtons.clear();
+            activeAnalogDirections.clear();
+            analogPointerId = -1;
+            analogKnobX = movementCenterX;
+            analogKnobY = movementCenterY;
+            refreshPointerButtonStates();
+            DuckStationBridge.onAnalog(0f, 0f);
         }
 
         private boolean isInsideAnalog(float x, float y) {
