@@ -57,14 +57,14 @@ final class DuckStationSettings {
         settings.touchControlMode = prefs.getString("touch_control_mode", "D-Pad");
         settings.touchSizePercent = Math.max(50, Math.min(150, prefs.getInt("touch_size_percent", 100)));
         settings.touchOpacityPercent = Math.max(10, Math.min(100, prefs.getInt("touch_opacity_percent", 78)));
-        settings.touchMoveOffsetX = Math.max(-15, Math.min(15, prefs.getInt("touch_move_x", 0)));
-        settings.touchMoveOffsetY = Math.max(-15, Math.min(15, prefs.getInt("touch_move_y", 0)));
-        settings.touchFaceOffsetX = Math.max(-15, Math.min(15, prefs.getInt("touch_face_x", 0)));
-        settings.touchFaceOffsetY = Math.max(-15, Math.min(15, prefs.getInt("touch_face_y", 0)));
-        settings.touchShoulderOffsetX = Math.max(-15, Math.min(15, prefs.getInt("touch_shoulder_x", 0)));
-        settings.touchShoulderOffsetY = Math.max(-15, Math.min(15, prefs.getInt("touch_shoulder_y", 0)));
-        settings.touchCenterOffsetX = Math.max(-15, Math.min(15, prefs.getInt("touch_center_x", 0)));
-        settings.touchCenterOffsetY = Math.max(-15, Math.min(15, prefs.getInt("touch_center_y", 0)));
+        settings.touchMoveOffsetX = Math.max(-40, Math.min(40, prefs.getInt("touch_move_x", 0)));
+        settings.touchMoveOffsetY = Math.max(-40, Math.min(40, prefs.getInt("touch_move_y", 0)));
+        settings.touchFaceOffsetX = Math.max(-40, Math.min(40, prefs.getInt("touch_face_x", 0)));
+        settings.touchFaceOffsetY = Math.max(-40, Math.min(40, prefs.getInt("touch_face_y", 0)));
+        settings.touchShoulderOffsetX = Math.max(-40, Math.min(40, prefs.getInt("touch_shoulder_x", 0)));
+        settings.touchShoulderOffsetY = Math.max(-40, Math.min(40, prefs.getInt("touch_shoulder_y", 0)));
+        settings.touchCenterOffsetX = Math.max(-40, Math.min(40, prefs.getInt("touch_center_x", 0)));
+        settings.touchCenterOffsetY = Math.max(-40, Math.min(40, prefs.getInt("touch_center_y", 0)));
         settings.privateServerHost = prefs.getString("private_server_host", "");
         settings.privateServerPort = prefs.getInt("private_server_port", 64001);
         settings.networkMode = prefs.getInt("network_mode", 1);
@@ -86,6 +86,16 @@ final class DuckStationSettings {
                 .putBoolean("stretch_display", stretchDisplay)
                 .putBoolean("show_touch_controls", showTouchControls)
                 .putString("touch_control_mode", touchControlMode)
+                .putInt("touch_size_percent", touchSizePercent)
+                .putInt("touch_opacity_percent", touchOpacityPercent)
+                .putInt("touch_move_x", touchMoveOffsetX)
+                .putInt("touch_move_y", touchMoveOffsetY)
+                .putInt("touch_face_x", touchFaceOffsetX)
+                .putInt("touch_face_y", touchFaceOffsetY)
+                .putInt("touch_shoulder_x", touchShoulderOffsetX)
+                .putInt("touch_shoulder_y", touchShoulderOffsetY)
+                .putInt("touch_center_x", touchCenterOffsetX)
+                .putInt("touch_center_y", touchCenterOffsetY)
                 .putString("private_server_host", privateServerHost == null ? "" : privateServerHost)
                 .putInt("private_server_port", privateServerPort <= 0 ? 64001 : privateServerPort)
                 .putInt("network_mode", networkMode)

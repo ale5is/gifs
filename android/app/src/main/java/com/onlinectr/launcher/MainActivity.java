@@ -277,6 +277,7 @@ public final class MainActivity extends Activity {
         boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        root.setLayoutDirection("ar".equals(settings.language) ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         rootBasePadding = responsivePadding();
         root.setPadding(rootBasePadding, rootBasePadding, rootBasePadding, rootBasePadding);

@@ -602,7 +602,8 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   AppendPersistentLog("Gasmoxian Android client start requested\n");
   // Gasmox-Launcher PC applies this exact game RAM setting at 0x8008D700.
   // Reapply during the initial frames because the game may initialize the field after boot.
-  u32 language_apply_frames = 300;
+  u32 language_retry_frames = 0;
+  bool language_applied = false;
   AppendPersistentLog("Applying Gasmoxian game language index=" + std::to_string(game_language) + " at 0x8008D700\n");
   __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "DuckStation booted. Entering execute loop.");
   while (!s_core_thread_stop_requested && System::IsValid())
@@ -610,13 +611,31 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
     s_last_core_status = "executing system";
     try
     {
-      if (language_apply_frames > 0)
-      {
-        CPU::SafeWriteMemoryWord(UINT32_C(0x8008D700), game_language);
-        --language_apply_frames;
-      }
+      // Match the PC launcher's LOAD_GAME_HACK: wait until mainGameState is
+      // initialized before writing sdata->unused_8008d700, then verify it.
       ApplyCachedPadState();
       System::Execute();
+      // Execute first: the game initializes mainGameState and may overwrite
+      // the language field during its own frame. Mirror the PC launcher hack
+      // only after the game has entered its initialized state.
+      if (!language_applied && language_retry_frames == 0)
+      {
+        u32 game_state = 0;
+        if (CPU::SafeReadMemoryWord(UINT32_C(0x8008D0F4), &game_state) && game_state != 0)
+        {
+          if (CPU::SafeWriteMemoryWord(UINT32_C(0x8008D700), game_language))
+          {
+            u32 applied_language = UINT32_MAX;
+            language_applied = CPU::SafeReadMemoryWord(UINT32_C(0x8008D700), &applied_language) &&
+                               applied_language == game_language;
+            if (language_applied)
+              AppendPersistentLog("Gasmoxian game language verified at 0x8008D700\n");
+          }
+          language_retry_frames = 45;
+        }
+      }
+      else if (language_retry_frames > 0)
+        --language_retry_frames;
     }
     catch (const std::exception& e)
     {

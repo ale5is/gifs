@@ -92,9 +92,9 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         if ("es".equals(language)) return spanish;
         if ("it".equals(language)) return english.equals("Game language") ? "Lingua del gioco" : english;
         if ("pt".equals(language)) return english.equals("Game language") ? "Idioma do jogo" : english;
-        if ("ar".equals(language)) return english.equals("Game language") ? "لغة اللعبة" : english;
+        if ("ar".equals(language)) return english.equals("Game language") ? "\u0644\u063a\u0629 \u0627\u0644\u0644\u0639\u0628\u0629" : english;
         if ("de".equals(language)) return english.equals("Game language") ? "Spielsprache" : english;
-        if ("ja".equals(language)) return english.equals("Game language") ? "ゲーム言語" : english;
+        if ("ja".equals(language)) return english.equals("Game language") ? "\u30b2\u30fc\u30e0\u8a00\u8a9e" : english;
         return english;
     }
 
@@ -166,6 +166,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             }
         };
         root.setBackgroundColor(0xFF04150D);
+        root.setLayoutDirection("ar".equals(getSharedPreferences("onlinectr_settings", MODE_PRIVATE).getString("language", "es"))
+                ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         root.addView(surfaceView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
@@ -664,6 +666,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         bar.addView(commandButton("Game", view -> openDocumentPicker(PICK_GAME), false));
         bar.addView(commandButton("BIOS", view -> openDocumentPicker(PICK_BIOS), false));
         bar.addView(commandButton("Controls", view -> showControlMapper(), false));
+        bar.addView(commandButton("Touch Layout", view -> showTouchLayoutEditor(), false));
+        bar.addView(commandButton("Graphics", view -> showSettingsDialog(), false));
         bar.addView(commandButton("Settings", view -> showSettingsDialog(), false));
         bar.addView(commandButton("Save", view -> DuckStationBridge.saveState(settings.stateSlot), false));
         bar.addView(commandButton("Load", view -> DuckStationBridge.loadState(settings.stateSlot), false));
@@ -807,6 +811,10 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         layout.addView(fullscreen);
         layout.addView(stretch);
         layout.addView(touch);
+        Button editTouchLayout = new Button(this);
+        editTouchLayout.setText(ui("Edit touch layout", "Editar posiciones y tamaño de controles"));
+        editTouchLayout.setOnClickListener(view -> showTouchLayoutEditor());
+        layout.addView(editTouchLayout);
         layout.addView(label("Game: " + emptyLabel(settings.gamePath)));
         layout.addView(label("BIOS: " + emptyLabel(settings.biosPath)));
 
@@ -869,6 +877,36 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                     applySettingsToNative();
                 })
                 .show();
+    }
+
+    private void showTouchLayoutEditor() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(12), dp(8), dp(12), dp(8));
+        panel.addView(label(ui("Drag groups to move them; adjust size and visibility below.",
+                "Arrastra los grupos para moverlos; ajusta tamaño y visibilidad abajo.")));
+        FrameLayout preview = new FrameLayout(this);
+        preview.setBackgroundColor(0xFF17221D);
+        Ps1TouchOverlay editor = new Ps1TouchOverlay(this, true);
+        preview.addView(editor, new FrameLayout.LayoutParams(-1, -1));
+        panel.addView(preview, new LinearLayout.LayoutParams(-1, dp(320)));
+        TextView sizeLabel = label("Tamaño: " + settings.touchSizePercent + "%");
+        panel.addView(sizeLabel);
+        SeekBar size = new SeekBar(this); size.setMax(100); size.setProgress(settings.touchSizePercent - 50);
+        size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar b, int p, boolean u) { settings.touchSizePercent = p + 50; sizeLabel.setText("Tamaño: " + settings.touchSizePercent + "%"); editor.invalidate(); }
+            public void onStartTrackingTouch(SeekBar b) {} public void onStopTrackingTouch(SeekBar b) {}
+        }); panel.addView(size);
+        TextView opacityLabel = label("Visibilidad: " + settings.touchOpacityPercent + "%"); panel.addView(opacityLabel);
+        SeekBar opacity = new SeekBar(this); opacity.setMax(100); opacity.setProgress(settings.touchOpacityPercent);
+        opacity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar b, int p, boolean u) { settings.touchOpacityPercent = Math.max(10, p); opacityLabel.setText("Visibilidad: " + settings.touchOpacityPercent + "%"); editor.setAlpha(settings.touchOpacityPercent / 100f); }
+            public void onStartTrackingTouch(SeekBar b) {} public void onStopTrackingTouch(SeekBar b) {}
+        }); panel.addView(opacity);
+        new AlertDialog.Builder(this).setTitle("Editor visual de controles").setView(panel)
+                .setPositiveButton("Guardar", (d, w) -> { settings.save(this); if (touchControls != null) { touchControls.setAlpha(settings.touchOpacityPercent / 100f); touchControls.invalidate(); } })
+                .setNegativeButton("Cancelar", (d, w) -> { settings = DuckStationSettings.load(this); if (touchControls != null) touchControls.invalidate(); })
+                .setNeutralButton("Restablecer", (d, w) -> { settings.touchMoveOffsetX = settings.touchMoveOffsetY = 0; settings.touchFaceOffsetX = settings.touchFaceOffsetY = 0; settings.touchShoulderOffsetX = settings.touchShoulderOffsetY = 0; settings.touchCenterOffsetX = settings.touchCenterOffsetY = 0; settings.touchSizePercent = 100; settings.touchOpacityPercent = 78; settings.save(this); if (touchControls != null) touchControls.invalidate(); }).show();
     }
 
     private CheckBox checkBox(String text, boolean checked) {
@@ -1372,9 +1410,17 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         private float analogKnobY;
         private float analogRadius;
         private int analogPointerId = -1;
+        private final boolean editorMode;
+        private String editingGroup;
+        private float editLastX, editLastY;
 
         Ps1TouchOverlay(Context context) {
+            this(context, false);
+        }
+
+        Ps1TouchOverlay(Context context, boolean editorMode) {
             super(context);
+            this.editorMode = editorMode;
             setWillNotDraw(false);
             setFocusable(false);
             stroke.setStyle(Paint.Style.STROKE);
@@ -1397,6 +1443,37 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
+            if (editorMode) {
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    layoutButtons();
+                    float x = event.getX(), y = event.getY();
+                    editingGroup = null;
+                    for (Map.Entry<String, RectF> entry : buttons.entrySet()) {
+                        if (entry.getValue().contains(x, y)) {
+                            String name = entry.getKey();
+                            editingGroup = isFaceButton(name) ? "face" :
+                                    (("L1".equals(name) || "L2".equals(name) || "R1".equals(name) || "R2".equals(name)) ? "shoulder" : "center");
+                            break;
+                        }
+                    }
+                    if (editingGroup == null && Math.hypot(x - movementCenterX, y - movementCenterY) < analogRadius * 1.5f) editingGroup = "move";
+                    editLastX = x; editLastY = y; return true;
+                } else if (action == MotionEvent.ACTION_MOVE && editingGroup != null) {
+                    int dx = Math.round((event.getX() - editLastX) * 100f / Math.max(1, getWidth()));
+                    int dy = Math.round((event.getY() - editLastY) * 100f / Math.max(1, getHeight()));
+                    if ("face".equals(editingGroup)) { settings.touchFaceOffsetX += dx; settings.touchFaceOffsetY += dy; }
+                    else if ("shoulder".equals(editingGroup)) { settings.touchShoulderOffsetX += dx; settings.touchShoulderOffsetY += dy; }
+                    else if ("center".equals(editingGroup)) { settings.touchCenterOffsetX += dx; settings.touchCenterOffsetY += dy; }
+                    else { settings.touchMoveOffsetX += dx; settings.touchMoveOffsetY += dy; }
+                    settings.touchMoveOffsetX = Math.max(-40, Math.min(40, settings.touchMoveOffsetX)); settings.touchMoveOffsetY = Math.max(-40, Math.min(40, settings.touchMoveOffsetY));
+                    settings.touchFaceOffsetX = Math.max(-40, Math.min(40, settings.touchFaceOffsetX)); settings.touchFaceOffsetY = Math.max(-40, Math.min(40, settings.touchFaceOffsetY));
+                    settings.touchShoulderOffsetX = Math.max(-40, Math.min(40, settings.touchShoulderOffsetX)); settings.touchShoulderOffsetY = Math.max(-40, Math.min(40, settings.touchShoulderOffsetY));
+                    settings.touchCenterOffsetX = Math.max(-40, Math.min(40, settings.touchCenterOffsetX)); settings.touchCenterOffsetY = Math.max(-40, Math.min(40, settings.touchCenterOffsetY));
+                    editLastX = event.getX(); editLastY = event.getY(); invalidate(); return true;
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) { editingGroup = null; return true; }
+                return true;
+            }
             int action = event.getActionMasked();
             int index = event.getActionIndex();
             if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
