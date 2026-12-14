@@ -1,0 +1,1427 @@
+#include <android/log.h>
+#include <atomic>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <cctype>
+#include <ctime>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+#include <unistd.h>
+
+#define WINDOWS_INCLUDE
+#include "global.h"
+#include <enet/enet.h>
+
+namespace {
+constexpr const char* LOG_TAG = "GasmoxianClient";
+constexpr const char* GASMOXIAN_PUBLIC_HOST = "mednafen-peru2.ddns.net";
+constexpr const char* GASMOXIAN_PUBLIC_IPV4 = "149.28.100.244";
+constexpr enet_uint16 GASMOXIAN_PUBLIC_PORT = 54321;
+constexpr const char* GASMOXIAN_US_HOST = "mednafen-us.ddns.net";
+constexpr const char* GASMOXIAN_CHILE_HOST = "ctr.ryu7w7.xyz";
+constexpr const char* GASMOXIAN_BRAZIL_HOST = "gasmoxbr.duckdns.org";
+constexpr const char* GASMOXIAN_ASIA_HOST = "38.47.191.253";
+std::atomic_bool g_client_running{false};
+std::thread g_client_thread;
+std::mutex g_status_mutex;
+std::string g_client_status = "stopped";
+std::mutex g_config_mutex;
+std::string g_private_server_host;
+int g_private_server_port = 64001;
+int g_network_mode = 1;
+
+std::string SanitizePlayerName(std::string value)
+{
+    std::string cleaned;
+    for (char c : value)
+    {
+        if (cleaned.size() >= NAME_LEN)
+            break;
+        const bool valid = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+        if (valid)
+            cleaned.push_back(c);
+    }
+    return cleaned.empty() ? "YourName" : cleaned;
+}
+
+void SetClientStatus(const char* status)
+{
+    std::lock_guard<std::mutex> lock(g_status_mutex);
+    g_client_status = status ? status : "";
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "%s", g_client_status.c_str());
+}
+
+void SetClientStatusFmt(const char* fmt, ...)
+{
+    char buffer[256];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(buffer, sizeof(buffer), fmt, args);
+    va_end(args);
+    SetClientStatus(buffer);
+}
+
+#define printf(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+#define fprintf(stream, ...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+char* pBuf;
+OnlineCTR* octr;
+
+int buttonPrev[8] = { 0 };
+char name[100];
+bool passwordSent = false;
+bool lockengineandcharacter = false;
+int prev_characterID = -1;
+int prev_boolLockedIn = -1;
+int prev_enginetype = -1;
+int prev_boolLockedInEngine = -1;
+int prev_warpclock = -1;
+int prev_finishtimer = -1;
+int sendwarpclock = 0;
+int extralaps = 0;
+
+ENetHost* clientHost;
+ENetPeer* serverPeer;
+
+enum GameModes {
+	NORMAL = 0,
+	ICY_TRACKS = 2,
+	RETRO_FUELED = 5,
+	DEMO_CAMERA = 8,
+};
+
+#ifdef __WINDOWS__
+void usleep(__int64 usec);
+#endif
+
+struct Gamepad
+{
+	short unk_0;
+	short unk_1;
+	short stickLX;
+	short stickLY;
+	short stickLX_dontUse1;
+	short stickLY_dontUse1;
+	short stickRX;
+	short stickRY;
+	int buttonsHeldCurrFrame;
+	int buttonsTapped;
+	int buttonsReleased;
+	int buttonsHeldPrevFrame;
+};
+
+void sendToHostUnreliable(const void* data, size_t size) {
+	ENetPacket* packet = enet_packet_create(data, size, ENET_PACKET_FLAG_UNSEQUENCED);
+	enet_peer_send(serverPeer, 0, packet); // To do: have a look at the channels, maybe we want to use them better to categorize messages
+}
+
+void sendToHostReliable(const void* data, size_t size) {
+	ENetPacket* packet = enet_packet_create(data, size, ENET_PACKET_FLAG_RELIABLE);
+	enet_peer_send(serverPeer, 0, packet); // To do: have a look at the channels, maybe we want to use them better to categorize messages
+}
+
+void ProcessReceiveEvent(ENetPacket* packet)
+{
+	SG_Header* recvBuf = reinterpret_cast<SG_Header*>(packet->data);
+	int slot;
+
+	//printf("received packet with type %i\n",((struct SG_Header*)recvBuf)->type);
+	// switch will compile into a jmp table, no funcPtrs needed
+	switch (recvBuf->type)
+	{
+		case SG_ROOMS:
+		{
+			SG_MessageRooms* r = reinterpret_cast<SG_MessageRooms*>(recvBuf);
+
+			octr->ver_pc = GASMOXIAN_VER;
+			octr->ver_server = r->version;
+
+			if (r->version != GASMOXIAN_VER)
+			{
+				SetClientStatusFmt("Client: Gasmoxian protocol mismatch: server=%d android=%d", r->version, GASMOXIAN_VER);
+				octr->CurrState = LAUNCH_ERROR;
+				return;
+			}
+
+			if (octr->ver_psx != GASMOXIAN_VER)
+			{
+				SetClientStatusFmt("Client: Gasmoxian PS1 patch mismatch: psx=%d android=%d", octr->ver_psx, GASMOXIAN_VER);
+				octr->CurrState = LAUNCH_ERROR;
+				return;
+			}
+
+			if (octr->CurrState == LAUNCH_ENTER_PASSWORD || octr->CurrState >= LOBBY_ASSIGN_ROLE)
+				break;
+
+			// reopen the room menu,
+			// either first time getting rooms,
+			// or refresh after joining refused
+			octr->serverLockIn2 = 0;
+
+			octr->numRooms = r->numRooms;
+
+			octr->clientCount[0x0] = r->numClients01;
+			octr->clientCount[0x1] = r->numClients02;
+			octr->clientCount[0x2] = r->numClients03;
+			octr->clientCount[0x3] = r->numClients04;
+			octr->clientCount[0x4] = r->numClients05;
+			octr->clientCount[0x5] = r->numClients06;
+			octr->clientCount[0x6] = r->numClients07;
+			octr->clientCount[0x7] = r->numClients08;
+			octr->clientCount[0x8] = r->numClients09;
+			octr->clientCount[0x9] = r->numClients10;
+			octr->clientCount[0xa] = r->numClients11;
+			octr->clientCount[0xb] = r->numClients12;
+			octr->clientCount[0xc] = r->numClients13;
+			octr->clientCount[0xd] = r->numClients14;
+			octr->clientCount[0xe] = r->numClients15;
+			octr->clientCount[0xf] = r->numClients16;
+
+			break;
+		}
+
+		case SG_ROOMTYPE:
+		{
+			SG_MessageRoomType* r = reinterpret_cast<SG_MessageRoomType*>(recvBuf);
+			octr->roomType = r->roomType;
+			octr->rTypelocked = r->rTypeLocked;
+			if (r->roomType == 2 && octr->rTypelocked == 0 && octr->CurrState == LAUNCH_PICK_ROOM)
+			{
+				passwordSent = false;
+				octr->CurrState = LAUNCH_ENTER_PASSWORD;
+			}
+			break;
+		}
+
+		case SG_ROOMTYPE_REJECTED:
+		{
+			SetClientStatus("Client: room type was rejected; returning to room list");
+			octr->serverLockIn2 = 0;
+			octr->roomType = 0;
+			octr->rTypelocked = 0;
+			octr->CurrState = LAUNCH_PICK_ROOM;
+			break;
+		}
+
+		case SG_PASSWORD_REJECTED:
+		{
+			SetClientStatus("Client: wrong private-room password; returning to room list");
+			octr->serverLockIn2 = 0;
+			octr->roomType = 0;
+			octr->rTypelocked = 0;
+			memset(&octr->passwordCharEntered, 0, sizeof(octr->passwordCharEntered));
+			memset(&octr->roomPasswordSeq, 0, sizeof(octr->roomPasswordSeq));
+			passwordSent = false;
+			octr->CurrState = LAUNCH_PICK_ROOM;
+			break;
+		}
+
+		// Assigned to room
+		case SG_NEWCLIENT:
+		{
+			SG_MessageClientStatus* r = reinterpret_cast<SG_MessageClientStatus*>(recvBuf);
+
+			passwordSent = false;
+			octr->DriverID = r->clientID;
+			octr->NumDrivers = r->numClientsTotal;
+
+			// offset 0x8
+			octr->boolLockedInLap = 0;
+			octr->boolLockedInLevel = 0;
+			octr->boolLockedInEngine = 0;
+			octr->boolLockedInSpecial = 0;
+			octr->lapID = 0;
+			octr->special = 0;
+			octr->levelID = 0;
+			octr->boolLockedInCharacter = 0;
+			octr->numDriversEnded = 0;
+			octr->finishracetimer = 0;
+			octr->warpclock = 0;
+			lockengineandcharacter = false;
+			sendwarpclock = 0;
+			prev_warpclock = octr->warpclock;
+			prev_finishtimer = -1;
+			extralaps = 0;
+
+			memset(&octr->boolLockedInCharacters[0], 0, sizeof(octr->boolLockedInCharacters));
+			memset(&octr->boolLockedInEnginee[0], 0, sizeof(octr->boolLockedInEnginee));
+			memset(&octr->enginetype[0], 0, sizeof(octr->enginetype));
+			memset(&octr->nameBuffer[0], 0, sizeof(octr->nameBuffer));
+			memset(&octr->raceStats[0], 0, sizeof(octr->raceStats));
+			memset(&octr->passwordCharEntered, 0, sizeof(octr->passwordCharEntered));
+			memset(&octr->roomPasswordSeq, 0, sizeof(octr->roomPasswordSeq));
+
+			// reply to server with your name
+			memcpy(&octr->nameBuffer[0], &name, NAME_LEN);
+			octr->nameBuffer[0][NAME_LEN] = '\0';
+
+			CG_MessageName m = { 0 };
+			m.type = CG_NAME;
+			memcpy(&m.name[0], &name[0], sizeof(m.name));
+			sendToHostReliable(&m, sizeof(CG_MessageName));
+
+			// choose to get host menu or guest menu
+			octr->CurrState = LOBBY_ASSIGN_ROLE;
+			break;
+		}
+
+		case SG_NAME:
+		{
+			SG_MessageName* r = reinterpret_cast<SG_MessageName*>(recvBuf);
+
+			int clientID = r->clientID;
+			if (clientID == octr->DriverID) break;
+			if (clientID < octr->DriverID) slot = clientID + 1;
+			if (clientID > octr->DriverID) slot = clientID;
+
+			octr->NumDrivers = r->numClientsTotal;
+
+			r->name[NAME_LEN] = '\0';
+
+			memcpy(&octr->nameBuffer[slot], &r->name[0], NAME_LEN);
+
+			// handle disconnection
+			if (r->name[0] == 0)
+			{
+				// make this player hold SQUARE
+				Gamepad* gamepad = (Gamepad*)&pBuf[(0x80096804 + (slot * 0x50)) & 0xffffff];
+				gamepad->buttonsHeldCurrFrame = 0x20;
+				gamepad->buttonsTapped = 0;
+				gamepad->buttonsReleased = 0;
+				gamepad->buttonsHeldPrevFrame = 0x20;
+			}
+
+			break;
+		}
+
+		case SG_TRACK:
+		{
+			SG_MessageTrack* r = reinterpret_cast<SG_MessageTrack*>(recvBuf);
+
+			unsigned char numLaps = (r->lapID * 2) + 1;
+			if (r->lapID >= 8)
+				extralaps = 1;
+			int lapValues[] = { 10, 15, 20, 25, 30, 35, 40, 50, 69, 80, 90, 127 };
+			if (r->lapID >= 4 && r->lapID <= 15)
+				numLaps = lapValues[r->lapID - 4];
+
+			// set sdata->gGT->numLaps
+			unsigned char* numLapsV = (unsigned char*)&pBuf[(0x80096b20 + 0x1d33) & 0xffffff];
+			*numLapsV = numLaps;
+
+			octr->levelID = r->trackID;
+			octr->CurrState = LOBBY_SPECIALPICK;
+			break;
+		}
+
+		case SG_SPECIAL:
+		{
+			SG_MessageSpecial* r = reinterpret_cast<SG_MessageSpecial*>(recvBuf);
+			memcpy(octr->gamemodes, r->gamemodes, sizeof(r->gamemodes));
+			octr->gamemodes[NORMAL] = true;
+			int* cheats = (int*)&pBuf[0x80096b28 & 0xffffff];
+			*cheats &= ~(0x100000 | 0x80000 | 0x400 | 0x80000 | 0x400000 | 0x8000000 | 0x10000);
+			if (octr->gamemodes[ICY_TRACKS])
+				*cheats |= 0x80000;
+			if (octr->gamemodes[RETRO_FUELED])
+				*cheats |= 0x100000;
+			octr->CurrState = LOBBY_CHARACTER_PICK;
+			break;
+		}
+
+		case SG_CHARACTER:
+		{
+			SG_MessageCharacter* r = reinterpret_cast<SG_MessageCharacter*>(recvBuf);
+
+			unsigned char clientID = r->clientID;
+			unsigned char characterID = r->characterID;
+
+			if (clientID == octr->DriverID) break;
+			if (clientID < octr->DriverID) slot = clientID + 1;
+			if (clientID > octr->DriverID) slot = clientID;
+
+			short* characterIDV = (short*)&pBuf[(0x80086e84 + (2 * slot)) & 0xffffff];
+			*characterIDV = characterID;
+			octr->boolLockedInCharacters[clientID] = r->boolLockedIn;
+
+			break;
+		}
+
+		case SG_ENGINE:
+		{
+			SG_MessageEngine* r = reinterpret_cast<SG_MessageEngine*>(recvBuf);
+			unsigned char clientID = r->clientID;
+			unsigned char engineID = r->enginetype;
+			if (clientID == octr->DriverID) break;
+			if (clientID < octr->DriverID) slot = clientID + 1;
+			if (clientID > octr->DriverID) slot = clientID;
+			octr->enginetype[slot] = (engineID > 3) ? 3 : engineID;
+			octr->boolLockedInEnginee[clientID] = r->boolLockedIn;
+			break;
+		}
+
+		case SG_STARTLOADING:
+		{
+			// variable reuse, wait a few frames,
+			// so screen updates with green names
+			octr->CountPressX = 0;
+			octr->CurrState = LOBBY_START_LOADING;
+
+			break;
+		}
+
+		case SG_STARTRACE:
+		{
+			octr->CurrState = GAME_START_RACE;
+			break;
+		}
+
+		case SG_RACEDATA:
+		{
+			if (octr->CurrState < GAME_WAIT_FOR_RACE)
+				break;
+
+			int sdata_Loading_stage =
+				*(int*)&pBuf[0x8008d0f8 & 0xffffff];
+
+			if (sdata_Loading_stage != -1)
+				break;
+
+			SG_EverythingKart* r = reinterpret_cast<SG_EverythingKart*>(recvBuf);
+
+			int clientID = r->clientID;
+			if (clientID == octr->DriverID) break;
+			if (clientID < octr->DriverID) slot = clientID + 1;
+			if (clientID > octr->DriverID) slot = clientID;
+
+			//ps1ptr<Gamepad> gamepad = pBuf.at<Gamepad>(0x80096804 + (slot * 0x50), false); //do not prefetch so we can fetch concurrently
+			//ps1ptr<int> psxPtr = pBuf.at<int>(0x8009900c + (slot * 4), false); //do not prefetch so we can fetch concurrently
+
+			int curr = r->buttonHold;
+
+			// sneak L1/R1 into one byte,
+			// remove Circle/L2
+
+			if ((curr & 0x40) != 0)
+			{
+				curr &= ~(0x40);
+				curr |= 0x400;
+			}
+
+			if ((curr & 0x80) != 0)
+			{
+				curr &= ~(0x80);
+				curr |= 0x800;
+			}
+
+			int prev = buttonPrev[slot];
+
+			// tapped
+			int tap = ~prev & curr;
+
+			// released
+			int rel = prev & ~curr;
+
+			Gamepad* gamepad = (Gamepad*)&pBuf[(0x80096804 + (slot * 0x50)) & 0xffffff];
+			gamepad->buttonsHeldCurrFrame = curr;
+			gamepad->buttonsTapped = tap;
+			gamepad->buttonsReleased = rel;
+			gamepad->buttonsHeldPrevFrame = prev;
+
+			// In this order: Up, Down, Left, Right
+			if ((gamepad->buttonsHeldCurrFrame & 1) != 0) gamepad->stickLY = 0;
+			else if ((gamepad->buttonsHeldCurrFrame & 2) != 0) gamepad->stickLY = 0xFF;
+			else gamepad->stickLY = 0x80;
+
+			if ((gamepad->buttonsHeldCurrFrame & 4) != 0) gamepad->stickLX = 0;
+			else if ((gamepad->buttonsHeldCurrFrame & 8) != 0) gamepad->stickLX = 0xFF;
+			else gamepad->stickLX = 0x80;
+
+			buttonPrev[slot] = curr;
+
+			int psxPtr = *(int*)&pBuf[(0x8009900c + (slot * 4)) & 0xffffff];
+			psxPtr &= 0xffffff;
+
+			// lossless compression, bottom byte is never used,
+			// cause psx renders with 3 bytes, and top byte
+			// is never used due to world scale (just pure luck)
+			int* x = (int*)&pBuf[psxPtr + 0x2d4];
+			int* y = (int*)&pBuf[psxPtr + 0x2d8];
+			int* z = (int*)&pBuf[psxPtr + 0x2dc];
+			*x = ((int)r->posX) * 256;
+			*y = ((int)r->posY) * 256;
+			*z = ((int)r->posZ) * 256;
+
+			int angle =
+				(r->kartRot1) |
+				(r->kartRot2 << 5);
+			angle &= 0xfff;
+
+			short* ang = (short*)&pBuf[psxPtr + 0x39a];
+			*ang = (short)angle;
+
+			// keep setting to 200,
+			// and if !boolReserves, let it fall to zero
+			if (r->boolReserves)
+			{
+				short* reserv = (short*)&pBuf[psxPtr + 0x3e2];
+				*reserv = 200;
+			}
+
+			short* wumpa = (short*)&pBuf[psxPtr + 0x30];
+			*wumpa = r->wumpa;
+
+			break;
+		}
+
+		case SG_WEAPON:
+		{
+			SG_MessageWeapon* r = reinterpret_cast<SG_MessageWeapon*>(recvBuf);
+
+			int clientID = r->clientID;
+			if (clientID == octr->DriverID) break;
+			if (clientID < octr->DriverID) slot = clientID + 1;
+			if (clientID > octr->DriverID) slot = clientID;
+
+			octr->Shoot[slot].boolNow = 1;
+			octr->Shoot[slot].Weapon = r->weapon;
+			octr->Shoot[slot].boolJuiced = r->juiced;
+			octr->Shoot[slot].flags = r->flags;
+			break;
+		}
+
+		case SG_WARPCLOCK:
+		{
+			SG_MessageWarpclock* r = reinterpret_cast<SG_MessageWarpclock*>(recvBuf);
+			prev_warpclock = r->warpclock;
+			if (octr->warpclock != prev_warpclock)
+				octr->warpclock = r->warpclock;
+			break;
+		}
+
+		case SG_FINISHTIMER:
+		{
+			SG_MessageFinishTimer* r = reinterpret_cast<SG_MessageFinishTimer*>(recvBuf);
+			if (r->finishracetimer != prev_finishtimer)
+			{
+				octr->finishracetimer = r->finishracetimer;
+				prev_finishtimer = octr->finishracetimer;
+			}
+			break;
+		}
+
+		case SG_ENDRACE:
+		{
+			SG_MessageEndRace* r = reinterpret_cast<SG_MessageEndRace*>(recvBuf);
+
+			int clientID = r->clientID;
+			if (clientID == octr->DriverID) break;
+			if (clientID < octr->DriverID) slot = clientID + 1;
+			if (clientID > octr->DriverID) slot = clientID;
+
+			// make this player hold SQUARE
+			Gamepad* gamepad = (Gamepad*)&pBuf[(0x80096804 + (slot * 0x50)) & 0xffffff];
+			gamepad->buttonsHeldCurrFrame = 0x20;
+			gamepad->buttonsTapped = 0;
+			gamepad->buttonsReleased = 0;
+			gamepad->buttonsHeldPrevFrame = 0x20;
+
+			octr->raceStats[octr->numDriversEnded].slot = slot;
+			memcpy(&octr->raceStats[octr->numDriversEnded].finalTime, &r->courseTime, sizeof(r->courseTime));
+			memcpy(&octr->raceStats[octr->numDriversEnded].bestLap, &r->lapTime, sizeof(r->lapTime));
+			octr->numDriversEnded++;
+			break;
+		}
+
+	default:
+		break;
+	}
+
+}
+
+void ProcessNewMessages()
+{
+	ENetEvent event;
+
+	if (clientHost == 0)
+		return;
+
+	while (enet_host_service(clientHost, &event, 0) > 0)
+	{
+		switch (event.type)
+		{
+		case ENET_EVENT_TYPE_RECEIVE:
+			ProcessReceiveEvent(event.packet);
+			enet_packet_destroy(event.packet);
+			break;
+
+		case ENET_EVENT_TYPE_DISCONNECT:
+			// command prompt reset
+			SetClientStatus("Client: Server disconnected; choose another server");
+
+			// to go the lobby browser
+			octr->CurrState = -1;
+			serverPeer = nullptr;
+			break;
+
+		default:
+			break;
+		}
+	}
+}
+
+[[maybe_unused]] void PrintBanner(char show_name)
+{
+	printf("    ____        ___            ________________ \n");
+	printf("   / __ \\____  / (_)___  ___  / ____/_  __/ __ \\\n");
+	printf("  / / / / __ \\/ / / __ \\/ _ \\/ /     / / / /_/ /\n");
+	printf(" / /_/ / / / / / / / / /  __/ /___  / / / _, _/ \n");
+	printf(" \\____/_/ /_/_/_/_/ /_/\\___/\\____/ /_/ /_/ |_|  \n\n");
+
+	printf(" Gasmoxian Client (press CTRL + C to quit)\n Build %s (%s)\n\n", __DATE__, __TIME__);
+
+	if (show_name == true) printf(" Welcome to Gasmoxian %s!\n", name);
+}
+
+void StartAnimation()
+{
+	char spinner_chars[] = "|/-\\";
+	static int spinner_length = sizeof(spinner_chars) - 1; // exclude the NULL terminator
+	static int i = 0;
+
+	printf("\b%c", spinner_chars[i]); // '\b' moves the cursor back one position
+	fflush(stdout); // ensure the output is printed immediately
+
+	i = (i + 1) % spinner_length;
+}
+
+void StopAnimation()
+{
+	printf("\b \b\n"); // clear the spinner character when done
+	fflush(stdout); // ensure the output is printed immediately
+}
+
+void DisconSELECT()
+{
+	int hold = *(int*)&pBuf[(0x80096804 + 0x10) & 0xffffff];
+
+	if ((hold & 0x2000) != 0)
+	{
+		// Sleep() triggers server timeout
+		// just in case client isnt disconnected
+		StopAnimation();
+		printf("Client: Disconnected (ID: DSELECT)...  ");
+		enet_peer_disconnect_now(serverPeer, 0);
+		serverPeer = 0;
+
+		octr->autoRetryJoinRoomIndex = -1;
+		// to go the lobby browser
+		octr->CurrState = -1;
+		return;
+	}
+}
+
+[[maybe_unused]] void ClearInputBuffer()
+{
+	int c;
+
+	while ((c = getchar()) != '\n' && c != EOF);
+}
+
+void StatePC_Launch_EnterPID()
+{
+	// if client connected to DuckStation
+	// before game booted, wait for boot
+	if (!octr->IsBootedPS1)
+		return;
+
+	SetClientStatus("Client: Waiting to connect to a server");
+	octr->CurrState = LAUNCH_PICK_SERVER;
+}
+
+[[maybe_unused]] void printUntilPeriod(const char* str)
+{
+	int i = 0;
+
+	// loop through each character in the string
+	while (str[i] != '\0')
+	{
+		// break the loop if a period is found
+		if (str[i] == '.') break;
+
+		// print the character
+		putchar(toupper(str[i]));
+		i++;
+	}
+}
+
+int StaticServerID = 0;
+[[maybe_unused]] int StaticRoomID = 0;
+
+struct ServerEndpoint
+{
+	const char* host;
+	enet_uint16 port;
+};
+
+bool SameEndpoint(const ServerEndpoint& a, const char* host, enet_uint16 port)
+{
+	return a.port == port && strcmp(a.host, host) == 0;
+}
+
+void AppendEndpoint(std::vector<ServerEndpoint>& endpoints, const char* host, enet_uint16 port)
+{
+	for (const ServerEndpoint& endpoint : endpoints)
+	{
+		if (SameEndpoint(endpoint, host, port))
+			return;
+	}
+	endpoints.push_back({host, port});
+}
+
+bool WaitForConnectKeepingPs1Alive(ENetHost* host, ENetEvent* event, int total_ms)
+{
+	const int slice_ms = 100;
+	int waited_ms = 0;
+	while (g_client_running.load() && waited_ms < total_ms)
+	{
+		if (octr)
+		{
+			octr->windowsClientSync++;
+			octr->lastWindowsClientSync = octr->windowsClientSync;
+			octr->frames_unsynced = 0;
+			if (octr->CurrState == LAUNCH_ENTER_PID)
+				octr->CurrState = LAUNCH_PICK_SERVER;
+		}
+		if (enet_host_service(host, event, slice_ms) > 0 && event->type == ENET_EVENT_TYPE_CONNECT)
+			return true;
+		waited_ms += slice_ms;
+	}
+	return false;
+}
+
+void StatePC_Launch_PickServer()
+{
+	ENetAddress addr;
+	static char dns_string[128] = { 0 };
+	static char localServer;
+
+	// local server
+	char ip[100];
+
+	// quit if disconnected, but not loaded
+	// back into the selection screen yet
+	int gGT_levelID = *(int*)&pBuf[(0x80096b20 + 0x1a10) & 0xffffff];
+
+	// must be in cutscene level to see country selector
+	if (gGT_levelID != LOBBY_LEVEL_ID)
+		return;
+
+	// quit if in loading screen (force-reconnect)
+	int sdata_Loading_stage = *(int*)&pBuf[0x8008d0f8 & 0xffffff];
+
+	if (sdata_Loading_stage != -1)
+		return;
+
+	if (serverPeer != 0)
+	{
+		//when it dc's it ends up here. Either this is causing the enet dc or the client is bugged to call this function again when it shouldn't
+		printf("Disconnecting from old server...\n");
+		enet_peer_disconnect_now(serverPeer, 0);
+		serverPeer = 0;
+	}
+
+	// return now if the server selection hasn't been selected yet
+	if (octr->serverLockIn1 == 0)
+		return;
+
+	// === Now Selecting Country ===
+	//instead of octr, maybe do a separate variable.
+	const int selected_country = octr->serverCountry;
+	octr->serverLockIn1 = 0;
+	octr->serverLockIn2 = 0;
+	octr->boolClientBusy = 1;
+	octr->lastWindowsClientSync = octr->windowsClientSync;
+	octr->frames_unsynced = 0;
+	StaticServerID = selected_country;
+	localServer = false;
+	SetClientStatusFmt("Client: selected Gasmoxian server option %d; probing in the background", selected_country);
+
+	const bool private_selected = (selected_country == 5 || selected_country == 7);
+	if (private_selected)
+	{
+		std::string host;
+		int configured_port = 64001;
+		{
+			std::lock_guard<std::mutex> lock(g_config_mutex);
+			host = g_private_server_host;
+			configured_port = g_private_server_port;
+		}
+		if (host.empty())
+		{
+			SetClientStatus("Private server selected, but no private server is saved in the launcher");
+			octr->serverLockIn1 = 0;
+			octr->boolClientBusy = 0;
+			octr->frames_unsynced = 0;
+			return;
+		}
+		snprintf(dns_string, sizeof(dns_string), "%s", host.c_str());
+		enet_address_set_host(&addr, dns_string);
+		addr.port = static_cast<enet_uint16>(configured_port > 0 ? configured_port : 64001);
+		localServer = true;
+		snprintf(ip, sizeof(ip), "%s", host.c_str());
+	}
+	else
+	{
+		switch (selected_country)
+		{
+			case 1:
+				snprintf(dns_string, sizeof(dns_string), "%s", GASMOXIAN_US_HOST);
+				addr.port = 54321;
+				break;
+			case 2:
+				snprintf(dns_string, sizeof(dns_string), "%s", GASMOXIAN_CHILE_HOST);
+				addr.port = 5727;
+				break;
+			case 3:
+				snprintf(dns_string, sizeof(dns_string), "%s", GASMOXIAN_BRAZIL_HOST);
+				addr.port = 5029;
+				break;
+			case 4:
+				snprintf(dns_string, sizeof(dns_string), "%s", GASMOXIAN_ASIA_HOST);
+				addr.port = 7777;
+				break;
+			case 0:
+			default:
+				snprintf(dns_string, sizeof(dns_string), "%s", GASMOXIAN_PUBLIC_HOST);
+				addr.port = GASMOXIAN_PUBLIC_PORT;
+				break;
+		}
+		enet_address_set_host(&addr, dns_string);
+		localServer = false;
+	}
+
+	if (serverPeer != 0)
+	{
+		printf("NON-`null` enet server peer during server connection (case 2), disconnecting from old server...\n");
+		enet_peer_disconnect_now(serverPeer, 0);
+		serverPeer = 0;
+	}
+
+	ENetEvent event;
+	char connected = false;
+	std::vector<ServerEndpoint> endpoints_to_try;
+	if (localServer)
+		endpoints_to_try.push_back({ip, addr.port});
+	else
+	{
+		AppendEndpoint(endpoints_to_try, dns_string, addr.port);
+		if (selected_country == 0)
+			AppendEndpoint(endpoints_to_try, GASMOXIAN_PUBLIC_IPV4, GASMOXIAN_PUBLIC_PORT);
+	}
+	if (endpoints_to_try.empty())
+		endpoints_to_try.push_back({dns_string, addr.port});
+
+	for (const ServerEndpoint& endpoint : endpoints_to_try)
+	{
+		StopAnimation();
+		printf("Client: Attempting to connect to \"%s:%d\" (ID: %d)...  ", endpoint.host, endpoint.port, StaticServerID);
+		SetClientStatusFmt("Client: probing %s:%d", endpoint.host, endpoint.port);
+
+		clientHost = enet_host_create(NULL /* create a client host */,
+			1 /* only allow 1 outgoing connection */,
+			2 /* allow up 2 channels to be used, 0 and 1 */,
+			0 /* assume any amount of incoming bandwidth */,
+			0 /* assume any amount of outgoing bandwidth */);
+
+		if (clientHost == NULL)
+		{
+			fprintf(stderr, "Error: Failed to create an ENet client host!\n");
+			return;
+		}
+
+		if (enet_address_set_host(&addr, endpoint.host) != 0)
+		{
+			SetClientStatusFmt("Client: DNS failed for %s", endpoint.host);
+			enet_host_destroy(clientHost);
+			clientHost = nullptr;
+			if (octr)
+			{
+				octr->windowsClientSync++;
+				octr->lastWindowsClientSync = octr->windowsClientSync;
+				octr->frames_unsynced = 0;
+			}
+			continue;
+		}
+		addr.port = endpoint.port;
+		serverPeer = enet_host_connect(clientHost, &addr, 2, 0);
+		if (serverPeer == NULL)
+		{
+			SetClientStatusFmt("Client: no ENet peer for %s", endpoint.host);
+			enet_host_destroy(clientHost);
+			clientHost = nullptr;
+			continue;
+		}
+
+		const int connect_timeout_ms = localServer ? 5000 : 5000;
+		if (WaitForConnectKeepingPs1Alive(clientHost, &event, connect_timeout_ms))
+		{
+			StopAnimation();
+			printf("Client: Successfully connected!  ");
+			SetClientStatusFmt("Client: connected to %s:%d", endpoint.host, endpoint.port);
+			connected = true;
+			break;
+		}
+
+		StopAnimation();
+		printf("Error: Failed to connect to %s:%d...  ", endpoint.host, endpoint.port);
+		if (serverPeer)
+		{
+			enet_peer_reset(serverPeer);
+			serverPeer = nullptr;
+		}
+		if (clientHost)
+		{
+			enet_host_destroy(clientHost);
+			clientHost = nullptr;
+		}
+	}
+
+	if (!connected)
+	{
+		SetClientStatus("Client: Gasmoxian servers unavailable; choose another region");
+		if (serverPeer)
+		{
+			enet_peer_reset(serverPeer);
+			serverPeer = nullptr;
+		}
+		if (clientHost)
+		{
+			enet_host_destroy(clientHost);
+			clientHost = nullptr;
+		}
+		octr->serverLockIn1 = 0;
+		octr->serverLockIn2 = 0;
+		octr->CurrState = LAUNCH_PICK_SERVER;
+		octr->boolClientBusy = 0;
+		octr->lastWindowsClientSync = octr->windowsClientSync;
+		octr->frames_unsynced = 0;
+		return;
+	}
+
+	// 5 seconds
+	enet_peer_timeout(serverPeer, 1000000, 1000000, 5000);
+
+	octr->DriverID = -1;
+	octr->CurrState = LAUNCH_PICK_ROOM;
+	octr->boolClientBusy = 0;
+	octr->lastWindowsClientSync = octr->windowsClientSync;
+	octr->frames_unsynced = 0;
+}
+
+void StatePC_Launch_Error()
+{
+	// do nothing
+}
+
+int connAttempt = 0;
+int countFrame = 0;
+void StatePC_Launch_PickRoom()
+{
+	countFrame++;
+	if (countFrame == 60) // match Gasmoxian PC client room refresh cadence
+	{
+		countFrame = 0;
+
+		// send junk data,
+		// this triggers server response
+		CG_MessageRoom mr;
+		mr.type = CG_JOINROOM;
+		mr.room = 0xFF;
+
+		sendToHostReliable(&mr, sizeof(CG_MessageRoom));
+	}
+
+	// wait for room to be chosen
+	if (!octr->serverLockIn2)
+	{
+		connAttempt = 0;
+		return;
+	}
+
+	// dont send CG_JoinRoom twice
+	if (connAttempt == 1)
+		return;
+
+	connAttempt = 1;
+
+	CG_MessageRoom mr;
+	mr.type = CG_JOINROOM;
+	mr.room = octr->serverRoom;
+	octr->autoRetryJoinRoomIndex = -1;
+
+	sendToHostReliable(&mr, sizeof(CG_MessageRoom));
+}
+
+void StatePC_Launch_EnterPassword()
+{
+	if (passwordSent)
+		return;
+
+	countFrame++;
+	if (countFrame >= 60)
+	{
+		countFrame = 0;
+		if (serverPeer)
+			enet_peer_ping(serverPeer);
+	}
+
+	if (octr->passwordCharEntered[7] == 0)
+		return;
+
+	CG_MessagePassword msg = { 0 };
+	msg.type = CG_PASSWORD;
+	memcpy(msg.seq, octr->roomPasswordSeq, sizeof(msg.seq));
+	sendToHostReliable(&msg, sizeof(CG_MessagePassword));
+	passwordSent = true;
+	SetClientStatus("Client: sent Gasmoxian room password");
+}
+
+void StatePC_Lobby_AssignRole()
+{
+	connAttempt = 0;
+	countFrame = 0;
+
+	if (octr->DriverID > 0)
+		return;
+	if (octr->rTypelocked == 0)
+		return;
+
+	if (octr->roomType == 2)
+	{
+		CG_MessageRoomTypePassword msg = { 0 };
+		msg.type = CG_ROOMTYPE;
+		msg.roomType = 2;
+		msg.rTypeLocked = octr->rTypelocked;
+		memcpy(msg.seq, octr->roomPasswordSeq, sizeof(msg.seq));
+		sendToHostReliable(&msg, sizeof(CG_MessageRoomTypePassword));
+	}
+	else
+	{
+		CG_MessageRoomType msg = { 0 };
+		msg.type = CG_ROOMTYPE;
+		msg.roomType = octr->roomType;
+		msg.rTypeLocked = octr->rTypelocked;
+		sendToHostReliable(&msg, sizeof(CG_MessageRoomType));
+	}
+}
+
+void StatePC_Lobby_HostTrackPick()
+{
+	// boolLockedInLap gets set after
+	// boolLockedInLevel already sets
+	if (!octr->boolLockedInLap) return;
+
+	SetClientStatus("Client: Sending track to the server");
+
+	CG_MessageTrack mt = { 0 };
+	mt.type = CG_TRACK;
+
+	mt.trackID = octr->levelID;
+	mt.lapID = octr->lapID;
+
+	unsigned char numLaps = (mt.lapID * 2) + 1;
+	int lapValues[] = { 10, 15, 20, 25, 30, 35, 40, 50, 69, 80, 90, 127 };
+	if (mt.lapID >= 4 && mt.lapID <= 15)
+		numLaps = lapValues[mt.lapID - 4];
+
+	// sdata->gGT->numLaps
+	unsigned char* numLapsV = (unsigned char*)&pBuf[(0x80096b20 + 0x1d33) & 0xffffff];
+	*numLapsV = numLaps;
+
+	sendToHostReliable(&mt, sizeof(CG_MessageTrack));
+
+	octr->CurrState = LOBBY_SPECIALPICK;
+}
+
+void StatePC_Lobby_SpecialPick()
+{
+	if (!octr->boolLockedInSpecial)
+		return;
+
+	struct {
+		unsigned char type : 4;
+		unsigned char padding : 4;
+		bool gamemodes[18];
+	} msg = { 0 };
+	msg.type = CG_SPECIAL;
+	memcpy(msg.gamemodes, octr->gamemodes, sizeof(msg.gamemodes));
+	msg.gamemodes[NORMAL] = true;
+	sendToHostReliable(&msg, sizeof(msg));
+	octr->CurrState = LOBBY_CHARACTER_PICK;
+}
+
+void StatePC_Lobby_GuestTrackWait()
+{
+	prev_characterID = -1;
+	prev_boolLockedIn = -1;
+	prev_enginetype = -1;
+	prev_boolLockedInEngine = -1;
+}
+
+void StatePC_Lobby_CharacterPick()
+{
+	CG_MessageCharacter mc = { 0 };
+	mc.type = CG_CHARACTER;
+
+	// data.characterIDs[0]
+	char* characterID = (char*)&pBuf[0x80086e84 & 0xffffff];
+	mc.characterID = *characterID;
+
+	mc.boolLockedIn = octr->boolLockedInCharacters[octr->DriverID];
+
+	if (
+		(prev_characterID != mc.characterID) ||
+		(prev_boolLockedIn != mc.boolLockedIn)
+		)
+	{
+		prev_characterID = mc.characterID;
+		prev_boolLockedIn = mc.boolLockedIn;
+
+		sendToHostReliable(&mc, sizeof(CG_MessageCharacter));
+	}
+
+	if (mc.boolLockedIn == 1)
+	{
+		octr->CurrState = LOBBY_ENGINEPICK;
+	}
+}
+
+void StatePC_Lobby_EnginePick()
+{
+	CG_MessageEngine mc = { 0 };
+	mc.type = CG_ENGINE;
+	mc.enginetype = octr->enginetype[0];
+	mc.boolLockedIn = octr->boolLockedInEnginee[octr->DriverID];
+
+	if ((prev_enginetype != mc.enginetype) || (prev_boolLockedInEngine != mc.boolLockedIn))
+	{
+		prev_enginetype = mc.enginetype;
+		prev_boolLockedInEngine = mc.boolLockedIn;
+		sendToHostReliable(&mc, sizeof(CG_MessageEngine));
+	}
+
+	if (mc.boolLockedIn == 1)
+	{
+		lockengineandcharacter = false;
+		octr->CurrState = LOBBY_WAIT_FOR_LOADING;
+	}
+}
+
+void StatePC_Lobby_WaitForLoading()
+{
+	// if recv message to start loading,
+	// change state to StartLoading,
+	// this check happens in ProcessNewMessages
+}
+
+int boolAlreadySent_StartRace = 0;
+int boolAlreadySent_EndRace = 0;
+
+void StatePC_Lobby_StartLoading()
+{
+	boolAlreadySent_StartRace = 0;
+	boolAlreadySent_EndRace = 0;
+}
+
+void SendEverything()
+{
+	CG_EverythingKart cg = { 0 };
+	cg.type = CG_RACEDATA;
+
+	// === Position ===
+	int hold = *(int*)&pBuf[(0x80096804 + 0x10) & 0xffffff];
+
+	// lossless compression, bottom byte is never used,
+	// cause psx renders with 3 bytes, and top byte
+	// is never used due to world scale (just pure luck)
+
+	// ignore Circle/L2
+	hold &= ~(0xC0);
+
+	// put L1/R1 into one byte
+	if ((hold & 0x400) != 0) hold |= 0x40;
+	if ((hold & 0x800) != 0) hold |= 0x80;
+
+	cg.buttonHold = (unsigned char)hold;
+
+	// === Position ===
+	int psxPtr = *(int*)&pBuf[0x8009900c & 0xffffff];
+	psxPtr &= 0xffffff;
+
+	// lossless compression, bottom byte is never used,
+	// cause psx renders with 3 bytes, and top byte
+	// is never used due to world scale (just pure luck)
+	cg.posX = (short)(*(int*)&pBuf[psxPtr + 0x2d4] / 256);
+	cg.posY = (short)(*(int*)&pBuf[psxPtr + 0x2d8] / 256);
+	cg.posZ = (short)(*(int*)&pBuf[psxPtr + 0x2dc] / 256);
+
+	// === Direction Faced ===
+	// driver->0x39a (direction facing)
+	unsigned short angle = *(unsigned short*)&pBuf[psxPtr + 0x39a];
+	angle &= 0xfff;
+
+	unsigned char angleBit5 = angle & 0x1f;
+	unsigned char angleTop8 = angle >> 5;
+	cg.kartRot1 = angleBit5;
+	cg.kartRot2 = angleTop8;
+
+	char wumpa = *(unsigned char*)&pBuf[psxPtr + 0x30];
+	cg.wumpa = wumpa;
+
+	// must be read as unsigned, even though game uses signed,
+	// has to do with infinite reserves when the number is negative
+	unsigned short reserves = *(unsigned short*)&pBuf[psxPtr + 0x3e2];
+	cg.boolReserves = (reserves > 200);
+
+	// TO DO: No Fire Level yet
+
+	sendToHostUnreliable(&cg, sizeof(CG_EverythingKart));
+
+	if (octr->Shoot[0].boolNow == 1)
+	{
+		octr->Shoot[0].boolNow = 0;
+
+		CG_MessageWeapon w = { 0 };
+
+		w.type = CG_WEAPON;
+		w.weapon = octr->Shoot[0].Weapon;
+		w.juiced = octr->Shoot[0].boolJuiced;
+		w.flags = octr->Shoot[0].flags;
+
+		sendToHostReliable(&w, sizeof(CG_MessageWeapon));
+	}
+}
+
+void StatePC_Game_WaitForRace()
+{
+	int gGT_gameMode1 = *(int*)&pBuf[(0x80096b20 + 0x0) & 0xffffff];
+
+	if (
+		// only send once
+		(!boolAlreadySent_StartRace) &&
+
+		// after camera fly-in is done
+		((gGT_gameMode1 & 0x40) == 0)
+		)
+	{
+		SetClientStatus("Client: Online race in progress");
+		boolAlreadySent_StartRace = 1;
+
+		CG_Header cg = { 0 };
+		cg.type = CG_STARTRACE;
+
+		sendToHostReliable(&cg, sizeof(CG_Header));
+	}
+
+	SendEverything();
+}
+
+void StatePC_Game_StartRace()
+{
+	SendEverything();
+
+	// not using this special event
+#if 0
+	int gGT_levelID = *(int*)&pBuf[(0x80096b20 + 0x1a10) & 0xffffff];
+
+	octr.refresh();
+	// Friday demo mode camera
+	if (octr.get()->special == 3)
+		if ((*gGT_levelID.get()) < 18)
+		{
+			short* val = (short*)&pBuf[0x80098028 & 0xffffff];
+			*val = 0x20;
+		}
+#endif
+}
+
+clock_t timeStart;
+void StatePC_Game_EndRace()
+{
+	if (!boolAlreadySent_EndRace)
+	{
+		boolAlreadySent_EndRace = 1;
+
+		int psxPtr = *(int*)&pBuf[0x8009900c & 0xffffff];
+		psxPtr &= 0xffffff;
+
+		CG_MessageEndRace cg = { 0 };
+		cg.type = CG_ENDRACE;
+
+		int courseTime = *(int*)&pBuf[psxPtr + DRIVER_COURSE_OFFSET];
+		int bestLapTime = *(int*)&pBuf[psxPtr + DRIVER_BESTLAP_OFFSET];
+
+		memcpy(&cg.courseTime, &courseTime, sizeof(cg.courseTime));
+		memcpy(&cg.lapTime, &bestLapTime, sizeof(cg.courseTime));
+
+		sendToHostReliable(&cg, sizeof(CG_MessageEndRace));
+
+		// end race for yourself
+		octr->raceStats[octr->numDriversEnded].slot = 0;
+		octr->raceStats[octr->numDriversEnded].finalTime = courseTime;
+		octr->raceStats[octr->numDriversEnded].bestLap = bestLapTime;
+		octr->numDriversEnded++;
+
+		// if you finished last
+		timeStart = clock();
+	}
+
+	int numDead = 0;
+
+	for (int i = 0; i < octr->NumDrivers; i++)
+	{
+		if (octr->nameBuffer[i][0] == 0)
+			numDead++; //what is this used for?
+	}
+	(void)numDead;
+}
+
+void (*ClientState[]) () = {
+	StatePC_Launch_EnterPID,		// 0
+	StatePC_Launch_PickServer,		// 1
+	StatePC_Launch_PickRoom,		// 2
+	StatePC_Launch_Error,			// 3
+	StatePC_Launch_EnterPassword,	// 4
+	StatePC_Lobby_AssignRole,		// 5
+	StatePC_Lobby_HostTrackPick,		// 6
+	StatePC_Lobby_SpecialPick,		// 7
+	StatePC_Lobby_GuestTrackWait,	// 8
+	StatePC_Lobby_CharacterPick,		// 9
+	StatePC_Lobby_EnginePick,		// 10
+	StatePC_Lobby_WaitForLoading,	// 11
+	StatePC_Lobby_StartLoading,		// 12
+	StatePC_Game_WaitForRace,		// 13
+	StatePC_Game_StartRace,			// 14
+	StatePC_Game_EndRace			// 15
+};
+
+
+
+void FrameStallAndroid()
+{
+    if (octr)
+    {
+        octr->readyToSend = 0;
+        if (octr->CurrState <= LAUNCH_PICK_SERVER)
+        {
+            usleep(1000);
+            return;
+        }
+    }
+    usleep(16000);
+}
+
+void AndroidClientMain(char* ram, std::string player_name)
+{
+    pBuf = ram;
+    if (!pBuf)
+    {
+        SetClientStatus("Client: DuckStation RAM is unavailable");
+        g_client_running.store(false);
+        return;
+    }
+
+    memset(name, 0, sizeof(name));
+    player_name = SanitizePlayerName(player_name);
+    snprintf(name, sizeof(name), "%s", player_name.c_str());
+    name[NAME_LEN] = 0;
+
+    octr = reinterpret_cast<OnlineCTR*>(&pBuf[0x8000C000 & 0xffffff]);
+    octr->autoRetryJoinRoomIndex = -1;
+
+    if (enet_initialize() != 0)
+    {
+        SetClientStatus("Client: Failed to initialize ENet");
+        g_client_running.store(false);
+        return;
+    }
+
+    bool logged_boot_sync = false;
+    while (g_client_running.load())
+    {
+        octr->windowsClientSync++;
+        if (octr->IsBootedPS1 && octr->CurrState == LAUNCH_ENTER_PID)
+        {
+            octr->lastWindowsClientSync = octr->windowsClientSync;
+            octr->frames_unsynced = 0;
+            octr->CurrState = LAUNCH_PICK_SERVER;
+            if (!logged_boot_sync)
+            {
+                SetClientStatus("Client: Android client attached; opening server selection");
+                logged_boot_sync = true;
+            }
+        }
+
+        if (octr->CurrState >= LAUNCH_PICK_ROOM)
+            DisconSELECT();
+
+        StartAnimation();
+
+        if (octr->CurrState >= 0 && octr->CurrState < NUM_STATES)
+            ClientState[octr->CurrState]();
+
+        ProcessNewMessages();
+        FrameStallAndroid();
+    }
+
+    if (serverPeer)
+    {
+        enet_peer_disconnect_now(serverPeer, 0);
+        serverPeer = nullptr;
+    }
+    if (clientHost)
+    {
+        enet_host_destroy(clientHost);
+        clientHost = nullptr;
+    }
+    enet_deinitialize();
+    SetClientStatus("Client: stopped");
+}
+
+} // namespace
+
+extern "C" void OnlineCtrClientStart(char* ram, const char* player_name)
+{
+    if (g_client_running.exchange(true))
+        return;
+    g_client_thread = std::thread(AndroidClientMain, ram, std::string(player_name ? player_name : "Player"));
+}
+
+extern "C" void OnlineCtrClientConfigure(const char* private_server_host, int private_server_port, int network_mode)
+{
+    std::lock_guard<std::mutex> lock(g_config_mutex);
+    g_private_server_host = private_server_host ? private_server_host : "";
+    g_private_server_port = (private_server_port > 0 && private_server_port <= 65535) ? private_server_port : 64001;
+    g_network_mode = network_mode;
+    if (!g_private_server_host.empty())
+        SetClientStatusFmt("Client: private server configured: %s:%d", g_private_server_host.c_str(), g_private_server_port);
+}
+
+extern "C" void OnlineCtrClientStop()
+{
+    if (!g_client_running.exchange(false))
+        return;
+    if (g_client_thread.joinable())
+        g_client_thread.join();
+}
+
+extern "C" const char* OnlineCtrClientGetStatus()
+{
+    std::lock_guard<std::mutex> lock(g_status_mutex);
+    return g_client_status.c_str();
+}

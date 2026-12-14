@@ -1,0 +1,20 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "GasmoxianAndroid"
+include ":app"
+include ":xdelta3"
+project(":xdelta3").projectDir = file("../Xdelta3ForAndroid-master/Xdelta3ForAndroid-master/xdelta3")

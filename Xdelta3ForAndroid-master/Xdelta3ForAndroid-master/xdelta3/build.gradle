@@ -1,0 +1,22 @@
+plugins {
+    id 'com.android.library'
+}
+
+android {
+    namespace "com.lenovo.leos.xdelta3"
+
+    compileSdk 32
+
+    defaultConfig {
+        minSdk 16
+        targetSdk 32
+
+        consumerProguardFiles "consumer-rules.pro"
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ['src/main/libs']
+        }
+    }
+}

@@ -1,0 +1,13 @@
+# Package Information for pkg-config
+
+prefix=C:/Users/janmi/Downloads/Dev/OnlineCTR_Launcher-main/OnlineCTR_Launcher-main/android-deps/prebuilt/android-arm64
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib
+includedir=${prefix}/include
+
+Name: SQLite
+Description: SQL database engine
+Version: 3.53.1
+Libs: -L${libdir} -lsqlite3
+Libs.private: -ldl -lm
+Cflags: -I${includedir}

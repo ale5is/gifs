@@ -1,0 +1,1662 @@
+package com.onlinectr.launcher.duckstation;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.res.AssetManager;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.hardware.input.InputManager;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.onlinectr.launcher.CrashReporter;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+
+public final class MainActivity extends Activity implements InputManager.InputDeviceListener {
+    private static final int PICK_GAME = 100;
+    private static final int PICK_BIOS = 101;
+    private static final String LAUNCHER_PREFS = "onlinectr_settings";
+    private static final String DUCKSTATION_PREFS = "duckstation_settings";
+    private static final String DUCKSTATION_LAUNCH_ACTIVE = "launch_active";
+    private static final String DUCKSTATION_LAST_STATUS = "last_status";
+    private static final String DUCKSTATION_BOOT_REACHED_GAME = "boot_reached_game";
+    private static final String DUCKSTATION_RESOURCE_VERSION = "2026-05-30-gpl-font-resources-v4";
+    private static final String[] REQUIRED_RESOURCE_FILES = {
+            "achievement_hashlib.yaml",
+            "discdb.yaml",
+            "discsets.yaml",
+            "gamedb.yaml",
+            "gamecontrollerdb.txt",
+            "no-save.png",
+            "thirdparty.html",
+            "fonts/Roboto-VariableFont_wdth,wght.ttf",
+            "fonts/Roboto-Regular.ttf",
+            "fonts/RobotoMono-Medium.ttf",
+            "fonts/fa-solid-900.ttf",
+            "fonts/GoogleSansCode-VariableFont_wght.ttf",
+            "fonts/fa-solid-900.woff2",
+            "fonts/promptfont.otf",
+            "fonts/TwitterColorEmoji-SVGinOT.ttf",
+            "fonts/TwitterColorEmoji-SVGinOT.ttf.zst"
+    };
+    private static final String EXTRA_GAME_PATH = "com.onlinectr.launcher.duckstation.GAME_PATH";
+    private static final String EXTRA_BIOS_PATH = "com.onlinectr.launcher.duckstation.BIOS_PATH";
+
+    private DuckStationSurfaceView surfaceView;
+    private DuckStationSettings settings;
+    private ControlMapper controlMapper;
+    private View touchControls;
+    private TextView statusText;
+    private String pendingControlButton;
+    private boolean hardwareControllerActive;
+    private boolean touchControlsManuallyShown;
+    private int surfaceBootWaitAttempts;
+    private boolean userRequestedFinish;
+    private String lastPersistedStatus = "";
+    private String lastLoggedStatus = "";
+    private InputManager inputManager;
+    private boolean hardwareUp;
+    private boolean hardwareDown;
+    private boolean hardwareLeft;
+    private boolean hardwareRight;
+    private boolean hardwareL2;
+    private boolean hardwareR2;
+
+    private static final int PAD_SELECT = 0;
+    private static final int PAD_START = 3;
+    private static final int PAD_UP = 4;
+    private static final int PAD_RIGHT = 5;
+    private static final int PAD_DOWN = 6;
+    private static final int PAD_LEFT = 7;
+    private static final int PAD_L2 = 8;
+    private static final int PAD_R2 = 9;
+    private static final int PAD_L1 = 10;
+    private static final int PAD_R1 = 11;
+    private static final int PAD_TRIANGLE = 12;
+    private static final int PAD_CIRCLE = 13;
+    private static final int PAD_CROSS = 14;
+    private static final int PAD_SQUARE = 15;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        CrashReporter.install(this);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        hideSystemUi();
+
+        settings = DuckStationSettings.load(this);
+        controlMapper = ControlMapper.load(this);
+        inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
+        if (inputManager != null) {
+            inputManager.registerInputDeviceListener(this, null);
+        }
+        persistentLog("DuckStation Activity created");
+
+        surfaceView = new DuckStationSurfaceView(this);
+        FrameLayout root = new FrameLayout(this) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN
+                        && settings != null
+                        && settings.showTouchControls
+                        && hardwareControllerActive
+                        && !touchControlsManuallyShown) {
+                    touchControlsManuallyShown = true;
+                    updateTouchControlsVisibility();
+                }
+                return super.dispatchTouchEvent(event);
+            }
+        };
+        root.setBackgroundColor(0xFF04150D);
+        root.addView(surfaceView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // The main launcher owns boot/settings. Keep the emulator view clean and game-like.
+        statusText = createStatusText();
+        root.addView(statusText, statusParams());
+        touchControls = createTouchControls();
+        root.addView(touchControls, touchControlsParams());
+        setContentView(root);
+        hardwareControllerActive = hasHardwareControllerConnected();
+        updateTouchControlsVisibility();
+
+        try {
+            installDuckStationResources();
+            DuckStationBridge.initialize(
+                    this.getApplicationContext(),
+                    getFilesDir().getAbsolutePath(),
+                    getCacheDir().getAbsolutePath());
+            applySettingsToNative();
+            setStatus("DuckStation host ready\nWaiting for patched CTR image");
+        } catch (Throwable throwable) {
+            showStartupError("DuckStation native bridge failed: " + throwable.getMessage());
+            return;
+        }
+        updateTouchControlsVisibility();
+        handleBootIntent(getIntent());
+    }
+
+    private void installDuckStationResources() throws Exception {
+        File resourcesDir = new File(getFilesDir(), "duckstation/resources");
+        File marker = new File(resourcesDir, ".onlinectr-resource-version");
+        if (resourcesAreCurrent(resourcesDir, marker)) {
+            persistentLog("DuckStation resources already installed; skipping copy");
+            return;
+        }
+
+        deleteRecursively(resourcesDir);
+        copyAssetTree(getAssets(), "duckstation/resources", resourcesDir);
+        for (String requiredFile : REQUIRED_RESOURCE_FILES) {
+            File installed = new File(resourcesDir, requiredFile);
+            if (!installed.exists() || installed.length() <= 0) {
+                throw new IllegalStateException("Missing DuckStation resource after install: " + installed.getAbsolutePath());
+            }
+        }
+        writeTextFile(marker, DUCKSTATION_RESOURCE_VERSION);
+        persistentLog("DuckStation resources installed");
+    }
+
+    private boolean resourcesAreCurrent(File resourcesDir, File marker) {
+        if (!resourcesDir.isDirectory() || !marker.isFile()) {
+            return false;
+        }
+        try {
+            String version = new String(java.nio.file.Files.readAllBytes(marker.toPath())).trim();
+            if (!DUCKSTATION_RESOURCE_VERSION.equals(version)) {
+                return false;
+            }
+            for (String requiredFile : REQUIRED_RESOURCE_FILES) {
+                File installed = new File(resourcesDir, requiredFile);
+                if (!installed.exists() || installed.length() <= 0) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void copyAssetTree(AssetManager assets, String assetPath, File outputDir) throws Exception {
+        String[] entries = assets.list(assetPath);
+        if (entries == null || entries.length == 0) {
+            File parent = outputDir.getParentFile();
+            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                throw new IllegalStateException("Unable to create " + parent.getAbsolutePath());
+            }
+            try (InputStream in = assets.open(assetPath);
+                 FileOutputStream out = new FileOutputStream(outputDir)) {
+                byte[] buffer = new byte[1024 * 1024];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, read);
+                }
+            }
+            return;
+        }
+
+        if (!outputDir.exists() && !outputDir.mkdirs()) {
+            throw new IllegalStateException("Unable to create " + outputDir.getAbsolutePath());
+        }
+        for (String entry : entries) {
+            copyAssetTree(assets, assetPath + "/" + entry, new File(outputDir, entry));
+        }
+    }
+
+    private void writeTextFile(File file, String text) throws Exception {
+        File parent = file.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IllegalStateException("Unable to create " + parent.getAbsolutePath());
+        }
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            out.write((text == null ? "" : text).getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private void deleteRecursively(File file) {
+        if (file == null || !file.exists()) {
+            return;
+        }
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    deleteRecursively(child);
+                }
+            }
+        }
+        if (!file.delete()) {
+            android.util.Log.w("OnlineCTRDuckStation", "Could not delete old resource: " + file.getAbsolutePath());
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleBootIntent(intent);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        persistentLog("DuckStation Activity resumed");
+        hideSystemUi();
+        hardwareControllerActive = hasHardwareControllerConnected();
+        if (!hardwareControllerActive) {
+            touchControlsManuallyShown = false;
+        }
+        updateTouchControlsVisibility();
+        try {
+            DuckStationBridge.resume();
+        } catch (Throwable throwable) {
+            android.util.Log.e("OnlineCTRDuckStation", "resume failed", throwable);
+        }
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (isControllerSource(event.getSource())) {
+            hardwareControllerActive = true;
+            updateTouchControlsVisibility();
+            if (handleControllerMotion(event)) {
+                return true;
+            }
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
+    protected void onPause() {
+        String nativeStatus = readNativeStatusSafely();
+        String reason = describeActivityExit("paused", nativeStatus);
+        persistentLog(reason);
+        persistDuckStationStatus(reason);
+        try {
+            DuckStationBridge.pause();
+        } catch (Throwable throwable) {
+            android.util.Log.e("OnlineCTRDuckStation", "pause failed", throwable);
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        String nativeStatus = readNativeStatusSafely();
+        String reason = describeActivityExit("stopped", nativeStatus);
+        persistentLog(reason);
+        persistDuckStationStatus(reason);
+        super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        String nativeStatus = readNativeStatusSafely();
+        String reason = describeActivityExit("destroyed", nativeStatus);
+        persistentLog(reason);
+        persistDuckStationStatus(reason);
+        if (shouldShutdownCoreOnDestroy()) {
+            try {
+                DuckStationBridge.shutdown();
+            } catch (Throwable throwable) {
+                persistentLog("DuckStation shutdown failed: " + throwable.getMessage());
+                android.util.Log.e("OnlineCTRDuckStation", "shutdown failed", throwable);
+            }
+        } else {
+            persistentLog("DuckStation core kept alive during non-final Activity destroy");
+        }
+        if (inputManager != null) {
+            inputManager.unregisterInputDeviceListener(this);
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    public void onInputDeviceAdded(int deviceId) {
+        refreshHardwareControllerState();
+    }
+
+    @Override
+    public void onInputDeviceRemoved(int deviceId) {
+        releaseHardwareControllerState();
+        refreshHardwareControllerState();
+    }
+
+    @Override
+    public void onInputDeviceChanged(int deviceId) {
+        refreshHardwareControllerState();
+    }
+
+    @Override
+    public void finish() {
+        userRequestedFinish = true;
+        persistentLog(describeActivityExit("finish requested", readNativeStatusSafely()));
+        super.finish();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (hardwareControllerActive) {
+            DuckStationBridge.onButton(PAD_CIRCLE, true);
+            surfaceView.postDelayed(() -> DuckStationBridge.onButton(PAD_CIRCLE, false), 60);
+            return;
+        }
+        userRequestedFinish = true;
+        persistentLog(describeActivityExit("Back pressed", readNativeStatusSafely()));
+        super.onBackPressed();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (handleVolumeKey(event)) {
+            return true;
+        }
+        if (isControllerSource(event.getSource())) {
+            hardwareControllerActive = true;
+            updateTouchControlsVisibility();
+        }
+        if (pendingControlButton != null && event.getAction() == KeyEvent.ACTION_DOWN) {
+            controlMapper.setBinding(pendingControlButton, event.getKeyCode());
+            controlMapper.save(this);
+            applySettingsToNative();
+            Toast.makeText(this, pendingControlButton + " mapped to key " + event.getKeyCode(), Toast.LENGTH_SHORT).show();
+            pendingControlButton = null;
+            return true;
+        }
+        if (isControllerSource(event.getSource()) && handleControllerKey(event)) {
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private boolean shouldShutdownCoreOnDestroy() {
+        return userRequestedFinish || isFinishing();
+    }
+
+    private boolean handleVolumeKey(KeyEvent event) {
+        int direction;
+        if (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP) {
+            direction = AudioManager.ADJUST_RAISE;
+        } else if (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            direction = AudioManager.ADJUST_LOWER;
+        } else if (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_MUTE) {
+            direction = AudioManager.ADJUST_TOGGLE_MUTE;
+        } else {
+            return false;
+        }
+
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (audioManager != null) {
+                audioManager.adjustStreamVolume(
+                        AudioManager.STREAM_MUSIC,
+                        direction,
+                        AudioManager.FLAG_SHOW_UI | AudioManager.FLAG_PLAY_SOUND);
+            }
+        }
+        return true;
+    }
+
+    private boolean handleControllerKey(KeyEvent event) {
+        int button = buttonForKeyCode(event.getKeyCode());
+        if (button < 0) {
+            return false;
+        }
+        int action = event.getAction();
+        if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP) {
+            return false;
+        }
+        if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() > 0) {
+            return true;
+        }
+        DuckStationBridge.onButton(button, action == KeyEvent.ACTION_DOWN);
+        return true;
+    }
+
+    private boolean handleControllerMotion(MotionEvent event) {
+        if ((event.getSource() & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK) {
+            return false;
+        }
+
+        float hatX = getCenteredAxis(event, MotionEvent.AXIS_HAT_X);
+        float hatY = getCenteredAxis(event, MotionEvent.AXIS_HAT_Y);
+        float leftX = getCenteredAxis(event, MotionEvent.AXIS_X);
+        float leftY = getCenteredAxis(event, MotionEvent.AXIS_Y);
+        float lTrigger = Math.max(getCenteredAxis(event, MotionEvent.AXIS_LTRIGGER),
+                getCenteredAxis(event, MotionEvent.AXIS_BRAKE));
+        float rTrigger = Math.max(getCenteredAxis(event, MotionEvent.AXIS_RTRIGGER),
+                getCenteredAxis(event, MotionEvent.AXIS_GAS));
+        if (Math.abs(leftX) < 0.01f) {
+            leftX = getCenteredAxis(event, MotionEvent.AXIS_Z);
+        }
+        if (Math.abs(leftY) < 0.01f) {
+            leftY = getCenteredAxis(event, MotionEvent.AXIS_RZ);
+        }
+
+        updateHardwareDirection(PAD_LEFT, hatX < -0.45f || leftX < -0.55f);
+        updateHardwareDirection(PAD_RIGHT, hatX > 0.45f || leftX > 0.55f);
+        updateHardwareDirection(PAD_UP, hatY < -0.45f || leftY < -0.55f);
+        updateHardwareDirection(PAD_DOWN, hatY > 0.45f || leftY > 0.55f);
+        updateHardwareTrigger(PAD_L2, lTrigger > 0.45f);
+        updateHardwareTrigger(PAD_R2, rTrigger > 0.45f);
+        DuckStationBridge.onAnalog(clampAxis(leftX), clampAxis(leftY));
+        return true;
+    }
+
+    private float getCenteredAxis(MotionEvent event, int axis) {
+        InputDevice device = event.getDevice();
+        if (device == null) {
+            return event.getAxisValue(axis);
+        }
+        InputDevice.MotionRange range = device.getMotionRange(axis, event.getSource());
+        if (range == null) {
+            return 0f;
+        }
+        float value = event.getAxisValue(axis);
+        return Math.abs(value) > range.getFlat() ? value : 0f;
+    }
+
+    private float clampAxis(float value) {
+        return Math.max(-1f, Math.min(1f, value));
+    }
+
+    private void updateHardwareDirection(int button, boolean pressed) {
+        if (button == PAD_UP && hardwareUp != pressed) {
+            hardwareUp = pressed;
+            DuckStationBridge.onButton(button, pressed);
+        } else if (button == PAD_DOWN && hardwareDown != pressed) {
+            hardwareDown = pressed;
+            DuckStationBridge.onButton(button, pressed);
+        } else if (button == PAD_LEFT && hardwareLeft != pressed) {
+            hardwareLeft = pressed;
+            DuckStationBridge.onButton(button, pressed);
+        } else if (button == PAD_RIGHT && hardwareRight != pressed) {
+            hardwareRight = pressed;
+            DuckStationBridge.onButton(button, pressed);
+        }
+    }
+
+    private void updateHardwareTrigger(int button, boolean pressed) {
+        if (button == PAD_L2 && hardwareL2 != pressed) {
+            hardwareL2 = pressed;
+            DuckStationBridge.onButton(button, pressed);
+        } else if (button == PAD_R2 && hardwareR2 != pressed) {
+            hardwareR2 = pressed;
+            DuckStationBridge.onButton(button, pressed);
+        }
+    }
+
+    private int buttonForKeyCode(int keyCode) {
+        for (java.util.Map.Entry<String, Integer> entry : controlMapper.getBindings().entrySet()) {
+            if (entry.getValue() != null && entry.getValue() == keyCode) {
+                int mapped = buttonCode(entry.getKey());
+                if (mapped >= 0) {
+                    return mapped;
+                }
+            }
+        }
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_UP:
+                return PAD_UP;
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                return PAD_DOWN;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                return PAD_LEFT;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                return PAD_RIGHT;
+            case KeyEvent.KEYCODE_BUTTON_A:
+            case KeyEvent.KEYCODE_BUTTON_1:
+                return PAD_CROSS;
+            case KeyEvent.KEYCODE_BUTTON_B:
+            case KeyEvent.KEYCODE_BUTTON_2:
+            case KeyEvent.KEYCODE_BACK:
+                return PAD_CIRCLE;
+            case KeyEvent.KEYCODE_BUTTON_X:
+            case KeyEvent.KEYCODE_BUTTON_3:
+                return PAD_SQUARE;
+            case KeyEvent.KEYCODE_BUTTON_Y:
+            case KeyEvent.KEYCODE_BUTTON_4:
+                return PAD_TRIANGLE;
+            case KeyEvent.KEYCODE_BUTTON_L1:
+            case KeyEvent.KEYCODE_BUTTON_5:
+                return PAD_L1;
+            case KeyEvent.KEYCODE_BUTTON_R1:
+            case KeyEvent.KEYCODE_BUTTON_6:
+                return PAD_R1;
+            case KeyEvent.KEYCODE_BUTTON_L2:
+            case KeyEvent.KEYCODE_BUTTON_7:
+                return PAD_L2;
+            case KeyEvent.KEYCODE_BUTTON_R2:
+            case KeyEvent.KEYCODE_BUTTON_8:
+                return PAD_R2;
+            case KeyEvent.KEYCODE_BUTTON_START:
+            case KeyEvent.KEYCODE_BUTTON_10:
+            case KeyEvent.KEYCODE_MENU:
+                return PAD_START;
+            case KeyEvent.KEYCODE_BUTTON_SELECT:
+            case KeyEvent.KEYCODE_BUTTON_9:
+                return PAD_SELECT;
+            default:
+                return -1;
+        }
+    }
+
+    private int buttonCode(String name) {
+        if ("Select".equals(name)) return PAD_SELECT;
+        if ("Start".equals(name)) return PAD_START;
+        if ("Up".equals(name)) return PAD_UP;
+        if ("Right".equals(name)) return PAD_RIGHT;
+        if ("Down".equals(name)) return PAD_DOWN;
+        if ("Left".equals(name)) return PAD_LEFT;
+        if ("L2".equals(name)) return PAD_L2;
+        if ("R2".equals(name)) return PAD_R2;
+        if ("L1".equals(name)) return PAD_L1;
+        if ("R1".equals(name)) return PAD_R1;
+        if ("Triangle".equals(name)) return PAD_TRIANGLE;
+        if ("Circle".equals(name)) return PAD_CIRCLE;
+        if ("Cross".equals(name)) return PAD_CROSS;
+        if ("Square".equals(name)) return PAD_SQUARE;
+        return -1;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+
+        Uri uri = data.getData();
+        try {
+            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException ignored) {
+        }
+
+        try {
+            if (requestCode == PICK_GAME) {
+                File game = copyUriToInternalFile(uri, "selected-game.bin");
+                settings.gamePath = game.getAbsolutePath();
+                settings.save(this);
+                Toast.makeText(this, "Game selected", Toast.LENGTH_SHORT).show();
+            } else if (requestCode == PICK_BIOS) {
+                File bios = copyUriToInternalFile(uri, "bios.bin");
+                settings.biosPath = bios.getAbsolutePath();
+                settings.save(this);
+                saveLauncherBios(settings.biosPath, queryDisplayName(uri));
+                Toast.makeText(this, "BIOS selected", Toast.LENGTH_SHORT).show();
+            }
+            applySettingsToNative();
+        } catch (Exception exception) {
+            Toast.makeText(this, "Import failed: " + exception.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private View createTopBar() {
+        HorizontalScrollView scrollView = new HorizontalScrollView(this);
+        scrollView.setHorizontalScrollBarEnabled(false);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(10), dp(8), dp(10), dp(8));
+        bar.setBackgroundColor(0xAA061D12);
+
+        bar.addView(commandButton("Boot", view -> bootSelectedGame(), false));
+        bar.addView(commandButton("Game", view -> openDocumentPicker(PICK_GAME), false));
+        bar.addView(commandButton("BIOS", view -> openDocumentPicker(PICK_BIOS), false));
+        bar.addView(commandButton("Controls", view -> showControlMapper(), false));
+        bar.addView(commandButton("Settings", view -> showSettingsDialog(), false));
+        bar.addView(commandButton("Save", view -> DuckStationBridge.saveState(settings.stateSlot), false));
+        bar.addView(commandButton("Load", view -> DuckStationBridge.loadState(settings.stateSlot), false));
+        bar.addView(commandButton("Reset", view -> DuckStationBridge.reset(), false));
+        bar.addView(commandButton("Stop", view -> DuckStationBridge.stop(), false));
+        bar.addView(commandButton("Pause", view -> DuckStationBridge.pause(), false));
+        bar.addView(commandButton("Resume", view -> DuckStationBridge.resume(), false));
+        scrollView.addView(bar);
+        return scrollView;
+    }
+
+    private TextView createStatusText() {
+        TextView view = new TextView(this);
+        view.setTextColor(0xFFFFFFFF);
+        view.setTextSize(16);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(dp(18), dp(12), dp(18), dp(12));
+        view.setBackgroundColor(0x66061D12);
+        view.setText("Starting DuckStation host...");
+        return view;
+    }
+
+    private Button commandButton(String text, View.OnClickListener listener, boolean touchButton) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setTextColor(0xFFFFFFFF);
+        button.setTextSize(touchButton ? responsiveTouchTextSize() : responsiveMenuTextSize());
+        button.setAllCaps(false);
+        button.setBackgroundColor(0xCC082617);
+        button.setOnClickListener(listener);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                touchButton ? responsiveTouchButtonWidth() : responsiveMenuButtonWidth(),
+                touchButton ? responsiveTouchButtonHeight() : responsiveMenuButtonHeight());
+        params.setMargins(0, 0, dp(touchButton ? 4 : 6), 0);
+        button.setLayoutParams(params);
+        return button;
+    }
+
+    private View createTouchControls() {
+        return new Ps1TouchOverlay(this);
+    }
+
+    private void showSettingsDialog() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(18), dp(8), dp(18), 0);
+
+        EditText playerName = new EditText(this);
+        playerName.setSingleLine(true);
+        playerName.setText(settings.playerName);
+        layout.addView(label("Gasmoxian Player Name"));
+        layout.addView(playerName);
+
+        Spinner renderer = new Spinner(this);
+        String[] renderers = {"Vulkan", "OpenGL", "Software"};
+        renderer.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, renderers));
+        for (int i = 0; i < renderers.length; i++) {
+            if (renderers[i].equals(settings.renderer)) {
+                renderer.setSelection(i);
+            }
+        }
+        renderer.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                settings.renderer = renderers[position];
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        layout.addView(label("Renderer"));
+        layout.addView(renderer);
+
+        Spinner audio = new Spinner(this);
+        String[] audioBackends = {"AAudio", "OpenSLES", "Muted"};
+        audio.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, audioBackends));
+        for (int i = 0; i < audioBackends.length; i++) {
+            if (audioBackends[i].equals(settings.audioBackend)) {
+                audio.setSelection(i);
+            }
+        }
+        audio.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                settings.audioBackend = audioBackends[position];
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        layout.addView(label("Audio Backend"));
+        layout.addView(audio);
+
+        Spinner touchMode = new Spinner(this);
+        String[] touchModes = {"D-Pad", "Analog Stick"};
+        touchMode.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, touchModes));
+        for (int i = 0; i < touchModes.length; i++) {
+            if (touchModes[i].equals(settings.touchControlMode)) {
+                touchMode.setSelection(i);
+            }
+        }
+        layout.addView(label("Touch Movement"));
+        layout.addView(touchMode);
+
+        Spinner stateSlot = new Spinner(this);
+        String[] slots = {"Slot 1", "Slot 2", "Slot 3", "Slot 4", "Slot 5", "Slot 6", "Slot 7", "Slot 8", "Slot 9", "Slot 10"};
+        stateSlot.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, slots));
+        int selectedSlot = Math.max(1, Math.min(10, settings.stateSlot)) - 1;
+        stateSlot.setSelection(selectedSlot);
+        layout.addView(label("Save State Slot"));
+        layout.addView(stateSlot);
+
+        CheckBox fastBoot = checkBox("Fast Boot", settings.fastBoot);
+        CheckBox fullscreen = checkBox("Fullscreen", settings.fullscreen);
+        CheckBox stretch = checkBox("Stretch Display", settings.stretchDisplay);
+        CheckBox touch = checkBox("Touch Controls", settings.showTouchControls);
+        layout.addView(fastBoot);
+        layout.addView(fullscreen);
+        layout.addView(stretch);
+        layout.addView(touch);
+        layout.addView(label("Game: " + emptyLabel(settings.gamePath)));
+        layout.addView(label("BIOS: " + emptyLabel(settings.biosPath)));
+
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.addView(layout, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(this)
+                .setTitle("DuckStation Settings")
+                .setView(scrollView)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    settings.playerName = playerName.getText().toString().trim().isEmpty()
+                            ? "YourName"
+                            : playerName.getText().toString().trim();
+                    settings.fastBoot = fastBoot.isChecked();
+                    settings.fullscreen = fullscreen.isChecked();
+                    settings.stretchDisplay = stretch.isChecked();
+                    settings.showTouchControls = touch.isChecked();
+                    settings.touchControlMode = touchModes[touchMode.getSelectedItemPosition()];
+                    settings.stateSlot = stateSlot.getSelectedItemPosition() + 1;
+                    settings.save(this);
+                    applySettingsToNative();
+                    updateTouchControlsVisibility();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showControlMapper() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(18), dp(8), dp(18), 0);
+
+        for (Map.Entry<String, Integer> entry : controlMapper.getBindings().entrySet()) {
+            Button button = new Button(this);
+            button.setAllCaps(false);
+            button.setText(entry.getKey() + ": " + (entry.getValue() == 0 ? "Unmapped" : "Key " + entry.getValue()));
+            button.setOnClickListener(view -> {
+                pendingControlButton = entry.getKey();
+                Toast.makeText(this, "Press a controller key for " + entry.getKey(), Toast.LENGTH_LONG).show();
+            });
+            content.addView(button);
+        }
+
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.addView(content);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Control Mapper")
+                .setView(scrollView)
+                .setPositiveButton("Done", (dialog, which) -> {
+                    controlMapper.save(this);
+                    applySettingsToNative();
+                })
+                .setNeutralButton("Clear", (dialog, which) -> {
+                    controlMapper.resetToDefaults();
+                    controlMapper.save(this);
+                    applySettingsToNative();
+                })
+                .show();
+    }
+
+    private CheckBox checkBox(String text, boolean checked) {
+        CheckBox box = new CheckBox(this);
+        box.setText(text);
+        box.setChecked(checked);
+        return box;
+    }
+
+    private TextView label(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setPadding(0, dp(8), 0, dp(4));
+        return view;
+    }
+
+    private String emptyLabel(String value) {
+        return value == null || value.isEmpty() ? "Not selected" : value;
+    }
+
+    private FrameLayout.LayoutParams topBarParams() {
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        return params;
+    }
+
+    private FrameLayout.LayoutParams touchControlsParams() {
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT);
+        return params;
+    }
+
+    private FrameLayout.LayoutParams statusParams() {
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        params.gravity = Gravity.CENTER;
+        params.setMargins(dp(18), 0, dp(18), 0);
+        return params;
+    }
+
+    private void bootSelectedGame() {
+        if (settings.gamePath == null || settings.gamePath.isEmpty()) {
+            Toast.makeText(this, "Select a game first", Toast.LENGTH_SHORT).show();
+            setStatus("No game selected");
+            return;
+        }
+        File game = new File(settings.gamePath);
+        if (!game.exists()) {
+            Toast.makeText(this, "Patched game missing", Toast.LENGTH_SHORT).show();
+            setStatus("Patched game missing:\n" + settings.gamePath);
+            return;
+        }
+        if (settings.biosPath == null || settings.biosPath.isEmpty() || !new File(settings.biosPath).exists()) {
+            Toast.makeText(this, "Select a PS1 BIOS first", Toast.LENGTH_LONG).show();
+            setStatus("A PS1 BIOS is required for this DuckStation core path.\n\nTap BIOS and select your own dumped PS1 BIOS file.");
+            return;
+        }
+        try {
+            File coreBios = prepareBiosForCore(new File(settings.biosPath));
+            persistDuckStationStatus("Boot requested for " + game.getName());
+            persistentLog("DuckStation boot requested: game=" + settings.gamePath + " bios=" + coreBios.getAbsolutePath());
+            DuckStationBridge.bootGame(settings.gamePath, coreBios.getAbsolutePath(), settings.playerName);
+            setStatus("Booting patched image:\n" + game.getName() + "\n\nDuckStation core is linked inside this app.");
+            statusText.postDelayed(() -> {
+                if (statusText != null && statusText.getText().toString().startsWith("Booting patched image:")) {
+                    String nativeStatus = "Unknown";
+                    try {
+                        nativeStatus = DuckStationBridge.getStatus();
+                    } catch (Throwable throwable) {
+                        nativeStatus = throwable.getMessage();
+                    }
+                    if (isNativeExecutionStatus(nativeStatus)) {
+                        persistDuckStationBootReachedGame(nativeStatus);
+                        hideStatus();
+                    } else {
+                        setStatus("DuckStation is still starting.\nNative status: " + nativeStatus
+                                + "\n\nIf the screen remains black, export the log from the launcher after returning.");
+                    }
+                }
+            }, 4000);
+            scheduleNativeStatusPersistence();
+        } catch (Throwable throwable) {
+            persistentLog("DuckStation boot failed: " + throwable.getMessage());
+            Toast.makeText(this, "Boot failed: " + throwable.getMessage(), Toast.LENGTH_LONG).show();
+            setStatus("Boot failed:\n" + throwable.getMessage());
+            android.util.Log.e("OnlineCTRDuckStation", "bootGame failed", throwable);
+        }
+    }
+
+    private void scheduleNativeStatusPersistence() {
+        if (statusText == null) {
+            return;
+        }
+        statusText.postDelayed(() -> {
+            String nativeStatus;
+            try {
+                nativeStatus = DuckStationBridge.getStatus();
+            } catch (Throwable throwable) {
+                nativeStatus = "Unable to read native status: " + throwable.getMessage();
+            }
+            persistDuckStationStatusQuiet(nativeStatus);
+            if (isNativeExecutionStatus(nativeStatus)
+                    && statusText != null
+                    && statusText.getVisibility() == View.VISIBLE
+                    && statusText.getText().toString().contains("DuckStation is still starting")) {
+                persistDuckStationBootReachedGame(nativeStatus);
+                hideStatus();
+            }
+            if (statusText != null && !"core thread stopped by request".equals(nativeStatus)) {
+                scheduleNativeStatusPersistence();
+            }
+        }, 1000);
+    }
+
+    private File prepareBiosForCore(File selectedBios) throws Exception {
+        File biosDir = new File(getFilesDir(), "duckstation/bios");
+        if (!biosDir.exists() && !biosDir.mkdirs()) {
+            throw new IllegalStateException("Unable to create BIOS folder: " + biosDir.getAbsolutePath());
+        }
+
+        File stagedBios = new File(biosDir, "ps1_bios.bin");
+        if (!stagedBios.exists() || stagedBios.length() != selectedBios.length()) {
+            copyFile(selectedBios, stagedBios);
+        }
+        return stagedBios;
+    }
+
+    private void copyFile(File source, File destination) throws Exception {
+        try (FileInputStream in = new FileInputStream(source);
+             FileOutputStream out = new FileOutputStream(destination)) {
+            byte[] buffer = new byte[1024 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+        }
+    }
+
+    private void applySettingsToNative() {
+        try {
+            DuckStationBridge.configure(
+                    settings.renderer,
+                    settings.audioBackend,
+                    settings.fastBoot,
+                    settings.fullscreen,
+                    settings.stretchDisplay,
+                    settings.showTouchControls,
+                    controlMapper.serialize());
+            DuckStationBridge.configureClient(
+                    settings.privateServerHost == null ? "" : settings.privateServerHost,
+                    settings.privateServerPort <= 0 ? 64001 : settings.privateServerPort,
+                    settings.networkMode);
+        } catch (Throwable throwable) {
+            android.util.Log.e("OnlineCTRDuckStation", "configure failed", throwable);
+        }
+    }
+
+    private void updateTouchControlsVisibility() {
+        if (!settings.showTouchControls) {
+            touchControlsManuallyShown = false;
+        }
+        boolean controlsVisible = settings.showTouchControls
+                && (!hardwareControllerActive || touchControlsManuallyShown);
+        if (touchControls != null) {
+            touchControls.setVisibility(controlsVisible ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void refreshHardwareControllerState() {
+        runOnUiThread(() -> {
+            hardwareControllerActive = hasHardwareControllerConnected();
+            if (!hardwareControllerActive) {
+                touchControlsManuallyShown = false;
+            }
+            if (!hardwareControllerActive) {
+                releaseHardwareControllerState();
+            }
+            updateTouchControlsVisibility();
+        });
+    }
+
+    private void releaseHardwareControllerState() {
+        if (hardwareUp) DuckStationBridge.onButton(PAD_UP, false);
+        if (hardwareDown) DuckStationBridge.onButton(PAD_DOWN, false);
+        if (hardwareLeft) DuckStationBridge.onButton(PAD_LEFT, false);
+        if (hardwareRight) DuckStationBridge.onButton(PAD_RIGHT, false);
+        if (hardwareL2) DuckStationBridge.onButton(PAD_L2, false);
+        if (hardwareR2) DuckStationBridge.onButton(PAD_R2, false);
+        hardwareUp = false;
+        hardwareDown = false;
+        hardwareLeft = false;
+        hardwareRight = false;
+        hardwareL2 = false;
+        hardwareR2 = false;
+        DuckStationBridge.onAnalog(0f, 0f);
+    }
+
+    private boolean hasHardwareControllerConnected() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device != null && isControllerSource(device.getSources())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isControllerSource(int source) {
+        return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+    }
+
+    private void hideSystemUi() {
+        View decorView = getWindow().getDecorView();
+        if (decorView == null) {
+            return;
+        }
+
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = decorView.getWindowInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            decorView.setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        }
+    }
+
+    private void handleBootIntent(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+
+        try {
+            File rom;
+            String embeddedGamePath = intent.getStringExtra(EXTRA_GAME_PATH);
+            if (embeddedGamePath != null && !embeddedGamePath.isEmpty()) {
+                rom = new File(embeddedGamePath);
+                if (!rom.exists()) {
+                    throw new IllegalStateException("Patched ROM not found: " + embeddedGamePath);
+                }
+            } else if (intent.getData() != null) {
+                rom = copyUriToInternalFile(intent.getData(), "boot.bin");
+            } else {
+                return;
+            }
+            settings.gamePath = rom.getAbsolutePath();
+            String embeddedBiosPath = intent.getStringExtra(EXTRA_BIOS_PATH);
+            if (embeddedBiosPath != null && !embeddedBiosPath.isEmpty()) {
+                settings.biosPath = embeddedBiosPath;
+            }
+            settings.save(this);
+            scheduleBootWhenSurfaceReady();
+        } catch (Exception exception) {
+            android.util.Log.e("OnlineCTRDuckStation", "Failed to import boot ROM", exception);
+            Toast.makeText(this, "Boot failed: " + exception.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void scheduleBootWhenSurfaceReady() {
+        surfaceBootWaitAttempts = 0;
+        setStatus("Preparing video surface...");
+        waitForSurfaceAndBoot();
+    }
+
+    private void waitForSurfaceAndBoot() {
+        if (surfaceView != null && surfaceView.isSurfaceReady()) {
+            bootSelectedGame();
+            return;
+        }
+        surfaceBootWaitAttempts++;
+        if (surfaceBootWaitAttempts > 30) {
+            setStatus("Video surface did not become ready.\nReturn to the launcher and export the log.");
+            return;
+        }
+        if (statusText != null) {
+            statusText.postDelayed(this::waitForSurfaceAndBoot, 100);
+        }
+    }
+
+    private void showStartupError(String message) {
+        TextView error = new TextView(this);
+        error.setText(message == null ? "DuckStation failed to start" : message);
+        error.setTextColor(0xFFFFFFFF);
+        error.setTextSize(16);
+        error.setGravity(Gravity.CENTER);
+        error.setPadding(dp(18), dp(18), dp(18), dp(18));
+        setContentView(error);
+        Toast.makeText(this, error.getText(), Toast.LENGTH_LONG).show();
+        android.util.Log.e("OnlineCTRDuckStation", String.valueOf(error.getText()));
+    }
+
+    private void setStatus(String text) {
+        if (statusText != null) {
+            statusText.setVisibility(View.VISIBLE);
+            statusText.setText(text == null ? "" : text);
+        }
+        persistDuckStationStatus(text);
+    }
+
+    private void hideStatus() {
+        if (statusText != null) {
+            statusText.setVisibility(View.GONE);
+            statusText.setText("");
+        }
+    }
+
+    private void persistDuckStationStatus(String text) {
+        String value = text == null ? "" : text;
+        if (shouldLogStatus(value)) {
+            persistentLog("DuckStation status: " + value);
+            lastLoggedStatus = value;
+        }
+        persistDuckStationStatusQuiet(value);
+    }
+
+    private void persistDuckStationStatusQuiet(String text) {
+        String value = text == null ? "" : text;
+        if (value.equals(lastPersistedStatus)) {
+            return;
+        }
+        lastPersistedStatus = value;
+        getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE)
+                .edit()
+                .putBoolean(DUCKSTATION_LAUNCH_ACTIVE, true)
+                .putString(DUCKSTATION_LAST_STATUS, value)
+                .apply();
+    }
+
+    private boolean shouldLogStatus(String status) {
+        if (status == null || status.isEmpty() || status.equals(lastLoggedStatus)) {
+            return false;
+        }
+        return !"executing system".equals(status);
+    }
+
+    private boolean isNativeExecutionStatus(String status) {
+        return status != null
+                && (status.contains("executing system") || status.contains("System::BootSystem succeeded"));
+    }
+
+    private void persistDuckStationBootReachedGame(String status) {
+        String value = status == null ? "executing system" : status;
+        if (!value.equals(lastLoggedStatus)) {
+            persistentLog("DuckStation reached game execution: " + value);
+            lastLoggedStatus = value;
+        }
+        getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE)
+                .edit()
+                .putBoolean(DUCKSTATION_LAUNCH_ACTIVE, true)
+                .putBoolean(DUCKSTATION_BOOT_REACHED_GAME, true)
+                .putString(DUCKSTATION_LAST_STATUS, value)
+                .apply();
+    }
+
+    private String readNativeStatusSafely() {
+        try {
+            return DuckStationBridge.getStatus();
+        } catch (Throwable throwable) {
+            return "Unable to read native status: " + throwable.getMessage();
+        }
+    }
+
+    private String describeActivityExit(String event, String nativeStatus) {
+        return "DuckStation Activity " + event
+                + ". finishing=" + isFinishing()
+                + " changingConfig=" + isChangingConfigurations()
+                + " userRequestedFinish=" + userRequestedFinish
+                + " taskRoot=" + isTaskRoot()
+                + " nativeStatus=" + nativeStatus;
+    }
+
+    private void persistentLog(String text) {
+        CrashReporter.appendLog(this, text + "\n");
+    }
+
+    private void openDocumentPicker(int requestCode) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        startActivityForResult(intent, requestCode);
+    }
+
+    private File copyUriToInternalFile(Uri uri, String fileName) throws Exception {
+        File outFile = new File(getFilesDir(), fileName);
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             FileOutputStream out = new FileOutputStream(outFile)) {
+            if (in == null) {
+                throw new IllegalStateException("Unable to open URI: " + uri);
+            }
+
+            byte[] buffer = new byte[1024 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+        }
+        return outFile;
+    }
+
+    private void saveLauncherBios(String biosPath, String biosName) {
+        getSharedPreferences(LAUNCHER_PREFS, MODE_PRIVATE)
+                .edit()
+                .putString("bios_path", biosPath == null ? "" : biosPath)
+                .putString("bios_name", biosName == null ? "" : biosName)
+                .apply();
+    }
+
+    private String queryDisplayName(Uri uri) {
+        if (uri == null) {
+            return "";
+        }
+
+        try (android.database.Cursor cursor = getContentResolver().query(
+                uri,
+                new String[]{android.provider.OpenableColumns.DISPLAY_NAME},
+                null,
+                null,
+                null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if (column >= 0) {
+                    String name = cursor.getString(column);
+                    if (name != null && !name.isEmpty()) {
+                        return name;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        String path = uri.getLastPathSegment();
+        if (path == null) {
+            return "";
+        }
+        int slash = path.lastIndexOf('/');
+        return slash >= 0 ? path.substring(slash + 1) : path;
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private int screenWidthDp() {
+        return (int) (getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density);
+    }
+
+    private int screenHeightDp() {
+        return (int) (getResources().getDisplayMetrics().heightPixels / getResources().getDisplayMetrics().density);
+    }
+
+    private int responsiveMenuButtonWidth() {
+        return dp(screenWidthDp() < 380 ? 72 : 88);
+    }
+
+    private int responsiveMenuButtonHeight() {
+        return dp(screenHeightDp() < 620 ? 36 : 42);
+    }
+
+    private float responsiveMenuTextSize() {
+        return screenWidthDp() < 380 ? 10f : 12f;
+    }
+
+    private int responsiveTouchButtonWidth() {
+        return dp(screenWidthDp() < 380 ? 58 : 72);
+    }
+
+    private int responsiveTouchButtonHeight() {
+        return dp(screenHeightDp() < 620 ? 38 : 46);
+    }
+
+    private float responsiveTouchTextSize() {
+        return screenWidthDp() < 380 ? 9f : 11f;
+    }
+
+    private final class Ps1TouchOverlay extends View {
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final java.util.Map<String, RectF> buttons = new java.util.HashMap<>();
+        private final java.util.Map<Integer, java.util.Set<String>> pointerButtons = new java.util.HashMap<>();
+        private final java.util.Set<String> activeButtons = new java.util.HashSet<>();
+        private final java.util.Set<String> activeAnalogDirections = new java.util.HashSet<>();
+        private float movementCenterX;
+        private float movementCenterY;
+        private float analogKnobX;
+        private float analogKnobY;
+        private float analogRadius;
+        private int analogPointerId = -1;
+
+        Ps1TouchOverlay(Context context) {
+            super(context);
+            setWillNotDraw(false);
+            setFocusable(false);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeWidth(dp(2));
+            stroke.setColor(0xDDFFFFFF);
+            fill.setStyle(Paint.Style.FILL);
+            text.setTextAlign(Paint.Align.CENTER);
+            text.setFakeBoldText(true);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            layoutButtons();
+            drawMovementControl(canvas);
+            for (java.util.Map.Entry<String, RectF> entry : buttons.entrySet()) {
+                drawButton(canvas, entry.getKey(), entry.getValue());
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            int action = event.getActionMasked();
+            int index = event.getActionIndex();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+                handlePointerDown(event.getPointerId(index), event.getX(index), event.getY(index));
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                for (int i = 0; i < event.getPointerCount(); i++) {
+                    handlePointerMove(event.getPointerId(i), event.getX(i), event.getY(i));
+                }
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL ||
+                    action == MotionEvent.ACTION_POINTER_UP) {
+                handlePointerUp(event.getPointerId(index));
+            }
+            return true;
+        }
+
+        private void layoutButtons() {
+            buttons.clear();
+            float w = getWidth();
+            float h = getHeight();
+            float edge = Math.max(dp(12), w * 0.03f);
+            float top = Math.max(dp(14), h * 0.06f);
+            float shoulderW = Math.max(dp(54), w * 0.082f);
+            float shoulderH = Math.max(dp(29), h * 0.065f);
+            buttons.put("L2", new RectF(edge, top, edge + shoulderW, top + shoulderH));
+            buttons.put("L1", new RectF(edge, top + shoulderH + dp(12), edge + shoulderW, top + shoulderH * 2f + dp(12)));
+            buttons.put("R2", new RectF(w - edge - shoulderW, top, w - edge, top + shoulderH));
+            buttons.put("R1", new RectF(w - edge - shoulderW, top + shoulderH + dp(12), w - edge, top + shoulderH * 2f + dp(12)));
+
+            float face = Math.max(dp(43), Math.min(w, h) * 0.125f);
+            float cx = w - Math.max(dp(68), w * 0.095f);
+            float cy = h - Math.max(dp(126), h * 0.255f);
+            buttons.put("Triangle", square(cx, cy - face, face));
+            buttons.put("Square", square(cx - face, cy, face));
+            buttons.put("Circle", square(cx + face, cy, face));
+            buttons.put("Cross", square(cx, cy + face, face));
+
+            buttons.put("Select", new RectF(w / 2f - dp(76), h - dp(52), w / 2f - dp(24), h - dp(28)));
+            buttons.put("Start", new RectF(w / 2f + dp(24), h - dp(52), w / 2f + dp(76), h - dp(28)));
+
+            movementCenterX = Math.max(dp(78), w * 0.095f);
+            movementCenterY = h - Math.max(dp(120), h * 0.25f);
+            analogRadius = Math.max(dp(54), Math.min(w, h) * 0.145f);
+            if (analogPointerId < 0) {
+                analogKnobX = movementCenterX;
+                analogKnobY = movementCenterY;
+            }
+        }
+
+        private RectF square(float centerX, float centerY, float size) {
+            float half = size / 2f;
+            return new RectF(centerX - half, centerY - half, centerX + half, centerY + half);
+        }
+
+        private void drawButton(Canvas canvas, String name, RectF rect) {
+            boolean pressed = activeButtons.contains(name);
+            RectF drawRect = scaledRect(rect, pressed ? 1.16f : 1.0f);
+            fill.setColor(pressed ? 0x77333333 : 0x22101010);
+            if (name.equals("Triangle")) stroke.setColor(0xFF18D060);
+            else if (name.equals("Circle")) stroke.setColor(0xFFFF4A4A);
+            else if (name.equals("Cross")) stroke.setColor(0xFF4A8DFF);
+            else if (name.equals("Square")) stroke.setColor(0xFFFF6DB5);
+            else stroke.setColor(0xDDFFFFFF);
+
+            if (isFaceButton(name)) {
+                canvas.drawOval(drawRect, fill);
+                canvas.drawOval(drawRect, stroke);
+            } else {
+                canvas.drawRoundRect(drawRect, dp(3), dp(3), fill);
+                canvas.drawRoundRect(drawRect, dp(3), dp(3), stroke);
+            }
+
+            text.setTextSize(isFaceButton(name) ? dp(33) : dp(14));
+            text.setColor(stroke.getColor());
+            canvas.drawText(symbolFor(name), drawRect.centerX(), drawRect.centerY() - ((text.descent() + text.ascent()) / 2f), text);
+        }
+
+        private RectF scaledRect(RectF rect, float scale) {
+            float halfW = rect.width() * scale / 2f;
+            float halfH = rect.height() * scale / 2f;
+            return new RectF(rect.centerX() - halfW, rect.centerY() - halfH, rect.centerX() + halfW, rect.centerY() + halfH);
+        }
+
+        private void drawMovementControl(Canvas canvas) {
+            if (useAnalogStick()) {
+                drawAnalog(canvas);
+            } else {
+                drawDPad(canvas);
+            }
+        }
+
+        private void drawAnalog(Canvas canvas) {
+            fill.setColor(0x332A2A2A);
+            stroke.setColor(0xDDFFFFFF);
+            canvas.drawCircle(movementCenterX, movementCenterY, analogRadius, fill);
+            canvas.drawCircle(movementCenterX, movementCenterY, analogRadius, stroke);
+            fill.setColor(activeAnalogDirections.isEmpty() ? 0xAA333333 : 0xDD444444);
+            float knobRadius = analogRadius * (activeAnalogDirections.isEmpty() ? 0.56f : 0.64f);
+            canvas.drawCircle(analogKnobX, analogKnobY, knobRadius, fill);
+            canvas.drawCircle(analogKnobX, analogKnobY, knobRadius, stroke);
+        }
+
+        private void drawDPad(Canvas canvas) {
+            float arm = analogRadius * 0.62f;
+            drawDPadButton(canvas, "Up", new RectF(movementCenterX - arm / 2f, movementCenterY - arm * 1.5f, movementCenterX + arm / 2f, movementCenterY - arm * 0.25f));
+            drawDPadButton(canvas, "Down", new RectF(movementCenterX - arm / 2f, movementCenterY + arm * 0.25f, movementCenterX + arm / 2f, movementCenterY + arm * 1.5f));
+            drawDPadButton(canvas, "Left", new RectF(movementCenterX - arm * 1.5f, movementCenterY - arm / 2f, movementCenterX - arm * 0.25f, movementCenterY + arm / 2f));
+            drawDPadButton(canvas, "Right", new RectF(movementCenterX + arm * 0.25f, movementCenterY - arm / 2f, movementCenterX + arm * 1.5f, movementCenterY + arm / 2f));
+            fill.setColor(0x332A2A2A);
+            stroke.setColor(0xDDFFFFFF);
+            canvas.drawCircle(movementCenterX, movementCenterY, arm * 0.34f, fill);
+            canvas.drawCircle(movementCenterX, movementCenterY, arm * 0.34f, stroke);
+        }
+
+        private void drawDPadButton(Canvas canvas, String name, RectF rect) {
+            boolean pressed = activeButtons.contains(name);
+            RectF drawRect = scaledRect(rect, pressed ? 1.18f : 1.0f);
+            fill.setColor(pressed ? 0x884A4A4A : 0x33101010);
+            stroke.setColor(0xDDFFFFFF);
+            canvas.drawRoundRect(drawRect, dp(5), dp(5), fill);
+            canvas.drawRoundRect(drawRect, dp(5), dp(5), stroke);
+            text.setTextSize(dp(24));
+            text.setColor(0xDDFFFFFF);
+            canvas.drawText(symbolFor(name), drawRect.centerX(), drawRect.centerY() - ((text.descent() + text.ascent()) / 2f), text);
+        }
+
+        private boolean isFaceButton(String name) {
+            return name.equals("Triangle") || name.equals("Circle") || name.equals("Cross") || name.equals("Square");
+        }
+
+        private String symbolFor(String name) {
+            if (name.equals("Triangle")) return "△";
+            if (name.equals("Circle")) return "○";
+            if (name.equals("Cross")) return "×";
+            if (name.equals("Square")) return "□";
+            if (name.equals("Start")) return "▷";
+            if (name.equals("Select")) return "▭";
+            if (name.equals("Up")) return "^";
+            if (name.equals("Down")) return "v";
+            if (name.equals("Left")) return "<";
+            if (name.equals("Right")) return ">";
+            return name;
+        }
+
+        private String findButton(float x, float y) {
+            for (java.util.Map.Entry<String, RectF> entry : buttons.entrySet()) {
+                if (entry.getValue().contains(x, y)) {
+                    return entry.getKey();
+                }
+            }
+            return null;
+        }
+
+        private java.util.Set<String> findButtons(float x, float y) {
+            java.util.Set<String> hits = new java.util.HashSet<>();
+            for (java.util.Map.Entry<String, RectF> entry : buttons.entrySet()) {
+                RectF hitbox = scaledRect(entry.getValue(), isFaceButton(entry.getKey()) ? 1.42f : 1.28f);
+                if (hitbox.contains(x, y)) {
+                    hits.add(entry.getKey());
+                }
+            }
+            if (hits.isEmpty() && !useAnalogStick()) {
+                hits.addAll(dpadDirectionsFor(x, y));
+            }
+            return hits;
+        }
+
+        private java.util.Set<String> dpadDirectionsFor(float x, float y) {
+            java.util.Set<String> directions = new java.util.HashSet<>();
+            float dx = x - movementCenterX;
+            float dy = y - movementCenterY;
+            float distance = (float) Math.sqrt(dx * dx + dy * dy);
+            if (distance > analogRadius * 1.35f || distance < analogRadius * 0.18f) {
+                return directions;
+            }
+            if (dy < -analogRadius * 0.18f) directions.add("Up");
+            if (dy > analogRadius * 0.18f) directions.add("Down");
+            if (dx < -analogRadius * 0.18f) directions.add("Left");
+            if (dx > analogRadius * 0.18f) directions.add("Right");
+            return directions;
+        }
+
+        private void handlePointerDown(int pointerId, float x, float y) {
+            layoutButtons();
+            if (useAnalogStick() && isInsideAnalog(x, y) && analogPointerId < 0) {
+                analogPointerId = pointerId;
+                updateAnalog(x, y);
+                invalidate();
+                return;
+            }
+            java.util.Set<String> hits = findButtons(x, y);
+            if (!hits.isEmpty()) {
+                pointerButtons.put(pointerId, hits);
+                setButtonsPressed(hits, true);
+            }
+        }
+
+        private void handlePointerMove(int pointerId, float x, float y) {
+            if (pointerId == analogPointerId) {
+                updateAnalog(x, y);
+                invalidate();
+                return;
+            }
+            java.util.Set<String> previous = pointerButtons.get(pointerId);
+            java.util.Set<String> next = findButtons(x, y);
+            if (previous == null) {
+                previous = new java.util.HashSet<>();
+            }
+            if (previous.equals(next)) {
+                return;
+            }
+            for (String name : previous) {
+                if (!next.contains(name)) {
+                    press(name, false);
+                }
+            }
+            for (String name : next) {
+                if (!previous.contains(name)) {
+                    press(name, true);
+                }
+            }
+            if (next.isEmpty()) {
+                pointerButtons.remove(pointerId);
+            } else {
+                pointerButtons.put(pointerId, next);
+            }
+        }
+
+        private void handlePointerUp(int pointerId) {
+            if (pointerId == analogPointerId) {
+                analogPointerId = -1;
+                analogKnobX = movementCenterX;
+                analogKnobY = movementCenterY;
+                setAnalogDirections(new java.util.HashSet<>());
+                DuckStationBridge.onAnalog(0f, 0f);
+                invalidate();
+                return;
+            }
+            java.util.Set<String> hits = pointerButtons.remove(pointerId);
+            if (hits != null) {
+                setButtonsPressed(hits, false);
+            }
+        }
+
+        private boolean isInsideAnalog(float x, float y) {
+            float dx = x - movementCenterX;
+            float dy = y - movementCenterY;
+            return Math.sqrt(dx * dx + dy * dy) <= analogRadius * 1.45f;
+        }
+
+        private void updateAnalog(float x, float y) {
+            float dx = x - movementCenterX;
+            float dy = y - movementCenterY;
+            float distance = (float) Math.sqrt(dx * dx + dy * dy);
+            float max = analogRadius * 0.82f;
+            if (distance > max) {
+                dx = dx / distance * max;
+                dy = dy / distance * max;
+            }
+            analogKnobX = movementCenterX + dx;
+            analogKnobY = movementCenterY + dy;
+            DuckStationBridge.onAnalog(dx / max, dy / max);
+            java.util.Set<String> directions = new java.util.HashSet<>();
+            if (dy < -analogRadius * 0.24f) directions.add("Up");
+            if (dy > analogRadius * 0.24f) directions.add("Down");
+            if (dx < -analogRadius * 0.24f) directions.add("Left");
+            if (dx > analogRadius * 0.24f) directions.add("Right");
+            setAnalogDirections(directions);
+        }
+
+        private void setAnalogDirections(java.util.Set<String> directions) {
+            for (String name : new java.util.HashSet<>(activeAnalogDirections)) {
+                if (!directions.contains(name)) {
+                    press(name, false);
+                    activeAnalogDirections.remove(name);
+                }
+            }
+            for (String name : directions) {
+                if (!activeAnalogDirections.contains(name)) {
+                    press(name, true);
+                    activeAnalogDirections.add(name);
+                }
+            }
+        }
+
+        private void setButtonsPressed(java.util.Set<String> names, boolean pressed) {
+            for (String name : names) {
+                press(name, pressed);
+            }
+            invalidate();
+        }
+
+        private boolean useAnalogStick() {
+            return "Analog Stick".equals(settings.touchControlMode);
+        }
+
+        private void press(String name, boolean pressed) {
+            if (pressed) {
+                if (!activeButtons.add(name)) {
+                    return;
+                }
+            } else if (!activeButtons.remove(name)) {
+                return;
+            }
+            int code = buttonCode(name);
+            if (code >= 0) {
+                DuckStationBridge.onButton(code, pressed);
+            }
+            invalidate();
+        }
+    }
+}

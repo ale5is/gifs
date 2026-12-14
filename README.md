@@ -1,28 +1,51 @@
-# PavoKick TV
+# Gasmoxian Android
 
-Aplicación Android nativa para ver directos, emisiones anteriores y clips públicos de KICK en televisores Android antiguos.
+Unofficial Android launcher and embedded DuckStation-based runtime for Gasmoxian CTR online play.
 
-## Versión 0.6.0
+This tree started as an OnlineCTR launcher port, but the Android app is now Gasmoxian-focused. The built APK is expected at:
 
-- Interfaz horizontal pensada para televisor y control remoto.
-- Búsqueda de canales por nombre.
-- Reproducción de directos públicos mediante HLS y ExoPlayer.
-- Opción «VER CANAL» para consultar emisiones anteriores y miniaturas.
-- Apartado «CLIPS» para consultar y reproducir clips públicos del canal.
-- Reproducción de emisiones anteriores y clips en el reproductor nativo.
-- Calidad de video guardada globalmente y reutilizada en directos, VOD y clips.
-- Controles de volumen en pantalla y compatibilidad con las teclas de volumen del mando.
-- Selector de velocidad: 0,5x, 0,75x, 1x, 1,25x, 1,5x y 2x.
-- Favoritos persistentes y últimos canales visitados.
+`gasmoxian-android-arm64.apk`
 
-## Compatibilidad
+## Current Status
 
-- Android mínimo: 5.1 (API 22).
-- Java 8.
-- Interfaz horizontal; referencia de prueba: 1280x720 y 1 GB de RAM.
-- No requiere iniciar sesión para consultar canales y contenido público.
-- Historial VOD y clips usan endpoints web no documentados de KICK; pueden cambiar o dejar de funcionar sin aviso. Los videos privados o exclusivos para suscriptores no se pueden reproducir sin autorización.
+- Gasmoxian is the default and only visible mod path.
+- The Android client speaks the Gasmoxian protocol used by the PC client/server.
+- Crossplay with PC players is supported through the embedded Gasmoxian client bridge.
+- The included Android build targets `arm64-v8a`.
+- The embedded emulator core uses older GPL DuckStation commit `aa955b8ae28314ae061613f0ddf13183a98aca03`.
+- Users must provide their own legal PlayStation BIOS and Crash Team Racing disc image.
 
-## Compilación
+## Credits
 
-GitHub Actions compila el APK debug y lo publica como artefacto descargable.
+- Original Gasmoxian, OnlineCTR, Project Saphi, DuckStation, xdelta3, ENet, CTR-ModSDK, and related project authors retain credit for their respective work.
+- Android port direction and project request: BannedPenta AKA Jan Michael.
+
+This repository does not include PlayStation BIOS files, Crash Team Racing disc images, or patched ROMs.
+
+## Build
+
+From the repository root:
+
+```powershell
+$env:JAVA_HOME='C:\Program Files\Java\jdk-26.0.1'
+$env:ANDROID_HOME='C:\Android\Sdk'
+$env:ANDROID_SDK_ROOT='C:\Android\Sdk'
+$env:Path='C:\Program Files\Java\jdk-26.0.1\bin;C:\Gradle\bin;C:\Android\Sdk\platform-tools;' + $env:Path
+Push-Location android
+gradle :app:assembleDebug -PenableDuckCore=true
+Pop-Location
+```
+
+After a successful build, copy the debug APK to the release filename:
+
+```powershell
+Copy-Item -LiteralPath 'android\app\build\outputs\apk\debug\app-debug.apk' -Destination 'gasmoxian-android-arm64.apk' -Force
+```
+
+## Notes
+
+- Do not commit user ROMs, BIOS files, exported logs, or generated Android build folders.
+- Keep `external-src/CTR-ModSDK/decompile/General/AltMods/Gasmoxian/global.h` aligned with the Gasmoxian PC client/server protocol.
+- The launcher intentionally keeps private server input available for compatible Gasmoxian servers.
+- `android-deps/prebuilt/android-arm64` is kept so the project can rebuild the embedded DuckStation core without rebuilding every native dependency first.
+- Release cleanup removes Gradle/CMake outputs and vendored `.git` histories; rebuilds will recreate generated folders.

@@ -1,0 +1,14 @@
+prefix=C:/Users/janmi/Downloads/Dev/OnlineCTR_Launcher-main/OnlineCTR_Launcher-main/android-deps/prebuilt/android-arm64
+exec_prefix=${prefix}
+bindir=${prefix}/bin
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+zipcmp=${bindir}/zipcmp
+
+Name: libzip
+Description: library for handling zip archives
+Version: 1.11.4
+Libs:  -L${libdir} -lzip
+Libs.private:  -lzstd -lz
+Cflags: -I${includedir}

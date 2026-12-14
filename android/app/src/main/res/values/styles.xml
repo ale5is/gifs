@@ -1,0 +1,17 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">@color/ctr_bg</item>
+        <item name="android:navigationBarColor">@color/ctr_bg</item>
+        <item name="android:windowBackground">@color/ctr_bg</item>
+        <item name="android:colorAccent">@color/ctr_green</item>
+        <item name="android:alertDialogTheme">@style/GasmoxianDialogTheme</item>
+    </style>
+
+    <style name="GasmoxianDialogTheme" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/ctr_green</item>
+        <item name="android:windowBackground">@color/ctr_panel</item>
+    </style>
+</resources>

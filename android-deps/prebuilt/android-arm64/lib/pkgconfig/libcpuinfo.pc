@@ -1,0 +1,12 @@
+prefix=C:/Users/janmi/Downloads/Dev/OnlineCTR_Launcher-main/OnlineCTR_Launcher-main/android-deps/prebuilt/android-arm64
+exec_prefix=C:/Users/janmi/Downloads/Dev/OnlineCTR_Launcher-main/OnlineCTR_Launcher-main/android-deps/prebuilt/android-arm64
+libdir=${exec_prefix}/lib
+includedir=${prefix}/include
+
+Name: libcpuinfo
+Description: Library to detect essential performance optimization information about host CPU.
+Version: 
+URL: 
+Libs: -L${libdir} -lcpuinfo
+Cflags: -I${includedir}
+

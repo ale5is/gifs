@@ -1,0 +1,35 @@
+
+_ROM/CTR.bin
+_ROM/CTR_Online30.bin
+_ROM/CTR_Online60.bin
+py_to_exe.txt
+
+# Android/Gradle generated output
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/app/src/main/cpp/.cxx/
+Xdelta3ForAndroid-master/**/build/
+
+# Local Android SDK/IDE files
+android/local.properties
+*.iml
+.idea/
+
+# Native dependency build scratch output
+android-deps/duckstation-dependencies/deps-build/*/build/
+android-deps/duckstation-dependencies/deps-build/
+duckstation-latest/
+
+# User-owned game/BIOS/log files
+*_bios.bin
+*.cue
+*.bin
+*.iso
+*.chd
+Gasmoxian-log*.txt
+Gasmoxian-last-log.txt
+
+# Generated APKs are build artifacts, not source.
+*.apk

@@ -1,0 +1,7 @@
+<resources>
+    <color name="ctr_bg">#04150D</color>
+    <color name="ctr_panel">#061D12</color>
+    <color name="ctr_green">#35D06F</color>
+    <color name="ctr_text">#FFFFFF</color>
+    <color name="ic_launcher_background">#04150D</color>
+</resources>

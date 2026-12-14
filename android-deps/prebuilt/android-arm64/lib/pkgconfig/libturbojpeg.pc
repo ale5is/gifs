@@ -1,0 +1,10 @@
+prefix=C:/Users/janmi/Downloads/Dev/OnlineCTR_Launcher-main/OnlineCTR_Launcher-main/android-deps/prebuilt/android-arm64
+exec_prefix=C:/Users/janmi/Downloads/Dev/OnlineCTR_Launcher-main/OnlineCTR_Launcher-main/android-deps/prebuilt/android-arm64
+libdir=C:/Users/janmi/Downloads/Dev/OnlineCTR_Launcher-main/OnlineCTR_Launcher-main/android-deps/prebuilt/android-arm64/lib
+includedir=C:/Users/janmi/Downloads/Dev/OnlineCTR_Launcher-main/OnlineCTR_Launcher-main/android-deps/prebuilt/android-arm64/include
+
+Name: libturbojpeg
+Description: A SIMD-accelerated JPEG codec that provides the TurboJPEG API
+Version: 3.1.4.1
+Libs: -L${libdir} -lturbojpeg
+Cflags: -I${includedir}
