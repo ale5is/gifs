@@ -38,6 +38,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -97,6 +98,19 @@ public final class MainActivity extends Activity {
     private int rootBasePadding;
     private volatile boolean skipNextUpdateDownload;
     private boolean checkedPreviousDuckStationState;
+
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        String language = newBase.getSharedPreferences(LauncherSettings.PREFS, Context.MODE_PRIVATE)
+                .getString("language", "es");
+        Configuration configuration = new Configuration(newBase.getResources().getConfiguration());
+        configuration.setLocale(new Locale("en".equals(language) ? "en" : "es"));
+        super.attachBaseContext(newBase.createConfigurationContext(configuration));
+    }
+
+    private String tr(String english, String spanish) {
+        return settings != null && "en".equals(settings.language) ? english : spanish;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -255,7 +269,7 @@ public final class MainActivity extends Activity {
         startLogoFloatAnimation(header);
 
         Button privateServer = new Button(this);
-        privateServer.setText("PRVT Server");
+        privateServer.setText(tr("PRVT Server", "Servidor privado"));
         privateServer.setTextSize(9);
         privateServer.setAllCaps(false);
         privateServer.setTextColor(Color.WHITE);
@@ -268,7 +282,7 @@ public final class MainActivity extends Activity {
         headerFrame.addView(privateServer, privateParams);
 
         muteMusicButton = new ImageButton(this);
-        muteMusicButton.setContentDescription("Mute music track");
+        muteMusicButton.setContentDescription(tr("Mute music track", "Silenciar música"));
         muteMusicButton.setImageResource(getResources().getIdentifier("ic_megaphone", "drawable", getPackageName()));
         muteMusicButton.setBackgroundResource(getResources().getIdentifier("log_action_button", "drawable", getPackageName()));
         muteMusicButton.setPadding(dp(9), dp(9), dp(9), dp(9));
@@ -315,15 +329,15 @@ public final class MainActivity extends Activity {
         buttons.setPadding(0, dp(10), 0, 0);
         root.addView(buttons, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        ImageButton start = imageButton("Start", getResources().getIdentifier("start", "drawable", getPackageName()));
+        ImageButton start = imageButton(tr("Start", "Iniciar"), getResources().getIdentifier("start", "drawable", getPackageName()));
         start.setOnClickListener(view -> launchGame());
         buttons.addView(start, buttonParams());
 
-        ImageButton options = imageButton("Options", getResources().getIdentifier("options", "drawable", getPackageName()));
+        ImageButton options = imageButton(tr("Options", "Opciones"), getResources().getIdentifier("options", "drawable", getPackageName()));
         options.setOnClickListener(view -> showSettingsDialog());
         buttons.addView(options, buttonParams());
 
-        ImageButton exit = imageButton("Exit", getResources().getIdentifier("exit", "drawable", getPackageName()));
+        ImageButton exit = imageButton(tr("Exit", "Salir"), getResources().getIdentifier("exit", "drawable", getPackageName()));
         exit.setOnClickListener(view -> finish());
         buttons.addView(exit, buttonParams());
 
@@ -338,11 +352,11 @@ public final class MainActivity extends Activity {
         logActionParams.setMargins(dp(10), 0, dp(10), dp(10));
         buttons.addView(logActions, logActionParams);
 
-        Button copyLog = actionButton("Copy Log");
+        Button copyLog = actionButton(tr("Copy Log", "Copiar registro"));
         copyLog.setOnClickListener(view -> copyLogToClipboard());
         logActions.addView(copyLog, halfActionButtonParams());
 
-        Button exportLog = actionButton("Export Log");
+        Button exportLog = actionButton(tr("Export Log", "Exportar registro"));
         exportLog.setOnClickListener(view -> exportLogToStorage());
         LinearLayout.LayoutParams exportParams = halfActionButtonParams();
         exportParams.setMargins(dp(8), 0, 0, 0);
@@ -477,10 +491,10 @@ public final class MainActivity extends Activity {
         }
         if (settings.menuMusicMuted) {
             muteMusicButton.setColorFilter(0xFFFF3B30);
-            muteMusicButton.setContentDescription("Music track muted");
+            muteMusicButton.setContentDescription(tr("Music track muted", "Música silenciada"));
         } else {
             muteMusicButton.setColorFilter(0xFFFFFFFF);
-            muteMusicButton.setContentDescription("Mute music track");
+            muteMusicButton.setContentDescription(tr("Mute music track", "Silenciar música"));
         }
     }
 
@@ -491,47 +505,62 @@ public final class MainActivity extends Activity {
         layout.setBackgroundColor(Color.rgb(6, 29, 18));
 
         EditText nameInput = textInput(settings.name);
-        layout.addView(label("Player Name:"));
+        layout.addView(label(tr("Player Name:", "Nombre del jugador:")));
         layout.addView(nameInput);
 
         settings.networkMode = LauncherSettings.MODE_GASMOXIAN;
-        layout.addView(label("Mod:"));
+        layout.addView(label(tr("Mod:", "Mod:")));
         layout.addView(label("Gasmoxian"));
 
         Spinner touchMovement = spinner("D-Pad", "Analog Stick");
         touchMovement.setSelection("Analog Stick".equals(settings.touchControlMode) ? 1 : 0);
-        layout.addView(label("Touch Movement:"));
+        layout.addView(label(tr("Touch Movement:", "Movimiento táctil:")));
         layout.addView(touchMovement);
+        Spinner language = spinner("Español", "English");
+        language.setSelection("en".equals(settings.language) ? 1 : 0);
+        layout.addView(label(tr("Application language:", "Idioma de la aplicación:")));
+        layout.addView(language);
+        layout.addView(label(tr(
+                "Game language depends on the selected disc and the languages it contains. This emulator build cannot force a language that the game does not expose.",
+                "El idioma del juego depende del disco seleccionado y de los idiomas que incluya. Esta versión del emulador no puede forzar un idioma que el juego no ofrezca.")));
 
-        CheckBox fastBoot = checkBox("Fast Boot", settings.fastBoot);
+        CheckBox showTouch = checkBox(tr("Show touch controls", "Mostrar controles táctiles"), settings.showTouchControls);
+        layout.addView(showTouch);
+
+        Button touchLayout = new Button(this);
+        touchLayout.setText(tr("Configure touch controls", "Configurar controles táctiles"));
+        touchLayout.setOnClickListener(view -> showTouchControlsDialog());
+        layout.addView(touchLayout);
+
+        CheckBox fastBoot = checkBox(tr("Fast Boot", "Inicio rápido"), settings.fastBoot);
         layout.addView(fastBoot);
 
-        CheckBox fullscreen = checkBox("Fullscreen", settings.fullscreen);
+        CheckBox fullscreen = checkBox(tr("Fullscreen", "Pantalla completa"), settings.fullscreen);
         layout.addView(fullscreen);
 
         settings.duckStationTarget = "embedded";
-        layout.addView(label("DuckStation Core:"));
-        layout.addView(label("Built into this app"));
+        layout.addView(label(tr("DuckStation Core:", "Núcleo DuckStation:")));
+        layout.addView(label(tr("Built into this app", "Integrado en esta aplicación")));
 
         TextView romPath = label(selectedRomLabel());
-        layout.addView(label("Game ROM Path:"));
+        layout.addView(label(tr("Game ROM Path:", "Ruta de la ROM:")));
         layout.addView(romPath);
         Button browseRom = new Button(this);
-        browseRom.setText("Change CTR BIN/CUE");
+        browseRom.setText(tr("Change CTR BIN/CUE", "Cambiar CTR BIN/CUE"));
         browseRom.setOnClickListener(view -> openRomPicker());
         layout.addView(browseRom);
 
         TextView biosPath = label(selectedBiosLabel());
         settingsBiosPathText = biosPath;
-        layout.addView(label("PS1 BIOS:"));
+        layout.addView(label(tr("PS1 BIOS:", "BIOS de PS1:")));
         layout.addView(biosPath);
         Button browseBios = new Button(this);
-        browseBios.setText("Change PS1 BIOS");
+        browseBios.setText(tr("Change PS1 BIOS", "Cambiar BIOS de PS1"));
         browseBios.setOnClickListener(view -> openBiosPicker());
         layout.addView(browseBios);
 
         Button credits = new Button(this);
-        credits.setText("Credits");
+        credits.setText(tr("Credits", "Créditos"));
         credits.setOnClickListener(view -> showCreditsDialog());
         layout.addView(credits);
 
@@ -541,22 +570,90 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         new AlertDialog.Builder(this)
-                .setTitle("Gasmoxian Settings")
+                .setTitle(tr("Gasmoxian Settings", "Ajustes de Gasmoxian"))
                 .setView(scrollView)
-                .setPositiveButton("Save and Close", (dialog, which) -> {
+                .setPositiveButton(tr("Save and Close", "Guardar y cerrar"), (dialog, which) -> {
                     settings.name = sanitizePlayerName(nameInput.getText().toString());
                     settings.networkMode = LauncherSettings.MODE_GASMOXIAN;
                     settings.touchControlMode = touchMovement.getSelectedItemPosition() == 1 ? "Analog Stick" : "D-Pad";
+                    String previousLanguage = settings.language;
+                    settings.language = language.getSelectedItemPosition() == 1 ? "en" : "es";
                     settings.fastBoot = fastBoot.isChecked();
                     settings.fullscreen = fullscreen.isChecked();
+                    settings.showTouchControls = showTouch.isChecked();
                     settings.duckStationTarget = "embedded";
                     settings.save(this);
                     saveEmbeddedDuckStationSettings();
-                    log("Settings saved");
+                    log(tr("Settings saved", "Ajustes guardados"));
+                    if (!previousLanguage.equals(settings.language)) {
+                        recreate();
+                    }
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(tr("Cancel", "Cancelar"), null)
                 .setOnDismissListener(dialog -> settingsBiosPathText = null)
                 .show();
+    }
+
+    private void showTouchControlsDialog() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(18), dp(8), dp(18), dp(8));
+        content.setBackgroundColor(Color.rgb(6, 29, 18));
+
+        SeekBar size = addTouchSetting(content, tr("Button size", "Tamaño de los botones"), 50, 150, settings.touchSizePercent, "%");
+        SeekBar opacity = addTouchSetting(content, tr("Button opacity", "Opacidad de los botones"), 10, 100, settings.touchOpacityPercent, "%");
+        SeekBar moveX = addTouchSetting(content, tr("Movement pad · horizontal", "Cruceta · horizontal"), -15, 15, settings.touchMoveOffsetX, "%");
+        SeekBar moveY = addTouchSetting(content, tr("Movement pad · vertical", "Cruceta · vertical"), -15, 15, settings.touchMoveOffsetY, "%");
+        SeekBar faceX = addTouchSetting(content, tr("Action buttons · horizontal", "Botones de acción · horizontal"), -15, 15, settings.touchFaceOffsetX, "%");
+        SeekBar faceY = addTouchSetting(content, tr("Action buttons · vertical", "Botones de acción · vertical"), -15, 15, settings.touchFaceOffsetY, "%");
+        SeekBar shoulderX = addTouchSetting(content, tr("Shoulder buttons · horizontal", "Gatillos · horizontal"), -15, 15, settings.touchShoulderOffsetX, "%");
+        SeekBar shoulderY = addTouchSetting(content, tr("Shoulder buttons · vertical", "Gatillos · vertical"), -15, 15, settings.touchShoulderOffsetY, "%");
+        SeekBar centerX = addTouchSetting(content, tr("Start / Select · horizontal", "Start / Select · horizontal"), -15, 15, settings.touchCenterOffsetX, "%");
+        SeekBar centerY = addTouchSetting(content, tr("Start / Select · vertical", "Start / Select · vertical"), -15, 15, settings.touchCenterOffsetY, "%");
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        new AlertDialog.Builder(this)
+                .setTitle(tr("Touch controls", "Controles táctiles"))
+                .setView(scroll)
+                .setPositiveButton(tr("Save", "Guardar"), (dialog, which) -> {
+                    settings.touchSizePercent = size.getProgress() + 50;
+                    settings.touchOpacityPercent = opacity.getProgress() + 10;
+                    settings.touchMoveOffsetX = moveX.getProgress() - 15;
+                    settings.touchMoveOffsetY = moveY.getProgress() - 15;
+                    settings.touchFaceOffsetX = faceX.getProgress() - 15;
+                    settings.touchFaceOffsetY = faceY.getProgress() - 15;
+                    settings.touchShoulderOffsetX = shoulderX.getProgress() - 15;
+                    settings.touchShoulderOffsetY = shoulderY.getProgress() - 15;
+                    settings.touchCenterOffsetX = centerX.getProgress() - 15;
+                    settings.touchCenterOffsetY = centerY.getProgress() - 15;
+                    settings.save(this);
+                    saveEmbeddedDuckStationSettings();
+                    Toast.makeText(this, tr("Touch layout saved", "Diseño táctil guardado"), Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(tr("Cancel", "Cancelar"), null)
+                .show();
+    }
+
+    private SeekBar addTouchSetting(LinearLayout parent, String title, int min, int max, int value, String suffix) {
+        TextView heading = label(title);
+        parent.addView(heading);
+        TextView valueText = label(value + suffix);
+        valueText.setPadding(0, 0, 0, dp(2));
+        parent.addView(valueText);
+        SeekBar seek = new SeekBar(this);
+        seek.setMax(max - min);
+        seek.setProgress(Math.max(0, Math.min(max - min, value - min)));
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int current = progress + min;
+                valueText.setText(current + suffix);
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        parent.addView(seek);
+        return seek;
     }
 
     private void showPrivateServerDialog() {
@@ -569,16 +666,16 @@ public final class MainActivity extends Activity {
         endpointInput.setHint("192.168.1.50:64001");
         endpointInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         settings.networkMode = LauncherSettings.MODE_GASMOXIAN;
-        layout.addView(label("Current mod: Gasmoxian"));
-        layout.addView(label("Private server IP/host and port:"));
+        layout.addView(label(tr("Current mod: Gasmoxian", "Mod actual: Gasmoxian")));
+        layout.addView(label(tr("Private server IP/host and port:", "IP/dirección y puerto del servidor privado:")));
         layout.addView(endpointInput);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Private Server")
+                .setTitle(tr("Private Server", "Servidor privado"))
                 .setView(layout)
-                .setPositiveButton("Save", (dlg, which) -> savePrivateServerEndpoint(endpointInput.getText().toString()))
-                .setNeutralButton("Clear", null)
-                .setNegativeButton("Cancel", null)
+                .setPositiveButton(tr("Save", "Guardar"), (dlg, which) -> savePrivateServerEndpoint(endpointInput.getText().toString()))
+                .setNeutralButton(tr("Clear", "Borrar"), null)
+                .setNegativeButton(tr("Cancel", "Cancelar"), null)
                 .show();
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> endpointInput.setText(""));
     }
@@ -652,9 +749,9 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         new AlertDialog.Builder(this)
-                .setTitle("Credits")
+                .setTitle(tr("Credits", "Créditos"))
                 .setView(scrollView)
-                .setPositiveButton("Close", null)
+                .setPositiveButton(tr("Close", "Cerrar"), null)
                 .show();
     }
 
@@ -1305,6 +1402,17 @@ public final class MainActivity extends Activity {
         getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE)
                 .edit()
                 .putString("touch_control_mode", settings.touchControlMode == null ? "D-Pad" : settings.touchControlMode)
+                .putBoolean("show_touch_controls", settings.showTouchControls)
+                .putInt("touch_size_percent", settings.touchSizePercent)
+                .putInt("touch_opacity_percent", settings.touchOpacityPercent)
+                .putInt("touch_move_x", settings.touchMoveOffsetX)
+                .putInt("touch_move_y", settings.touchMoveOffsetY)
+                .putInt("touch_face_x", settings.touchFaceOffsetX)
+                .putInt("touch_face_y", settings.touchFaceOffsetY)
+                .putInt("touch_shoulder_x", settings.touchShoulderOffsetX)
+                .putInt("touch_shoulder_y", settings.touchShoulderOffsetY)
+                .putInt("touch_center_x", settings.touchCenterOffsetX)
+                .putInt("touch_center_y", settings.touchCenterOffsetY)
                 .putBoolean("fast_boot", settings.fastBoot)
                 .putBoolean("fullscreen", settings.fullscreen)
                 .putString("player_name", sanitizePlayerName(settings.name))

@@ -21,7 +21,19 @@ final class LauncherSettings {
     String biosPath;
     String biosName;
     String touchControlMode;
+    String language;
+    int touchSizePercent;
+    int touchOpacityPercent;
+    int touchMoveOffsetX;
+    int touchMoveOffsetY;
+    int touchFaceOffsetX;
+    int touchFaceOffsetY;
+    int touchShoulderOffsetX;
+    int touchShoulderOffsetY;
+    int touchCenterOffsetX;
+    int touchCenterOffsetY;
     boolean menuMusicMuted;
+    boolean showTouchControls;
     String privateServerHost;
     int privateServerPort;
 
@@ -42,7 +54,19 @@ final class LauncherSettings {
         settings.biosPath = prefs.getString("bios_path", "");
         settings.biosName = prefs.getString("bios_name", "");
         settings.touchControlMode = prefs.getString("touch_control_mode", "D-Pad");
+        settings.language = prefs.getString("language", "es");
+        settings.touchSizePercent = prefs.getInt("touch_size_percent", 100);
+        settings.touchOpacityPercent = prefs.getInt("touch_opacity_percent", 78);
+        settings.touchMoveOffsetX = prefs.getInt("touch_move_x", 0);
+        settings.touchMoveOffsetY = prefs.getInt("touch_move_y", 0);
+        settings.touchFaceOffsetX = prefs.getInt("touch_face_x", 0);
+        settings.touchFaceOffsetY = prefs.getInt("touch_face_y", 0);
+        settings.touchShoulderOffsetX = prefs.getInt("touch_shoulder_x", 0);
+        settings.touchShoulderOffsetY = prefs.getInt("touch_shoulder_y", 0);
+        settings.touchCenterOffsetX = prefs.getInt("touch_center_x", 0);
+        settings.touchCenterOffsetY = prefs.getInt("touch_center_y", 0);
         settings.menuMusicMuted = prefs.getBoolean(KEY_MENU_MUSIC_MUTED, false);
+        settings.showTouchControls = prefs.getBoolean("show_touch_controls", true);
         settings.privateServerHost = prefs.getString("private_server_host", "");
         settings.privateServerPort = prefs.getInt("private_server_port", 64001);
         if (settings.biosPath.isEmpty()) {
@@ -68,7 +92,19 @@ final class LauncherSettings {
                 .putString("bios_path", biosPath == null ? "" : biosPath)
                 .putString("bios_name", biosName == null ? "" : biosName)
                 .putString("touch_control_mode", touchControlMode == null ? "D-Pad" : touchControlMode)
+                .putString("language", language == null ? "es" : language)
+                .putInt("touch_size_percent", touchSizePercent)
+                .putInt("touch_opacity_percent", touchOpacityPercent)
+                .putInt("touch_move_x", touchMoveOffsetX)
+                .putInt("touch_move_y", touchMoveOffsetY)
+                .putInt("touch_face_x", touchFaceOffsetX)
+                .putInt("touch_face_y", touchFaceOffsetY)
+                .putInt("touch_shoulder_x", touchShoulderOffsetX)
+                .putInt("touch_shoulder_y", touchShoulderOffsetY)
+                .putInt("touch_center_x", touchCenterOffsetX)
+                .putInt("touch_center_y", touchCenterOffsetY)
                 .putBoolean(KEY_MENU_MUSIC_MUTED, menuMusicMuted)
+                .putBoolean("show_touch_controls", showTouchControls)
                 .putString("private_server_host", privateServerHost == null ? "" : privateServerHost)
                 .putInt("private_server_port", privateServerPort <= 0 ? 64001 : privateServerPort)
                 .apply();

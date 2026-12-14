@@ -992,6 +992,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         boolean controlsVisible = settings.showTouchControls
                 && (!hardwareControllerActive || touchControlsManuallyShown);
         if (touchControls != null) {
+            touchControls.setAlpha(Math.max(0.10f, Math.min(1.0f, settings.touchOpacityPercent / 100.0f)));
             touchControls.setVisibility(controlsVisible ? View.VISIBLE : View.GONE);
         }
     }
@@ -1368,29 +1369,34 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             buttons.clear();
             float w = getWidth();
             float h = getHeight();
-            float edge = Math.max(dp(12), w * 0.03f);
-            float top = Math.max(dp(14), h * 0.06f);
-            float shoulderW = Math.max(dp(54), w * 0.082f);
-            float shoulderH = Math.max(dp(29), h * 0.065f);
-            buttons.put("L2", new RectF(edge, top, edge + shoulderW, top + shoulderH));
-            buttons.put("L1", new RectF(edge, top + shoulderH + dp(12), edge + shoulderW, top + shoulderH * 2f + dp(12)));
-            buttons.put("R2", new RectF(w - edge - shoulderW, top, w - edge, top + shoulderH));
-            buttons.put("R1", new RectF(w - edge - shoulderW, top + shoulderH + dp(12), w - edge, top + shoulderH * 2f + dp(12)));
+            float size = Math.max(0.50f, Math.min(1.50f, settings.touchSizePercent / 100.0f));
+            float shoulderX = w * settings.touchShoulderOffsetX / 100.0f;
+            float shoulderY = h * settings.touchShoulderOffsetY / 100.0f;
+            float edge = Math.max(dp(12) * size, w * 0.03f);
+            float top = Math.max(dp(14) * size, h * 0.06f) + shoulderY;
+            float shoulderW = Math.max(dp(54) * size, w * 0.082f * size);
+            float shoulderH = Math.max(dp(29) * size, h * 0.065f * size);
+            buttons.put("L2", new RectF(edge + shoulderX, top, edge + shoulderX + shoulderW, top + shoulderH));
+            buttons.put("L1", new RectF(edge + shoulderX, top + shoulderH + dp(12) * size, edge + shoulderX + shoulderW, top + shoulderH * 2f + dp(12) * size));
+            buttons.put("R2", new RectF(w - edge - shoulderW + shoulderX, top, w - edge + shoulderX, top + shoulderH));
+            buttons.put("R1", new RectF(w - edge - shoulderW + shoulderX, top + shoulderH + dp(12) * size, w - edge + shoulderX, top + shoulderH * 2f + dp(12) * size));
 
-            float face = Math.max(dp(43), Math.min(w, h) * 0.125f);
-            float cx = w - Math.max(dp(68), w * 0.095f);
-            float cy = h - Math.max(dp(126), h * 0.255f);
+            float face = Math.max(dp(43) * size, Math.min(w, h) * 0.125f * size);
+            float cx = w - Math.max(dp(68) * size, w * 0.095f) + w * settings.touchFaceOffsetX / 100.0f;
+            float cy = h - Math.max(dp(126) * size, h * 0.255f) + h * settings.touchFaceOffsetY / 100.0f;
             buttons.put("Triangle", square(cx, cy - face, face));
             buttons.put("Square", square(cx - face, cy, face));
             buttons.put("Circle", square(cx + face, cy, face));
             buttons.put("Cross", square(cx, cy + face, face));
 
-            buttons.put("Select", new RectF(w / 2f - dp(76), h - dp(52), w / 2f - dp(24), h - dp(28)));
-            buttons.put("Start", new RectF(w / 2f + dp(24), h - dp(52), w / 2f + dp(76), h - dp(28)));
+            float centerX = w * settings.touchCenterOffsetX / 100.0f;
+            float centerY = h * settings.touchCenterOffsetY / 100.0f;
+            buttons.put("Select", new RectF(w / 2f - dp(76) * size + centerX, h - dp(52) * size + centerY, w / 2f - dp(24) * size + centerX, h - dp(28) * size + centerY));
+            buttons.put("Start", new RectF(w / 2f + dp(24) * size + centerX, h - dp(52) * size + centerY, w / 2f + dp(76) * size + centerX, h - dp(28) * size + centerY));
 
-            movementCenterX = Math.max(dp(78), w * 0.095f);
-            movementCenterY = h - Math.max(dp(120), h * 0.25f);
-            analogRadius = Math.max(dp(54), Math.min(w, h) * 0.145f);
+            movementCenterX = Math.max(dp(78) * size, w * 0.095f) + w * settings.touchMoveOffsetX / 100.0f;
+            movementCenterY = h - Math.max(dp(120) * size, h * 0.25f) + h * settings.touchMoveOffsetY / 100.0f;
+            analogRadius = Math.max(dp(54) * size, Math.min(w, h) * 0.145f * size);
             if (analogPointerId < 0) {
                 analogKnobX = movementCenterX;
                 analogKnobY = movementCenterY;
@@ -1416,11 +1422,13 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                 canvas.drawOval(drawRect, fill);
                 canvas.drawOval(drawRect, stroke);
             } else {
-                canvas.drawRoundRect(drawRect, dp(3), dp(3), fill);
-                canvas.drawRoundRect(drawRect, dp(3), dp(3), stroke);
+                float size = Math.max(0.50f, Math.min(1.50f, settings.touchSizePercent / 100.0f));
+                canvas.drawRoundRect(drawRect, dp(3) * size, dp(3) * size, fill);
+                canvas.drawRoundRect(drawRect, dp(3) * size, dp(3) * size, stroke);
             }
 
-            text.setTextSize(isFaceButton(name) ? dp(33) : dp(14));
+            float size = Math.max(0.50f, Math.min(1.50f, settings.touchSizePercent / 100.0f));
+            text.setTextSize((isFaceButton(name) ? dp(33) : dp(14)) * size);
             text.setColor(stroke.getColor());
             canvas.drawText(symbolFor(name), drawRect.centerX(), drawRect.centerY() - ((text.descent() + text.ascent()) / 2f), text);
         }
@@ -1469,7 +1477,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             stroke.setColor(0xDDFFFFFF);
             canvas.drawRoundRect(drawRect, dp(5), dp(5), fill);
             canvas.drawRoundRect(drawRect, dp(5), dp(5), stroke);
-            text.setTextSize(dp(24));
+            text.setTextSize(dp(24) * Math.max(0.50f, Math.min(1.50f, settings.touchSizePercent / 100.0f)));
             text.setColor(0xDDFFFFFF);
             canvas.drawText(symbolFor(name), drawRect.centerX(), drawRect.centerY() - ((text.descent() + text.ascent()) / 2f), text);
         }
