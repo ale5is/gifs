@@ -904,33 +904,166 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     }
 
     private void showTouchLayoutEditor() {
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(12), dp(8), dp(12), dp(8));
-        panel.addView(label(ui("Drag groups to move them; adjust size and visibility below.",
-                "Arrastra los grupos para moverlos; ajusta tamaño y visibilidad abajo.")));
-        FrameLayout preview = new FrameLayout(this);
-        preview.setBackgroundColor(0xFF17221D);
+        DuckStationSettings original = settings.copy();
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF17221D);
         Ps1TouchOverlay editor = new Ps1TouchOverlay(this, true);
-        preview.addView(editor, new FrameLayout.LayoutParams(-1, -1));
-        panel.addView(preview, new LinearLayout.LayoutParams(-1, dp(320)));
-        TextView sizeLabel = label("Tamaño: " + settings.touchSizePercent + "%");
-        panel.addView(sizeLabel);
-        SeekBar size = new SeekBar(this); size.setMax(100); size.setProgress(settings.touchSizePercent - 50);
+        root.addView(editor, new FrameLayout.LayoutParams(-1, -1));
+        final Dialog[] editorDialogHolder = new Dialog[1];
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setOrientation(LinearLayout.HORIZONTAL);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(dp(6), dp(3), dp(6), dp(3));
+        toolbar.setBackgroundColor(0xDD04150D);
+        TextView hint = label(ui("Tap a control to edit it", "Toca un control para configurarlo"));
+        hint.setTextColor(Color.WHITE);
+        hint.setTextSize(12);
+        toolbar.addView(hint, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button reset = commandButton("Reset", view -> {
+            settings.touchControls.reset();
+            settings.touchMoveOffsetX = settings.touchMoveOffsetY = 0;
+            settings.touchFaceOffsetX = settings.touchFaceOffsetY = 0;
+            settings.touchShoulderOffsetX = settings.touchShoulderOffsetY = 0;
+            settings.touchCenterOffsetX = settings.touchCenterOffsetY = 0;
+            settings.touchSizePercent = 100; settings.touchOpacityPercent = 78;
+            editor.invalidate();
+        }, false);
+        Button cancel = commandButton("Cancel", view -> { settings = original; editorDialogHolder[0].dismiss(); }, false);
+        Button save = commandButton("Save", view -> {
+            settings.save(this);
+            saveTouchControlsToLauncherPreferences();
+            if (touchControls != null) touchControls.invalidate();
+            editorDialogHolder[0].dismiss();
+        }, false);
+        toolbar.addView(reset); toolbar.addView(cancel); toolbar.addView(save);
+        FrameLayout.LayoutParams toolbarParams = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        root.addView(toolbar, toolbarParams);
+
+        Dialog editorDialog = new Dialog(this);
+        editorDialogHolder[0] = editorDialog;
+        editorDialog.setContentView(root);
+        editorDialog.setCancelable(true);
+        editorDialog.setCanceledOnTouchOutside(false);
+        editorDialog.setOnCancelListener(dialog -> settings = original);
+        editorDialog.show();
+        Window window = editorDialog.getWindow();
+        if (window != null) {
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+            window.setBackgroundDrawable(new ColorDrawable(0xFF17221D));
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+    }
+
+    private void showTouchControlPropertiesDialog(Ps1TouchOverlay editor, String controlId) {
+        TouchControlSettings.Style style = settings.touchControls.get(controlId);
+        TouchControlSettings.Style original = style.copy();
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setGravity(Gravity.CENTER_VERTICAL);
+        page.setPadding(dp(24), dp(24), dp(24), dp(24));
+        page.setBackgroundColor(0xFF061D12);
+        TextView title = label(ui("Control settings", "Configuración del control") + " · " + controlId);
+        title.setTextSize(22);
+        page.addView(title);
+        page.addView(label(ui("Changes apply only to this control.", "Los cambios se aplican solo a este control.")));
+
+        TextView sizeLabel = label(ui("Size", "Tamaño") + ": " + style.sizePercent + "%");
+        page.addView(sizeLabel);
+        SeekBar size = new SeekBar(this); size.setMax(125); size.setProgress(style.sizePercent - 50); page.addView(size);
         size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar b, int p, boolean u) { settings.touchSizePercent = p + 50; sizeLabel.setText("Tamaño: " + settings.touchSizePercent + "%"); editor.invalidate(); }
-            public void onStartTrackingTouch(SeekBar b) {} public void onStopTrackingTouch(SeekBar b) {}
-        }); panel.addView(size);
-        TextView opacityLabel = label("Visibilidad: " + settings.touchOpacityPercent + "%"); panel.addView(opacityLabel);
-        SeekBar opacity = new SeekBar(this); opacity.setMax(100); opacity.setProgress(settings.touchOpacityPercent);
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                style.sizePercent = progress + 50;
+                sizeLabel.setText(ui("Size", "Tamaño") + ": " + style.sizePercent + "%");
+                editor.invalidate();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+
+        TextView opacityLabel = label(ui("Opacity", "Opacidad") + ": " + style.opacityPercent + "%");
+        page.addView(opacityLabel);
+        SeekBar opacity = new SeekBar(this); opacity.setMax(90); opacity.setProgress(style.opacityPercent - 10); page.addView(opacity);
         opacity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar b, int p, boolean u) { settings.touchOpacityPercent = Math.max(10, p); opacityLabel.setText("Visibilidad: " + settings.touchOpacityPercent + "%"); editor.setAlpha(settings.touchOpacityPercent / 100f); }
-            public void onStartTrackingTouch(SeekBar b) {} public void onStopTrackingTouch(SeekBar b) {}
-        }); panel.addView(opacity);
-        new AlertDialog.Builder(this).setTitle("Editor visual de controles").setView(panel)
-                .setPositiveButton("Guardar", (d, w) -> { settings.save(this); if (touchControls != null) { touchControls.setAlpha(settings.touchOpacityPercent / 100f); touchControls.invalidate(); } })
-                .setNegativeButton("Cancelar", (d, w) -> { settings = DuckStationSettings.load(this); if (touchControls != null) touchControls.invalidate(); })
-                .setNeutralButton("Restablecer", (d, w) -> { settings.touchMoveOffsetX = settings.touchMoveOffsetY = 0; settings.touchFaceOffsetX = settings.touchFaceOffsetY = 0; settings.touchShoulderOffsetX = settings.touchShoulderOffsetY = 0; settings.touchCenterOffsetX = settings.touchCenterOffsetY = 0; settings.touchSizePercent = 100; settings.touchOpacityPercent = 78; settings.save(this); if (touchControls != null) touchControls.invalidate(); }).show();
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                style.opacityPercent = progress + 10;
+                opacityLabel.setText(ui("Opacity", "Opacidad") + ": " + style.opacityPercent + "%");
+                editor.invalidate();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+
+        TextView horizontalLabel = label(ui("Horizontal position", "Posición horizontal") + ": " + style.offsetX);
+        page.addView(horizontalLabel);
+        SeekBar horizontal = new SeekBar(this); horizontal.setMax(90); horizontal.setProgress(style.offsetX + 45); page.addView(horizontal);
+        horizontal.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                style.offsetX = progress - 45;
+                horizontalLabel.setText(ui("Horizontal position", "Posición horizontal") + ": " + style.offsetX);
+                editor.invalidate();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+
+        TextView verticalLabel = label(ui("Vertical position", "Posición vertical") + ": " + style.offsetY);
+        page.addView(verticalLabel);
+        SeekBar vertical = new SeekBar(this); vertical.setMax(90); vertical.setProgress(style.offsetY + 45); page.addView(vertical);
+        vertical.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                style.offsetY = progress - 45;
+                verticalLabel.setText(ui("Vertical position", "Posición vertical") + ": " + style.offsetY);
+                editor.invalidate();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        page.addView(actions);
+        Button back = commandButton("Back", view -> { copyTouchStyle(style, original); editor.invalidate(); }, false);
+        Button apply = commandButton("Apply", view -> editor.invalidate(), false);
+        actions.addView(back, new LinearLayout.LayoutParams(0, -2, 1f));
+        actions.addView(apply, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        Dialog properties = new Dialog(this);
+        properties.setContentView(page);
+        properties.setCancelable(true);
+        properties.setOnCancelListener(dialog -> { copyTouchStyle(style, original); editor.invalidate(); });
+        back.setOnClickListener(view -> {
+            copyTouchStyle(style, original);
+            editor.invalidate();
+            properties.dismiss();
+        });
+        apply.setOnClickListener(view -> {
+            editor.invalidate();
+            properties.dismiss();
+        });
+        properties.show();
+        Window window = properties.getWindow();
+        if (window != null) {
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+            window.setBackgroundDrawable(new ColorDrawable(0xFF061D12));
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+    }
+
+    private void copyTouchStyle(TouchControlSettings.Style target, TouchControlSettings.Style source) {
+        target.sizePercent = source.sizePercent;
+        target.opacityPercent = source.opacityPercent;
+        target.offsetX = source.offsetX;
+        target.offsetY = source.offsetY;
+    }
+
+    private void saveTouchControlsToLauncherPreferences() {
+        android.content.SharedPreferences.Editor editor = getSharedPreferences("onlinectr_settings", MODE_PRIVATE).edit();
+        if (settings.touchControls != null) settings.touchControls.write(editor);
+        editor.apply();
     }
 
     private CheckBox checkBox(String text, boolean checked) {
@@ -1103,7 +1236,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         boolean controlsVisible = settings.showTouchControls
                 && (!hardwareControllerActive || touchControlsManuallyShown);
         if (touchControls != null) {
-            touchControls.setAlpha(Math.max(0.10f, Math.min(1.0f, settings.touchOpacityPercent / 100.0f)));
+            touchControls.setAlpha(1.0f);
             touchControls.setVisibility(controlsVisible ? View.VISIBLE : View.GONE);
         }
     }
@@ -1437,7 +1570,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         private float analogRadius;
         private int analogPointerId = -1;
         private final boolean editorMode;
-        private String editingGroup;
+        private String editingControl;
+        private boolean editDragged;
         private float editLastX, editLastY;
 
         Ps1TouchOverlay(Context context) {
@@ -1474,30 +1608,24 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                 if (action == MotionEvent.ACTION_DOWN) {
                     layoutButtons();
                     float x = event.getX(), y = event.getY();
-                    editingGroup = null;
-                    for (Map.Entry<String, RectF> entry : buttons.entrySet()) {
-                        if (entry.getValue().contains(x, y)) {
-                            String name = entry.getKey();
-                            editingGroup = isFaceButton(name) ? "face" :
-                                    (("L1".equals(name) || "L2".equals(name) || "R1".equals(name) || "R2".equals(name)) ? "shoulder" : "center");
-                            break;
-                        }
-                    }
-                    if (editingGroup == null && Math.hypot(x - movementCenterX, y - movementCenterY) < analogRadius * 1.5f) editingGroup = "move";
+                    editingControl = findButton(x, y);
+                    if (editingControl == null && Math.hypot(x - movementCenterX, y - movementCenterY) < analogRadius * 1.5f)
+                        editingControl = "Move";
+                    editDragged = false;
                     editLastX = x; editLastY = y; return true;
-                } else if (action == MotionEvent.ACTION_MOVE && editingGroup != null) {
+                } else if (action == MotionEvent.ACTION_MOVE && editingControl != null) {
+                    if (Math.hypot(event.getX() - editLastX, event.getY() - editLastY) > dp(5)) editDragged = true;
                     int dx = Math.round((event.getX() - editLastX) * 100f / Math.max(1, getWidth()));
                     int dy = Math.round((event.getY() - editLastY) * 100f / Math.max(1, getHeight()));
-                    if ("face".equals(editingGroup)) { settings.touchFaceOffsetX += dx; settings.touchFaceOffsetY += dy; }
-                    else if ("shoulder".equals(editingGroup)) { settings.touchShoulderOffsetX += dx; settings.touchShoulderOffsetY += dy; }
-                    else if ("center".equals(editingGroup)) { settings.touchCenterOffsetX += dx; settings.touchCenterOffsetY += dy; }
-                    else { settings.touchMoveOffsetX += dx; settings.touchMoveOffsetY += dy; }
-                    settings.touchMoveOffsetX = Math.max(-40, Math.min(40, settings.touchMoveOffsetX)); settings.touchMoveOffsetY = Math.max(-40, Math.min(40, settings.touchMoveOffsetY));
-                    settings.touchFaceOffsetX = Math.max(-40, Math.min(40, settings.touchFaceOffsetX)); settings.touchFaceOffsetY = Math.max(-40, Math.min(40, settings.touchFaceOffsetY));
-                    settings.touchShoulderOffsetX = Math.max(-40, Math.min(40, settings.touchShoulderOffsetX)); settings.touchShoulderOffsetY = Math.max(-40, Math.min(40, settings.touchShoulderOffsetY));
-                    settings.touchCenterOffsetX = Math.max(-40, Math.min(40, settings.touchCenterOffsetX)); settings.touchCenterOffsetY = Math.max(-40, Math.min(40, settings.touchCenterOffsetY));
+                    TouchControlSettings.Style style = settings.touchControls.get(editingControl);
+                    style.offsetX = Math.max(-45, Math.min(45, style.offsetX + dx));
+                    style.offsetY = Math.max(-45, Math.min(45, style.offsetY + dy));
                     editLastX = event.getX(); editLastY = event.getY(); invalidate(); return true;
-                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) { editingGroup = null; return true; }
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    if (action == MotionEvent.ACTION_UP && editingControl != null && !editDragged)
+                        showTouchControlPropertiesDialog(this, editingControl);
+                    editingControl = null; return true;
+                }
                 return true;
             }
             int action = event.getActionMasked();
@@ -1519,38 +1647,52 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             buttons.clear();
             float w = getWidth();
             float h = getHeight();
-            float size = Math.max(0.50f, Math.min(1.50f, settings.touchSizePercent / 100.0f));
-            float shoulderX = w * settings.touchShoulderOffsetX / 100.0f;
-            float shoulderY = h * settings.touchShoulderOffsetY / 100.0f;
-            float edge = Math.max(dp(12) * size, w * 0.03f);
-            float top = Math.max(dp(14) * size, h * 0.06f) + shoulderY;
-            float shoulderW = Math.max(dp(54) * size, w * 0.082f * size);
-            float shoulderH = Math.max(dp(29) * size, h * 0.065f * size);
-            buttons.put("L2", new RectF(edge + shoulderX, top, edge + shoulderX + shoulderW, top + shoulderH));
-            buttons.put("L1", new RectF(edge + shoulderX, top + shoulderH + dp(12) * size, edge + shoulderX + shoulderW, top + shoulderH * 2f + dp(12) * size));
-            buttons.put("R2", new RectF(w - edge - shoulderW + shoulderX, top, w - edge + shoulderX, top + shoulderH));
-            buttons.put("R1", new RectF(w - edge - shoulderW + shoulderX, top + shoulderH + dp(12) * size, w - edge + shoulderX, top + shoulderH * 2f + dp(12) * size));
+            float edge = Math.max(dp(12), w * 0.03f);
+            float top = Math.max(dp(14), h * 0.06f);
+            float shoulderW = Math.max(dp(54), w * 0.082f);
+            float shoulderH = Math.max(dp(29), h * 0.065f);
+            putStyledButton("L2", new RectF(edge, top, edge + shoulderW, top + shoulderH));
+            putStyledButton("L1", new RectF(edge, top + shoulderH + dp(12), edge + shoulderW, top + shoulderH * 2f + dp(12)));
+            putStyledButton("R2", new RectF(w - edge - shoulderW, top, w - edge, top + shoulderH));
+            putStyledButton("R1", new RectF(w - edge - shoulderW, top + shoulderH + dp(12), w - edge, top + shoulderH * 2f + dp(12)));
 
-            float face = Math.max(dp(43) * size, Math.min(w, h) * 0.125f * size);
-            float cx = w - Math.max(dp(68) * size, w * 0.095f) + w * settings.touchFaceOffsetX / 100.0f;
-            float cy = h - Math.max(dp(126) * size, h * 0.255f) + h * settings.touchFaceOffsetY / 100.0f;
-            buttons.put("Triangle", square(cx, cy - face, face));
-            buttons.put("Square", square(cx - face, cy, face));
-            buttons.put("Circle", square(cx + face, cy, face));
-            buttons.put("Cross", square(cx, cy + face, face));
+            float face = Math.max(dp(43), Math.min(w, h) * 0.125f);
+            float cx = w - Math.max(dp(68), w * 0.095f);
+            float cy = h - Math.max(dp(126), h * 0.255f);
+            putStyledButton("Triangle", square(cx, cy - face, face));
+            putStyledButton("Square", square(cx - face, cy, face));
+            putStyledButton("Circle", square(cx + face, cy, face));
+            putStyledButton("Cross", square(cx, cy + face, face));
+            putStyledButton("Select", new RectF(w / 2f - dp(76), h - dp(52), w / 2f - dp(24), h - dp(28)));
+            putStyledButton("Start", new RectF(w / 2f + dp(24), h - dp(52), w / 2f + dp(76), h - dp(28)));
 
-            float centerX = w * settings.touchCenterOffsetX / 100.0f;
-            float centerY = h * settings.touchCenterOffsetY / 100.0f;
-            buttons.put("Select", new RectF(w / 2f - dp(76) * size + centerX, h - dp(52) * size + centerY, w / 2f - dp(24) * size + centerX, h - dp(28) * size + centerY));
-            buttons.put("Start", new RectF(w / 2f + dp(24) * size + centerX, h - dp(52) * size + centerY, w / 2f + dp(76) * size + centerX, h - dp(28) * size + centerY));
-
-            movementCenterX = Math.max(dp(78) * size, w * 0.095f) + w * settings.touchMoveOffsetX / 100.0f;
-            movementCenterY = h - Math.max(dp(120) * size, h * 0.25f) + h * settings.touchMoveOffsetY / 100.0f;
-            analogRadius = Math.max(dp(54) * size, Math.min(w, h) * 0.145f * size);
+            TouchControlSettings.Style move = settings.touchControls.get("Move");
+            float moveScale = move.sizePercent / 100.0f;
+            movementCenterX = Math.max(dp(78), w * 0.095f) + w * move.offsetX / 100.0f;
+            movementCenterY = h - Math.max(dp(120), h * 0.25f) + h * move.offsetY / 100.0f;
+            analogRadius = Math.max(dp(54), Math.min(w, h) * 0.145f) * (useAnalogStick() ? moveScale : 1.0f);
+            if (!useAnalogStick()) {
+                float arm = analogRadius * 0.62f;
+                putStyledButton("Up", new RectF(movementCenterX - arm / 2f, movementCenterY - arm * 1.5f, movementCenterX + arm / 2f, movementCenterY - arm * 0.25f));
+                putStyledButton("Down", new RectF(movementCenterX - arm / 2f, movementCenterY + arm * 0.25f, movementCenterX + arm / 2f, movementCenterY + arm * 1.5f));
+                putStyledButton("Left", new RectF(movementCenterX - arm * 1.5f, movementCenterY - arm / 2f, movementCenterX - arm * 0.25f, movementCenterY + arm / 2f));
+                putStyledButton("Right", new RectF(movementCenterX + arm * 0.25f, movementCenterY - arm / 2f, movementCenterX + arm * 1.5f, movementCenterY + arm / 2f));
+            }
             if (analogPointerId < 0) {
                 analogKnobX = movementCenterX;
                 analogKnobY = movementCenterY;
             }
+        }
+
+        private void putStyledButton(String id, RectF base) {
+            TouchControlSettings.Style style = settings.touchControls.get(id);
+            float scale = style.sizePercent / 100.0f;
+            float dx = getWidth() * style.offsetX / 100.0f;
+            float dy = getHeight() * style.offsetY / 100.0f;
+            float halfW = base.width() * scale / 2f;
+            float halfH = base.height() * scale / 2f;
+            buttons.put(id, new RectF(base.centerX() + dx - halfW, base.centerY() + dy - halfH,
+                    base.centerX() + dx + halfW, base.centerY() + dy + halfH));
         }
 
         private RectF square(float centerX, float centerY, float size) {
@@ -1559,26 +1701,31 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         }
 
         private void drawButton(Canvas canvas, String name, RectF rect) {
+            TouchControlSettings.Style style = settings.touchControls.get(name);
+            float size = style.sizePercent / 100.0f;
+            int alpha = style.opacityPercent * 255 / 100;
             boolean pressed = activeButtons.contains(name);
             RectF drawRect = scaledRect(rect, pressed ? 1.16f : 1.0f);
             fill.setColor(pressed ? 0x77333333 : 0x22101010);
+            fill.setAlpha(alpha);
             if (name.equals("Triangle")) stroke.setColor(0xFF18D060);
             else if (name.equals("Circle")) stroke.setColor(0xFFFF4A4A);
             else if (name.equals("Cross")) stroke.setColor(0xFF4A8DFF);
             else if (name.equals("Square")) stroke.setColor(0xFFFF6DB5);
             else stroke.setColor(0xDDFFFFFF);
+            stroke.setAlpha(alpha);
+            text.setAlpha(alpha);
 
             if (isFaceButton(name)) {
                 canvas.drawOval(drawRect, fill);
                 canvas.drawOval(drawRect, stroke);
             } else {
-                float size = Math.max(0.50f, Math.min(1.50f, settings.touchSizePercent / 100.0f));
                 canvas.drawRoundRect(drawRect, dp(3) * size, dp(3) * size, fill);
                 canvas.drawRoundRect(drawRect, dp(3) * size, dp(3) * size, stroke);
             }
 
-            float size = Math.max(0.50f, Math.min(1.50f, settings.touchSizePercent / 100.0f));
-            text.setTextSize((isFaceButton(name) ? dp(33) : dp(14)) * size);
+            text.setTextSize((isFaceButton(name) ? dp(33) : ("Up".equals(name) || "Down".equals(name)
+                    || "Left".equals(name) || "Right".equals(name) ? dp(24) : dp(14))) * size);
             text.setColor(stroke.getColor());
             canvas.drawText(symbolFor(name), drawRect.centerX(), drawRect.centerY() - ((text.descent() + text.ascent()) / 2f), text);
         }
@@ -1598,8 +1745,12 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         }
 
         private void drawAnalog(Canvas canvas) {
+            TouchControlSettings.Style move = settings.touchControls.get("Move");
+            int alpha = move.opacityPercent * 255 / 100;
             fill.setColor(0x332A2A2A);
+            fill.setAlpha(alpha);
             stroke.setColor(0xDDFFFFFF);
+            stroke.setAlpha(alpha);
             canvas.drawCircle(movementCenterX, movementCenterY, analogRadius, fill);
             canvas.drawCircle(movementCenterX, movementCenterY, analogRadius, stroke);
             fill.setColor(activeAnalogDirections.isEmpty() ? 0xAA333333 : 0xDD444444);
@@ -1610,26 +1761,13 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
         private void drawDPad(Canvas canvas) {
             float arm = analogRadius * 0.62f;
-            drawDPadButton(canvas, "Up", new RectF(movementCenterX - arm / 2f, movementCenterY - arm * 1.5f, movementCenterX + arm / 2f, movementCenterY - arm * 0.25f));
-            drawDPadButton(canvas, "Down", new RectF(movementCenterX - arm / 2f, movementCenterY + arm * 0.25f, movementCenterX + arm / 2f, movementCenterY + arm * 1.5f));
-            drawDPadButton(canvas, "Left", new RectF(movementCenterX - arm * 1.5f, movementCenterY - arm / 2f, movementCenterX - arm * 0.25f, movementCenterY + arm / 2f));
-            drawDPadButton(canvas, "Right", new RectF(movementCenterX + arm * 0.25f, movementCenterY - arm / 2f, movementCenterX + arm * 1.5f, movementCenterY + arm / 2f));
+            TouchControlSettings.Style move = settings.touchControls.get("Move");
             fill.setColor(0x332A2A2A);
+            fill.setAlpha(move.opacityPercent * 255 / 100);
             stroke.setColor(0xDDFFFFFF);
+            stroke.setAlpha(move.opacityPercent * 255 / 100);
             canvas.drawCircle(movementCenterX, movementCenterY, arm * 0.34f, fill);
             canvas.drawCircle(movementCenterX, movementCenterY, arm * 0.34f, stroke);
-        }
-
-        private void drawDPadButton(Canvas canvas, String name, RectF rect) {
-            boolean pressed = activeButtons.contains(name);
-            RectF drawRect = scaledRect(rect, pressed ? 1.18f : 1.0f);
-            fill.setColor(pressed ? 0x884A4A4A : 0x33101010);
-            stroke.setColor(0xDDFFFFFF);
-            canvas.drawRoundRect(drawRect, dp(5), dp(5), fill);
-            canvas.drawRoundRect(drawRect, dp(5), dp(5), stroke);
-            text.setTextSize(dp(24) * Math.max(0.50f, Math.min(1.50f, settings.touchSizePercent / 100.0f)));
-            text.setColor(0xDDFFFFFF);
-            canvas.drawText(symbolFor(name), drawRect.centerX(), drawRect.centerY() - ((text.descent() + text.ascent()) / 2f), text);
         }
 
         private boolean isFaceButton(String name) {

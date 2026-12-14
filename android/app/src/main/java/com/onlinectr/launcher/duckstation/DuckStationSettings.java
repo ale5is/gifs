@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
 
+import com.onlinectr.launcher.TouchControlSettings;
+
 final class DuckStationSettings {
     private static final String PREFS = "duckstation_settings";
 
@@ -30,6 +32,7 @@ final class DuckStationSettings {
     int touchShoulderOffsetY;
     int touchCenterOffsetX;
     int touchCenterOffsetY;
+    TouchControlSettings touchControls;
     String privateServerHost;
     int privateServerPort;
     int networkMode;
@@ -68,6 +71,10 @@ final class DuckStationSettings {
         settings.touchShoulderOffsetY = Math.max(-40, Math.min(40, prefs.getInt("touch_shoulder_y", 0)));
         settings.touchCenterOffsetX = Math.max(-40, Math.min(40, prefs.getInt("touch_center_x", 0)));
         settings.touchCenterOffsetY = Math.max(-40, Math.min(40, prefs.getInt("touch_center_y", 0)));
+        settings.touchControls = TouchControlSettings.load(prefs, settings.touchSizePercent,
+                settings.touchOpacityPercent, settings.touchMoveOffsetX, settings.touchMoveOffsetY,
+                settings.touchFaceOffsetX, settings.touchFaceOffsetY, settings.touchShoulderOffsetX,
+                settings.touchShoulderOffsetY, settings.touchCenterOffsetX, settings.touchCenterOffsetY);
         settings.privateServerHost = prefs.getString("private_server_host", "");
         settings.privateServerPort = prefs.getInt("private_server_port", 64001);
         settings.networkMode = prefs.getInt("network_mode", 1);
@@ -76,7 +83,7 @@ final class DuckStationSettings {
     }
 
     void save(Context context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        SharedPreferences.Editor editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putString("bios_path", biosPath)
                 .putString("game_path", gamePath)
@@ -102,8 +109,27 @@ final class DuckStationSettings {
                 .putString("private_server_host", privateServerHost == null ? "" : privateServerHost)
                 .putInt("private_server_port", privateServerPort <= 0 ? 64001 : privateServerPort)
                 .putInt("network_mode", networkMode)
-                .putInt("state_slot", stateSlot)
-                .apply();
+                .putInt("state_slot", stateSlot);
+        if (touchControls != null) touchControls.write(editor);
+        editor.apply();
+    }
+
+    DuckStationSettings copy() {
+        DuckStationSettings copy = new DuckStationSettings();
+        copy.biosPath = biosPath; copy.gamePath = gamePath; copy.playerName = playerName;
+        copy.renderer = renderer; copy.audioBackend = audioBackend;
+        copy.gameLanguage = gameLanguage; copy.gameRegion = gameRegion; copy.graphicsPreset = graphicsPreset;
+        copy.fastBoot = fastBoot; copy.fullscreen = fullscreen; copy.stretchDisplay = stretchDisplay;
+        copy.showTouchControls = showTouchControls; copy.touchControlMode = touchControlMode;
+        copy.touchSizePercent = touchSizePercent; copy.touchOpacityPercent = touchOpacityPercent;
+        copy.touchMoveOffsetX = touchMoveOffsetX; copy.touchMoveOffsetY = touchMoveOffsetY;
+        copy.touchFaceOffsetX = touchFaceOffsetX; copy.touchFaceOffsetY = touchFaceOffsetY;
+        copy.touchShoulderOffsetX = touchShoulderOffsetX; copy.touchShoulderOffsetY = touchShoulderOffsetY;
+        copy.touchCenterOffsetX = touchCenterOffsetX; copy.touchCenterOffsetY = touchCenterOffsetY;
+        copy.touchControls = touchControls == null ? null : touchControls.copy();
+        copy.privateServerHost = privateServerHost; copy.privateServerPort = privateServerPort;
+        copy.networkMode = networkMode; copy.stateSlot = stateSlot;
+        return copy;
     }
 
     static String uriToDisplay(Uri uri) {

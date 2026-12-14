@@ -140,6 +140,11 @@ void SetClientStatusFmt(const char* fmt, ...)
 
 char* pBuf;
 OnlineCTR* octr;
+static_assert(offsetof(OnlineCTR, CurrState) == 0x00, "Gasmoxian CurrState offset changed");
+static_assert(offsetof(OnlineCTR, IsBootedPS1) == 0x0C, "Gasmoxian IsBootedPS1 offset changed");
+static_assert(offsetof(OnlineCTR, windowsClientSync) == 0x2C, "Gasmoxian windowsClientSync offset changed");
+static_assert(offsetof(OnlineCTR, ver_psx) == 0x108, "Gasmoxian ver_psx offset changed");
+static_assert(offsetof(OnlineCTR, readyToSend) == 0x13C, "Gasmoxian readyToSend offset changed");
 
 int buttonPrev[8] = { 0 };
 char name[100];
@@ -1603,6 +1608,25 @@ void FrameStallAndroid()
     // thread publishes readyToSend from MainFrame_GameLogic. A fixed sleep
     // can run the network state machine ahead of the emulated frame and let
     // windowsClientSync drift. Never hold guest RAM while waiting for a frame.
+    // The boot/launcher states are the exception: MainFrame_GameLogic does
+    // not publish readyToSend while the PS1 patch is waiting for its external
+    // client. Keep polling those states, otherwise the first client tick can
+    // stall before it ever observes IsBootedPS1 and the game remains on
+    // "Attach Windows Client To Continue" forever.
+    {
+        std::unique_lock<std::mutex> ram_lock(g_guest_ram_mutex, std::defer_lock);
+        while (g_client_running.load() && !ram_lock.try_lock())
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (!ram_lock.owns_lock() || !g_client_running.load() || !octr)
+            return;
+        if (octr->CurrState <= LAUNCH_PICK_SERVER)
+        {
+            ram_lock.unlock();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            return;
+        }
+    }
+
     while (g_client_running.load())
     {
         std::unique_lock<std::mutex> ram_lock(g_guest_ram_mutex, std::defer_lock);
@@ -1681,6 +1705,7 @@ void AndroidClientMain(char* ram, std::string player_name)
     ram_lock.unlock();
     bool logged_boot_sync = false;
     bool logged_patch_mismatch = false;
+    auto next_boot_diagnostic = std::chrono::steady_clock::time_point::min();
     while (g_client_running.load())
     {
         while (g_client_running.load() && !ram_lock.try_lock())
@@ -1693,6 +1718,13 @@ void AndroidClientMain(char* ram, std::string player_name)
             break;
         }
         octr->windowsClientSync++;
+        if (!octr->IsBootedPS1 && std::chrono::steady_clock::now() >= next_boot_diagnostic)
+        {
+            SetClientStatusFmt("Client: waiting for PS1 Gasmoxian attach (state=%d boot=%u patch=%d sync=%d)",
+                octr->CurrState, static_cast<unsigned int>(octr->IsBootedPS1), octr->ver_psx,
+                static_cast<int>(static_cast<unsigned char>(octr->windowsClientSync)));
+            next_boot_diagnostic = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        }
         if (octr->IsBootedPS1 && octr->ver_psx != GASMOXIAN_VER && !logged_patch_mismatch)
         {
             SetClientStatusFmt("Client: outdated Gasmoxian game patch (PS1 version %d; required %d). Update the patch.",
