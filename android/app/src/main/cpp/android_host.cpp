@@ -174,6 +174,8 @@ std::string s_bios_path;
 std::string s_player_name;
 std::string s_renderer = "Vulkan";
 std::string s_audio_backend = "AAudio";
+int s_game_language = 0;
+int s_graphics_preset = 1;
 std::string s_control_bindings;
 std::string s_private_server_host;
 int s_surface_width = 0;
@@ -401,6 +403,12 @@ void ConfigureBaseSettingsLocked(SettingsInterface& si)
   si.SetStringValue("GPU", "Renderer", Settings::GetRendererName(GetConfiguredRendererLocked()));
   si.SetBoolValue("GPU", "DisableShaderCache", true);
   si.SetBoolValue("GPU", "UseThread", false);
+  const int graphics_preset = std::clamp(s_graphics_preset, 0, 2);
+  si.SetIntValue("GPU", "ResolutionScale", graphics_preset + 1);
+  si.SetStringValue("GPU", "TextureFilter", graphics_preset == 0 ? "Nearest" : "Bilinear");
+  si.SetStringValue("GPU", "SpriteTextureFilter", graphics_preset == 0 ? "Nearest" : "Bilinear");
+  si.SetBoolValue("GPU", "PGXPEnable", graphics_preset >= 2);
+  si.SetBoolValue("GPU", "PGXPTextureCorrection", graphics_preset >= 2);
   si.SetStringValue("Audio", "Backend", AudioStream::GetBackendName(GetConfiguredAudioBackendLocked()));
   si.SetBoolValue("Audio", "OutputMuted", GetConfiguredAudioBackendLocked() == AudioBackend::Null);
   si.SetStringValue("Pad1", "Type", GetControllerName(ControllerType::AnalogController));
@@ -558,6 +566,7 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   GPURenderer boot_renderer = GPURenderer::Software;
   bool fast_boot = true;
   bool fullscreen = true;
+  u32 game_language = 0;
   {
     std::lock_guard lock(s_state_mutex);
   s_last_core_status = "core thread starting";
@@ -569,6 +578,7 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
     boot_renderer = GetConfiguredRendererLocked();
     fast_boot = s_fast_boot;
     fullscreen = s_fullscreen;
+    game_language = static_cast<u32>(std::clamp(s_game_language, 0, 4));
   }
 
   Error error;
@@ -590,12 +600,21 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   OnlineCtrClientConfigure(s_private_server_host.c_str(), s_private_server_port, s_network_mode);
   OnlineCtrClientStart(reinterpret_cast<char*>(Bus::g_unprotected_ram), s_player_name.c_str());
   AppendPersistentLog("Gasmoxian Android client start requested\n");
+  // Gasmox-Launcher PC applies this exact game RAM setting at 0x8008D700.
+  // Reapply during the initial frames because the game may initialize the field after boot.
+  u32 language_apply_frames = 300;
+  AppendPersistentLog("Applying Gasmoxian game language index=" + std::to_string(game_language) + " at 0x8008D700\n");
   __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "DuckStation booted. Entering execute loop.");
   while (!s_core_thread_stop_requested && System::IsValid())
   {
     s_last_core_status = "executing system";
     try
     {
+      if (language_apply_frames > 0)
+      {
+        CPU::SafeWriteMemoryWord(UINT32_C(0x8008D700), game_language);
+        --language_apply_frames;
+      }
       ApplyCachedPadState();
       System::Execute();
     }
@@ -1595,7 +1614,8 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_onlinectr_launcher_duckstation_DuckStationBridge_configure(JNIEnv* env, jclass, jstring renderer,
                                                           jstring audio_backend, jboolean fast_boot,
                                                           jboolean fullscreen, jboolean stretch_display,
-                                                          jboolean show_touch_controls, jstring control_bindings)
+                                                          jboolean show_touch_controls, jint game_language,
+                                                          jint graphics_preset, jstring control_bindings)
 {
   std::lock_guard lock(s_state_mutex);
   s_renderer = JStringToString(env, renderer);
@@ -1608,6 +1628,8 @@ Java_com_onlinectr_launcher_duckstation_DuckStationBridge_configure(JNIEnv* env,
   s_fullscreen = fullscreen == JNI_TRUE;
   s_stretch_display = stretch_display == JNI_TRUE;
   s_show_touch_controls = show_touch_controls == JNI_TRUE;
+  s_game_language = std::clamp(static_cast<int>(game_language), 0, 4);
+  s_graphics_preset = std::clamp(static_cast<int>(graphics_preset), 0, 2);
   s_control_bindings = JStringToString(env, control_bindings);
 
   // These values mirror the DuckStation Android UI settings and are kept ready for the full host integration.

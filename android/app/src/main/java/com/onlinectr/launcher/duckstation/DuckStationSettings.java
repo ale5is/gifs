@@ -12,6 +12,8 @@ final class DuckStationSettings {
     String playerName;
     String renderer;
     String audioBackend;
+    int gameLanguage;
+    int graphicsPreset;
     boolean fastBoot;
     boolean fullscreen;
     boolean stretchDisplay;
@@ -40,6 +42,8 @@ final class DuckStationSettings {
         settings.playerName = prefs.getString("player_name", "YourName");
         settings.renderer = prefs.getString("renderer", "Vulkan");
         settings.audioBackend = prefs.getString("audio_backend", "AAudio");
+        settings.gameLanguage = Math.max(0, Math.min(4, prefs.getInt("game_language", 0)));
+        settings.graphicsPreset = Math.max(0, Math.min(2, prefs.getInt("graphics_preset", 1)));
         settings.fastBoot = prefs.getBoolean("fast_boot", true);
         settings.fullscreen = prefs.getBoolean("fullscreen", true);
         settings.stretchDisplay = prefs.getBoolean("stretch_display", false);
@@ -70,6 +74,8 @@ final class DuckStationSettings {
                 .putString("player_name", playerName)
                 .putString("renderer", renderer)
                 .putString("audio_backend", audioBackend)
+                .putInt("game_language", gameLanguage)
+                .putInt("graphics_preset", graphicsPreset)
                 .putBoolean("fast_boot", fastBoot)
                 .putBoolean("fullscreen", fullscreen)
                 .putBoolean("stretch_display", stretchDisplay)

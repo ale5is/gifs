@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.content.res.AssetManager;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -44,6 +45,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.Locale;
 
 public final class MainActivity extends Activity implements InputManager.InputDeviceListener {
     private static final int PICK_GAME = 100;
@@ -74,6 +76,20 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     };
     private static final String EXTRA_GAME_PATH = "com.onlinectr.launcher.duckstation.GAME_PATH";
     private static final String EXTRA_BIOS_PATH = "com.onlinectr.launcher.duckstation.BIOS_PATH";
+
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        String language = newBase.getSharedPreferences("onlinectr_settings", Context.MODE_PRIVATE)
+                .getString("language", "es");
+        Configuration configuration = new Configuration(newBase.getResources().getConfiguration());
+        configuration.setLocale(new Locale("en".equals(language) ? "en" : "es"));
+        super.attachBaseContext(newBase.createConfigurationContext(configuration));
+    }
+
+    private String ui(String english, String spanish) {
+        return "en".equals(getSharedPreferences("onlinectr_settings", MODE_PRIVATE).getString("language", "es"))
+                ? english : spanish;
+    }
 
     private DuckStationSurfaceView surfaceView;
     private DuckStationSettings settings;
@@ -691,7 +707,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         EditText playerName = new EditText(this);
         playerName.setSingleLine(true);
         playerName.setText(settings.playerName);
-        layout.addView(label("Gasmoxian Player Name"));
+        layout.addView(label(ui("Gasmoxian Player Name", "Nombre de jugador")));
         layout.addView(playerName);
 
         Spinner renderer = new Spinner(this);
@@ -712,8 +728,28 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             public void onNothingSelected(AdapterView<?> parent) {
             }
         });
-        layout.addView(label("Renderer"));
+        layout.addView(label(ui("Renderer", "Renderizador gráfico")));
         layout.addView(renderer);
+
+        Spinner gameLanguage = new Spinner(this);
+        String[] gameLanguages = {"English", "Español", "Italiano", "Português", "Deutsch"};
+        gameLanguage.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, gameLanguages));
+        gameLanguage.setSelection(Math.max(0, Math.min(4, settings.gameLanguage)));
+        layout.addView(label(ui("Game language", "Idioma del juego")));
+        layout.addView(gameLanguage);
+        layout.addView(label(ui("Applied through game memory, like the original PC launcher. The disc must contain that language.",
+                "Se aplica mediante la memoria del juego, igual que en el launcher original de PC. El disco debe incluir ese idioma.")));
+
+        Spinner graphics = new Spinner(this);
+        String[] graphicsPresets = ui("Performance (1x)", "Rendimiento (1x)").equals("Performance (1x)")
+                ? new String[]{"Performance (1x)", "Balanced (2x)", "High quality (3x)"}
+                : new String[]{"Rendimiento (1x)", "Equilibrado (2x)", "Alta calidad (3x)"};
+        graphics.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, graphicsPresets));
+        graphics.setSelection(Math.max(0, Math.min(2, settings.graphicsPreset)));
+        layout.addView(label(ui("Graphics quality", "Calidad gráfica")));
+        layout.addView(graphics);
+        layout.addView(label(ui("Raises internal resolution; higher levels use more GPU and memory.",
+                "Aumenta la resolución interna; los niveles superiores consumen más GPU y memoria.")));
 
         Spinner audio = new Spinner(this);
         String[] audioBackends = {"AAudio", "OpenSLES", "Muted"};
@@ -733,7 +769,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             public void onNothingSelected(AdapterView<?> parent) {
             }
         });
-        layout.addView(label("Audio Backend"));
+        layout.addView(label(ui("Audio Backend", "Sistema de audio")));
         layout.addView(audio);
 
         Spinner touchMode = new Spinner(this);
@@ -744,7 +780,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                 touchMode.setSelection(i);
             }
         }
-        layout.addView(label("Touch Movement"));
+        layout.addView(label(ui("Touch Movement", "Movimiento táctil")));
         layout.addView(touchMode);
 
         Spinner stateSlot = new Spinner(this);
@@ -752,13 +788,13 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         stateSlot.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, slots));
         int selectedSlot = Math.max(1, Math.min(10, settings.stateSlot)) - 1;
         stateSlot.setSelection(selectedSlot);
-        layout.addView(label("Save State Slot"));
+        layout.addView(label(ui("Save State Slot", "Ranura de guardado")));
         layout.addView(stateSlot);
 
-        CheckBox fastBoot = checkBox("Fast Boot", settings.fastBoot);
-        CheckBox fullscreen = checkBox("Fullscreen", settings.fullscreen);
-        CheckBox stretch = checkBox("Stretch Display", settings.stretchDisplay);
-        CheckBox touch = checkBox("Touch Controls", settings.showTouchControls);
+        CheckBox fastBoot = checkBox(ui("Fast Boot", "Inicio rápido"), settings.fastBoot);
+        CheckBox fullscreen = checkBox(ui("Fullscreen", "Pantalla completa"), settings.fullscreen);
+        CheckBox stretch = checkBox(ui("Stretch Display", "Estirar imagen"), settings.stretchDisplay);
+        CheckBox touch = checkBox(ui("Touch Controls", "Controles táctiles"), settings.showTouchControls);
         layout.addView(fastBoot);
         layout.addView(fullscreen);
         layout.addView(stretch);
@@ -772,12 +808,14 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         new AlertDialog.Builder(this)
-                .setTitle("DuckStation Settings")
+                .setTitle(ui("DuckStation Settings", "Ajustes de DuckStation"))
                 .setView(scrollView)
-                .setPositiveButton("Save", (dialog, which) -> {
+                .setPositiveButton(ui("Save", "Guardar"), (dialog, which) -> {
                     settings.playerName = playerName.getText().toString().trim().isEmpty()
                             ? "YourName"
                             : playerName.getText().toString().trim();
+                    settings.gameLanguage = gameLanguage.getSelectedItemPosition();
+                    settings.graphicsPreset = graphics.getSelectedItemPosition();
                     settings.fastBoot = fastBoot.isChecked();
                     settings.fullscreen = fullscreen.isChecked();
                     settings.stretchDisplay = stretch.isChecked();
@@ -788,7 +826,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                     applySettingsToNative();
                     updateTouchControlsVisibility();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(ui("Cancel", "Cancelar"), null)
                 .show();
     }
 
@@ -975,6 +1013,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                     settings.fullscreen,
                     settings.stretchDisplay,
                     settings.showTouchControls,
+                    settings.gameLanguage,
+                    settings.graphicsPreset,
                     controlMapper.serialize());
             DuckStationBridge.configureClient(
                     settings.privateServerHost == null ? "" : settings.privateServerHost,
