@@ -165,6 +165,10 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         hideSystemUi();
 
         settings = DuckStationSettings.load(this);
+        // The launcher preference is authoritative. Resolve it before native
+        // initialization/configuration and, importantly, before handleBootIntent()
+        // can start the game. onResume() is too late for the first boot.
+        syncSelectedLauncherGameLanguage();
         controlMapper = ControlMapper.load(this);
         inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
         if (inputManager != null) {
@@ -323,6 +327,10 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        syncSelectedLauncherGameLanguage();
+        if (nativeBridgeReady) {
+            applySettingsToNative();
+        }
         handleBootIntent(intent);
     }
 
@@ -339,16 +347,9 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         try {
             DuckStationBridge.resume();
             if (settings != null) {
-                String selectedLanguage = getSharedPreferences(LAUNCHER_PREFS, MODE_PRIVATE)
-                        .getString("language", "es");
-                settings.gameLanguage = "es".equals(selectedLanguage) ? 1
-                        : "it".equals(selectedLanguage) ? 2
-                        : "pt".equals(selectedLanguage) ? 3
-                        : "de".equals(selectedLanguage) ? 4 : 0;
+                syncSelectedLauncherGameLanguage();
                 if (nativeBridgeReady) {
                     applySettingsToNative();
-                    persistentLog("Re-applied selected application/game language on resume: " + selectedLanguage
-                            + " (game index=" + settings.gameLanguage + ")");
                 }
             }
         } catch (Throwable throwable) {
@@ -1466,6 +1467,17 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         } catch (Throwable throwable) {
             android.util.Log.e("OnlineCTRDuckStation", "configure failed", throwable);
         }
+    }
+
+    private void syncSelectedLauncherGameLanguage() {
+        String selectedLanguage = getSharedPreferences(LAUNCHER_PREFS, MODE_PRIVATE)
+                .getString("language", "es");
+        settings.gameLanguage = "es".equals(selectedLanguage) ? 1
+                : "it".equals(selectedLanguage) ? 2
+                : "pt".equals(selectedLanguage) ? 3
+                : "de".equals(selectedLanguage) ? 4 : 0;
+        persistentLog("Launcher language selected before game boot: " + selectedLanguage
+                + " (game index=" + settings.gameLanguage + ")");
     }
 
     private void updateTouchControlsVisibility() {
