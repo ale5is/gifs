@@ -178,6 +178,7 @@ std::string s_audio_backend = "AAudio";
 int s_game_language = 0;
 int s_game_region = -1;
 int s_graphics_preset = 1;
+int s_game_audio_volume = 100;
 std::atomic<bool> s_show_fps{false};
 std::string s_control_bindings;
 std::string s_private_server_host;
@@ -415,6 +416,8 @@ void ConfigureBaseSettingsLocked(SettingsInterface& si)
   si.SetBoolValue("GPU", "PGXPTextureCorrection", graphics_preset >= 2);
   si.SetStringValue("Audio", "Backend", AudioStream::GetBackendName(GetConfiguredAudioBackendLocked()));
   si.SetBoolValue("Audio", "OutputMuted", GetConfiguredAudioBackendLocked() == AudioBackend::Null);
+  si.SetUIntValue("Audio", "OutputVolume", static_cast<u32>(s_game_audio_volume));
+  si.SetUIntValue("Audio", "FastForwardVolume", static_cast<u32>(s_game_audio_volume));
   si.SetStringValue("Pad1", "Type", GetControllerName(ControllerType::AnalogController));
   si.SetStringValue("Pad2", "Type", GetControllerName(ControllerType::None));
   si.SetStringValue("Pad3", "Type", GetControllerName(ControllerType::None));
@@ -674,6 +677,8 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   // language-initialization window when mainGameState is already nonzero.
   u32 language_poll_frames = 0;
   u32 language_verify_frames = 0;
+  u32 language_watch_frames = 600;
+  u32 language_watch_poll_frames = 90;
   u32 language_wait_polls = 0;
   bool language_write_pending = false;
   bool language_applied = false;
@@ -778,6 +783,28 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
               AppendPersistentLog("Gasmoxian language selector initial write failed\n");
               language_poll_frames = 45;
             }
+          }
+        }
+      }
+      else if (has_language_addresses && language_watch_frames > 0)
+      {
+        --language_watch_frames;
+        if (language_watch_poll_frames > 0)
+        {
+          --language_watch_poll_frames;
+        }
+        else
+        {
+          language_watch_poll_frames = 90;
+          u32 current_language = UINT32_MAX;
+          if (ReadGasmoxianRamWord(language_addresses.language_field, &current_language)
+              && current_language != game_language)
+          {
+            AppendPersistentLog("Gasmoxian language selector changed after initial verification: expected=" +
+                                std::to_string(game_language) + " actual=" + std::to_string(current_language) +
+                                "; restoring selected language\n");
+            if (!WriteGasmoxianRamWord(language_addresses.language_field, game_language))
+              AppendPersistentLog("Gasmoxian language selector restore failed\n");
           }
         }
       }
@@ -1818,6 +1845,21 @@ Java_com_onlinectr_launcher_duckstation_DuckStationBridge_configureClient(JNIEnv
   AppendPersistentLog(std::string("Gasmoxian client config: private=") +
                       (s_private_server_host.empty() ? "<none>" : s_private_server_host) + ":" +
                       std::to_string(s_private_server_port) + " networkMode=" + std::to_string(s_network_mode) + "\n");
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_onlinectr_launcher_duckstation_DuckStationBridge_setAudioOutputVolume(JNIEnv*, jclass, jint volume_percent)
+{
+#ifdef ONLINECTR_DUCKSTATION_CORE_LINK
+  const u32 volume = static_cast<u32>(std::clamp(static_cast<int>(volume_percent), 0, 200));
+  std::lock_guard lock(s_state_mutex);
+  s_game_audio_volume = static_cast<int>(volume);
+  g_settings.audio_output_volume = volume;
+  g_settings.audio_fast_forward_volume = volume;
+  if (System::IsValid())
+    System::UpdateVolume();
+  AppendPersistentLog("DuckStation game audio output volume set to " + std::to_string(volume) + "%\n");
+#endif
 }
 
 extern "C" JNIEXPORT void JNICALL

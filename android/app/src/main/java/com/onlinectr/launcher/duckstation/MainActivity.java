@@ -12,8 +12,8 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.hardware.input.InputManager;
-import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -110,6 +110,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     private DuckStationSettings settings;
     private ControlMapper controlMapper;
     private View touchControls;
+    private View inGameSettingsButton;
     private TextView statusText;
     private String pendingControlButton;
     private boolean hardwareControllerActive;
@@ -160,7 +161,6 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         CrashReporter.install(this);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         hideSystemUi();
 
         settings = DuckStationSettings.load(this);
@@ -198,6 +198,11 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         root.addView(statusText, statusParams());
         touchControls = createTouchControls();
         root.addView(touchControls, touchControlsParams());
+        inGameSettingsButton = createInGameSettingsButton();
+        FrameLayout.LayoutParams settingsButtonParams = new FrameLayout.LayoutParams(dp(46), dp(46));
+        settingsButtonParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        settingsButtonParams.topMargin = dp(10);
+        root.addView(inGameSettingsButton, settingsButtonParams);
         setContentView(root);
         hardwareControllerActive = hasHardwareControllerConnected();
         updateTouchControlsVisibility();
@@ -481,6 +486,30 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         CheckBox showFps = checkBox(ui("Show FPS counter", "Mostrar contador de FPS"), settings.showFps);
         content.addView(showFps);
 
+        android.content.SharedPreferences audioPrefs = getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE);
+        int currentGameVolume = Math.max(0, Math.min(200, audioPrefs.getInt("game_audio_volume", 100)));
+        TextView volumeLabel = label(ui("Game master volume", "Volumen general del juego") + ": " + currentGameVolume + "%");
+        content.addView(volumeLabel);
+        SeekBar volume = new SeekBar(this);
+        volume.setMax(200);
+        volume.setProgress(currentGameVolume);
+        volume.setContentDescription(ui("Game master volume", "Volumen general del juego"));
+        DuckStationBridge.setAudioOutputVolume(currentGameVolume);
+        volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) {
+                    DuckStationBridge.setAudioOutputVolume(progress);
+                    audioPrefs.edit().putInt("game_audio_volume", progress).apply();
+                }
+                volumeLabel.setText(ui("Game master volume", "Volumen general del juego") + ": " + progress + "%");
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        content.addView(volume);
+
         Button resume = new Button(this);
         resume.setText(ui("Resume game", "Volver al juego"));
         content.addView(resume);
@@ -522,6 +551,24 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             menuWindow.setLayout(Math.min(dp(440), getResources().getDisplayMetrics().widthPixels - dp(32)),
                     WindowManager.LayoutParams.WRAP_CONTENT);
         }
+    }
+
+    private View createInGameSettingsButton() {
+        TextView button = new TextView(this);
+        button.setText("\u2699");
+        button.setTextColor(Color.WHITE);
+        button.setTextSize(25f);
+        button.setGravity(Gravity.CENTER);
+        button.setIncludeFontPadding(false);
+        button.setContentDescription(ui("Open game menu", "Abrir menú del juego"));
+        GradientDrawable background = new GradientDrawable();
+        background.setShape(GradientDrawable.OVAL);
+        background.setColor(0xDD10251B);
+        background.setStroke(dp(1), 0xCC8BAA96);
+        button.setBackground(background);
+        button.setElevation(dp(8));
+        button.setOnClickListener(view -> showInGameMenu());
+        return button;
     }
 
     private boolean isSpanish() {
@@ -1372,6 +1419,11 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
     private void applySettingsToNative() {
         try {
+            String[] gameLanguages = {"English", "Spanish", "Italian", "Portuguese", "German"};
+            int selectedLanguage = Math.max(0, Math.min(gameLanguages.length - 1, settings.gameLanguage));
+            persistentLog("Gasmoxian selected in-game language: " + gameLanguages[selectedLanguage]
+                    + " (index=" + selectedLanguage + ", appLanguage="
+                    + getSharedPreferences(LAUNCHER_PREFS, MODE_PRIVATE).getString("language", "es") + ")");
             DuckStationBridge.configure(
                     settings.renderer,
                     settings.audioBackend,
@@ -1384,6 +1436,9 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                     settings.graphicsPreset,
                     settings.showFps,
                     controlMapper.serialize());
+            int gameVolume = Math.max(0, Math.min(200,
+                    getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE).getInt("game_audio_volume", 100)));
+            DuckStationBridge.setAudioOutputVolume(gameVolume);
             DuckStationBridge.configureClient(
                     settings.privateServerHost == null ? "" : settings.privateServerHost,
                     settings.privateServerPort <= 0 ? 64001 : settings.privateServerPort,

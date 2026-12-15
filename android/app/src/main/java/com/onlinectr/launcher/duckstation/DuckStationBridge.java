@@ -27,6 +27,8 @@ final class DuckStationBridge {
 
     static native void configureClient(String privateServerHost, int privateServerPort, int networkMode);
 
+    static native void setAudioOutputVolume(int volumePercent);
+
     static native void reset();
 
     static native void stop();
