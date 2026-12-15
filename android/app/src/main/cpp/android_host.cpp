@@ -664,8 +664,15 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   }
   GasmoxianLanguageAddresses language_addresses{};
   const bool has_language_addresses = GetGasmoxianLanguageAddresses(game_region, &language_addresses);
-  u32 language_retry_frames = 0;
-  u32 language_wait_frames = 0;
+
+  // The PC launcher polls mainGameState every 750 ms, writes the selector,
+  // then waits 550 ms before checking whether the game kept the value. Mirror
+  // that timing in emulated frames instead of writing on the first frame where
+  // mainGameState becomes nonzero (which can race the game's own initialization).
+  u32 language_poll_frames = 45;
+  u32 language_verify_frames = 0;
+  u32 language_wait_polls = 0;
+  bool language_write_pending = false;
   bool language_applied = false;
   bool language_wait_logged = false;
   if (has_language_addresses)
@@ -673,12 +680,12 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
     AppendPersistentLog("Gasmoxian language request: index=" + std::to_string(game_language) +
                         " region=" + std::to_string(game_region) +
                         " RAM size=" + std::to_string(Bus::g_ram_size) +
-                        " selector=0x8008D700\n");
+                        " selector=0x8008D700; first state poll in ~750 ms\\n");
   }
   else
   {
     AppendPersistentLog("Gasmoxian language request not applied: unsupported or unknown region=" +
-                        std::to_string(game_region) + " (NTSC-U required)\n");
+                        std::to_string(game_region) + " (NTSC-U required)\\n");
   }
   __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "DuckStation booted. Entering execute loop.");
   while (!s_core_thread_stop_requested && System::IsValid())
@@ -690,9 +697,44 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
       System::Execute();
       if (has_language_addresses && !language_applied)
       {
-        if (language_retry_frames > 0)
+        if (language_write_pending)
         {
-          --language_retry_frames;
+          if (language_verify_frames > 0)
+          {
+            --language_verify_frames;
+          }
+          else
+          {
+            u32 applied_language = UINT32_MAX;
+            const bool read_ok = ReadGasmoxianRamWord(language_addresses.language_field, &applied_language);
+            if (read_ok && applied_language == game_language)
+            {
+              language_applied = true;
+              AppendPersistentLog("Gasmoxian language selector remained correct after delayed verification: value=" +
+                                  std::to_string(applied_language) + " at 0x8008D700\\n");
+            }
+            else
+            {
+              AppendPersistentLog("Gasmoxian language selector did not persist after 550 ms: requested=" +
+                                  std::to_string(game_language) +
+                                  " readback=" + (read_ok ? std::to_string(applied_language) : std::string("unreadable")) +
+                                  "; retrying\\n");
+              if (WriteGasmoxianRamWord(language_addresses.language_field, game_language))
+              {
+                language_verify_frames = 33;
+              }
+              else
+              {
+                language_write_pending = false;
+                language_poll_frames = 45;
+                AppendPersistentLog("Gasmoxian language selector retry write failed\\n");
+              }
+            }
+          }
+        }
+        else if (language_poll_frames > 0)
+        {
+          --language_poll_frames;
         }
         else
         {
@@ -701,37 +743,35 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
           {
             if (!language_wait_logged)
             {
-              AppendPersistentLog("Gasmoxian language selector could not read mainGameState from guest RAM\n");
+              AppendPersistentLog("Gasmoxian language selector could not read mainGameState from guest RAM\\n");
               language_wait_logged = true;
             }
-            language_retry_frames = 45;
+            language_poll_frames = 45;
           }
           else if (game_state == 0)
           {
-            ++language_wait_frames;
-            if (language_wait_frames == 1 || (language_wait_frames % 300) == 0)
-              AppendPersistentLog("Waiting for Gasmoxian mainGameState before setting language; frames=" +
-                                  std::to_string(language_wait_frames) + "\n");
+            ++language_wait_polls;
+            if (language_wait_polls == 1 || (language_wait_polls % 4) == 0)
+              AppendPersistentLog("Waiting for Gasmoxian mainGameState; 750 ms polls=" +
+                                  std::to_string(language_wait_polls) + "\\n");
+            language_poll_frames = 45;
           }
           else
           {
-            u32 previous_language = UINT32_MAX;
-            const bool read_before = ReadGasmoxianRamWord(language_addresses.language_field, &previous_language);
-            const bool write_ok = read_before && previous_language == game_language
-                                      ? true
-                                      : WriteGasmoxianRamWord(language_addresses.language_field, game_language);
-            u32 applied_language = UINT32_MAX;
-            const bool read_after = ReadGasmoxianRamWord(language_addresses.language_field, &applied_language);
-            language_applied = write_ok && read_after && applied_language == game_language;
-            AppendPersistentLog("Gasmoxian language write attempt: mainGameState=" +
-                                std::to_string(game_state) + " previous=" +
-                                (read_before ? std::to_string(previous_language) : std::string("unreadable")) +
-                                " requested=" + std::to_string(game_language) +
-                                " readback=" + (read_after ? std::to_string(applied_language) : std::string("unreadable")) +
-                                " write_ok=" + std::to_string(write_ok ? 1 : 0) + "\n");
-            if (language_applied)
-              AppendPersistentLog("Gasmoxian NTSC-U game language verified in guest RAM at 0x8008D700\n");
-            language_retry_frames = 45;
+            if (WriteGasmoxianRamWord(language_addresses.language_field, game_language))
+            {
+              language_write_pending = true;
+              language_verify_frames = 33;
+              AppendPersistentLog("Gasmoxian language selector write issued after mainGameState=" +
+                                  std::to_string(game_state) + " requested=" +
+                                  std::to_string(game_language) +
+                                  "; verifying after ~550 ms\\n");
+            }
+            else
+            {
+              AppendPersistentLog("Gasmoxian language selector initial write failed\\n");
+              language_poll_frames = 45;
+            }
           }
         }
       }
