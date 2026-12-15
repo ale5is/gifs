@@ -654,25 +654,30 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     }
 
     private boolean handleVolumeKey(KeyEvent event) {
-        int direction;
-        if (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP) {
-            direction = AudioManager.ADJUST_RAISE;
-        } else if (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            direction = AudioManager.ADJUST_LOWER;
-        } else if (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_MUTE) {
-            direction = AudioManager.ADJUST_TOGGLE_MUTE;
-        } else {
+        int keyCode = event.getKeyCode();
+        if (keyCode != KeyEvent.KEYCODE_VOLUME_UP
+                && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN
+                && keyCode != KeyEvent.KEYCODE_VOLUME_MUTE) {
             return false;
         }
 
         if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-            AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-            if (audioManager != null) {
-                audioManager.adjustStreamVolume(
-                        AudioManager.STREAM_MUSIC,
-                        direction,
-                        AudioManager.FLAG_SHOW_UI | AudioManager.FLAG_PLAY_SOUND);
+            android.content.SharedPreferences prefs = getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE);
+            int current = Math.max(0, Math.min(200, prefs.getInt("game_audio_volume", 100)));
+            int updated;
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+                updated = Math.min(200, current + 10);
+            } else if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                updated = Math.max(0, current - 10);
+            } else if (current == 0) {
+                updated = Math.max(1, Math.min(200, prefs.getInt("game_audio_volume_before_mute", 100)));
+            } else {
+                prefs.edit().putInt("game_audio_volume_before_mute", current).apply();
+                updated = 0;
             }
+            prefs.edit().putInt("game_audio_volume", updated).apply();
+            DuckStationBridge.setAudioOutputVolume(updated);
+            Toast.makeText(this, ui("Game volume", "Volumen del juego") + ": " + updated + "%", Toast.LENGTH_SHORT).show();
         }
         return true;
     }
