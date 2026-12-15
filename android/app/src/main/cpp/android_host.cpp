@@ -680,12 +680,12 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
     AppendPersistentLog("Gasmoxian language request: index=" + std::to_string(game_language) +
                         " region=" + std::to_string(game_region) +
                         " RAM size=" + std::to_string(Bus::g_ram_size) +
-                        " selector=0x8008D700; first state poll in ~750 ms\\n");
+                        " selector=0x8008D700; first state poll in ~750 ms\n");
   }
   else
   {
     AppendPersistentLog("Gasmoxian language request not applied: unsupported or unknown region=" +
-                        std::to_string(game_region) + " (NTSC-U required)\\n");
+                        std::to_string(game_region) + " (NTSC-U required)\n");
   }
   __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "DuckStation booted. Entering execute loop.");
   while (!s_core_thread_stop_requested && System::IsValid())
@@ -711,14 +711,14 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
             {
               language_applied = true;
               AppendPersistentLog("Gasmoxian language selector remained correct after delayed verification: value=" +
-                                  std::to_string(applied_language) + " at 0x8008D700\\n");
+                                  std::to_string(applied_language) + " at 0x8008D700\n");
             }
             else
             {
               AppendPersistentLog("Gasmoxian language selector did not persist after 550 ms: requested=" +
                                   std::to_string(game_language) +
                                   " readback=" + (read_ok ? std::to_string(applied_language) : std::string("unreadable")) +
-                                  "; retrying\\n");
+                                  "; retrying\n");
               if (WriteGasmoxianRamWord(language_addresses.language_field, game_language))
               {
                 language_verify_frames = 33;
@@ -727,7 +727,7 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
               {
                 language_write_pending = false;
                 language_poll_frames = 45;
-                AppendPersistentLog("Gasmoxian language selector retry write failed\\n");
+                AppendPersistentLog("Gasmoxian language selector retry write failed\n");
               }
             }
           }
@@ -743,7 +743,7 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
           {
             if (!language_wait_logged)
             {
-              AppendPersistentLog("Gasmoxian language selector could not read mainGameState from guest RAM\\n");
+              AppendPersistentLog("Gasmoxian language selector could not read mainGameState from guest RAM\n");
               language_wait_logged = true;
             }
             language_poll_frames = 45;
@@ -753,7 +753,7 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
             ++language_wait_polls;
             if (language_wait_polls == 1 || (language_wait_polls % 4) == 0)
               AppendPersistentLog("Waiting for Gasmoxian mainGameState; 750 ms polls=" +
-                                  std::to_string(language_wait_polls) + "\\n");
+                                  std::to_string(language_wait_polls) + "\n");
             language_poll_frames = 45;
           }
           else
@@ -765,11 +765,11 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
               AppendPersistentLog("Gasmoxian language selector write issued after mainGameState=" +
                                   std::to_string(game_state) + " requested=" +
                                   std::to_string(game_language) +
-                                  "; verifying after ~550 ms\\n");
+                                  "; verifying after ~550 ms\n");
             }
             else
             {
-              AppendPersistentLog("Gasmoxian language selector initial write failed\\n");
+              AppendPersistentLog("Gasmoxian language selector initial write failed\n");
               language_poll_frames = 45;
             }
           }
