@@ -632,6 +632,12 @@ public final class MainActivity extends Activity {
         layout.addView(label(tr("Higher quality increases GPU and memory use. Applied on next game start.",
                 "La calidad alta consume más GPU y memoria. Se aplica al iniciar el juego.")));
 
+        CheckBox showFps = new CheckBox(this);
+        showFps.setText(tr("Show FPS counter", "Mostrar contador de FPS"));
+        showFps.setTextColor(Color.WHITE);
+        showFps.setChecked(settings.showFps);
+        layout.addView(showFps);
+
         CheckBox showTouch = checkBox(tr("Show touch controls", "Mostrar controles táctiles"), settings.showTouchControls);
         layout.addView(showTouch);
 
@@ -689,6 +695,7 @@ public final class MainActivity extends Activity {
                     settings.fastBoot = fastBoot.isChecked();
                     settings.fullscreen = fullscreen.isChecked();
                     settings.showTouchControls = showTouch.isChecked();
+                    settings.showFps = showFps.isChecked();
                     settings.graphicsPreset = graphicsQuality.getSelectedItemPosition();
                     settings.duckStationTarget = "embedded";
                     settings.save(this);
@@ -1703,6 +1710,7 @@ public final class MainActivity extends Activity {
                 .putBoolean("fast_boot", settings.fastBoot)
                 .putBoolean("fullscreen", settings.fullscreen)
                 .putInt("graphics_preset", settings.graphicsPreset)
+                .putBoolean("show_fps", settings.showFps)
                 .putString("player_name", sanitizePlayerName(settings.name))
                 .putString("private_server_host", settings.privateServerHost == null ? "" : settings.privateServerHost)
                 .putInt("private_server_port", settings.privateServerPort <= 0 ? 64001 : settings.privateServerPort)

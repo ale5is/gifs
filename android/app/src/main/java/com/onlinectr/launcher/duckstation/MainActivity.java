@@ -115,6 +115,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     private boolean hardwareControllerActive;
     private boolean touchControlsManuallyShown;
     private boolean pauseMenuActive;
+    private AlertDialog inGameMenuDialog;
     private boolean openingSettingsFromGameMenu;
     private boolean exitingFromGameMenu;
     private OnBackInvokedCallback systemBackCallback;
@@ -149,9 +150,12 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         if (Build.VERSION.SDK_INT >= 33) {
-            systemBackCallback = this::showInGameMenu;
+            systemBackCallback = () -> {
+                persistentLog("System back gesture callback received");
+                showInGameMenu();
+            };
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, systemBackCallback);
+                    OnBackInvokedDispatcher.PRIORITY_OVERLAY, systemBackCallback);
         }
         CrashReporter.install(this);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -428,10 +432,28 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         showInGameMenu();
     }
 
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            persistentLog("Hardware Back key received");
+            showInGameMenu();
+            return true;
+        }
+        return super.onKeyUp(keyCode, event);
+    }
+
     private void showInGameMenu() {
         if (isFinishing()) {
             return;
         }
+        if (pauseMenuActive) {
+            if (inGameMenuDialog != null && inGameMenuDialog.isShowing()) {
+                resumeGameFromMenu();
+                inGameMenuDialog.dismiss();
+            }
+            return;
+        }
+        persistentLog("Android system Back opened the in-game menu");
         try {
             DuckStationBridge.pause();
             pauseMenuActive = true;
@@ -443,22 +465,21 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(20), dp(12), dp(20), dp(8));
 
-        CheckBox showFps = checkBox(ui("Show FPS counter", "Mostrar contador de FPS"), settings.showFps);
-        showFps.setOnCheckedChangeListener((button, checked) -> {
-            settings.showFps = checked;
-            settings.save(this);
-            applySettingsToNative();
-            persistentLog("FPS counter " + (checked ? "enabled" : "disabled") + " from in-game menu");
-        });
-        content.addView(showFps);
-
-        TextView graphicsHint = label(ui("Graphics changes take effect the next time the game starts.",
-                "Los cambios gráficos se aplican la próxima vez que inicies el juego."));
+        TextView graphicsLabel = label(ui("Graphics quality", "Calidad gráfica"));
+        content.addView(graphicsLabel);
+        Spinner graphicsQuality = new Spinner(this);
+        String[] graphicsPresets = isSpanish()
+                ? new String[]{"Rendimiento (1x)", "Equilibrado (2x)", "Alta calidad (3x)"}
+                : new String[]{"Performance (1x)", "Balanced (2x)", "High quality (3x)"};
+        graphicsQuality.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, graphicsPresets));
+        graphicsQuality.setSelection(Math.max(0, Math.min(2, settings.graphicsPreset)));
+        content.addView(graphicsQuality);
+        TextView graphicsHint = label(ui("Applied when the game starts again.",
+                "Se aplica la próxima vez que inicies el juego."));
         content.addView(graphicsHint);
 
-        Button graphics = new Button(this);
-        graphics.setText(ui("Graphics settings", "Ajustes gráficos"));
-        content.addView(graphics);
+        CheckBox showFps = checkBox(ui("Show FPS counter", "Mostrar contador de FPS"), settings.showFps);
+        content.addView(showFps);
 
         Button resume = new Button(this);
         resume.setText(ui("Resume game", "Volver al juego"));
@@ -472,26 +493,49 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                 .setTitle(ui("Game menu", "Menú del juego"))
                 .setView(content)
                 .create();
+        inGameMenuDialog = menu;
         menu.setOnDismissListener(dialog -> {
+            inGameMenuDialog = null;
             if (pauseMenuActive && !openingSettingsFromGameMenu && !exitingFromGameMenu && !isFinishing()) {
                 resumeGameFromMenu();
             }
         });
-        graphics.setOnClickListener(view -> {
-            openingSettingsFromGameMenu = true;
-            menu.dismiss();
-            showSettingsDialog();
-        });
         resume.setOnClickListener(view -> {
+            saveInGameMenuSettings(graphicsQuality, showFps);
             resumeGameFromMenu();
             menu.dismiss();
         });
         exit.setOnClickListener(view -> {
+            saveInGameMenuSettings(graphicsQuality, showFps);
             exitingFromGameMenu = true;
             menu.dismiss();
             returnToLauncher();
         });
         menu.show();
+        Window menuWindow = menu.getWindow();
+        if (menuWindow != null) {
+            menuWindow.setBackgroundDrawable(new ColorDrawable(0xFF10251B));
+            menuWindow.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams attributes = menuWindow.getAttributes();
+            attributes.dimAmount = 0.72f;
+            menuWindow.setAttributes(attributes);
+            menuWindow.setLayout(Math.min(dp(440), getResources().getDisplayMetrics().widthPixels - dp(32)),
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private boolean isSpanish() {
+        return "es".equals(getSharedPreferences("onlinectr_settings", MODE_PRIVATE)
+                .getString("language", "es"));
+    }
+
+    private void saveInGameMenuSettings(Spinner graphicsQuality, CheckBox showFps) {
+        settings.graphicsPreset = Math.max(0, Math.min(2, graphicsQuality.getSelectedItemPosition()));
+        settings.showFps = showFps.isChecked();
+        settings.save(this);
+        applySettingsToNative();
+        persistentLog("In-game menu settings saved: graphics=" + settings.graphicsPreset
+                + ", FPS=" + settings.showFps);
     }
 
     private void resumeGameFromMenu() {

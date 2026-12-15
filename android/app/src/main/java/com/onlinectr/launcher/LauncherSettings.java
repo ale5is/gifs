@@ -35,6 +35,7 @@ final class LauncherSettings {
     TouchControlSettings touchControls;
     boolean menuMusicMuted;
     boolean showTouchControls;
+    boolean showFps;
     String privateServerHost;
     int privateServerPort;
     int graphicsPreset;
@@ -80,6 +81,7 @@ final class LauncherSettings {
         settings.privateServerHost = prefs.getString("private_server_host", "");
         settings.privateServerPort = prefs.getInt("private_server_port", 64001);
         SharedPreferences duckPrefs = context.getSharedPreferences("duckstation_settings", Context.MODE_PRIVATE);
+        settings.showFps = duckPrefs.getBoolean("show_fps", prefs.getBoolean("show_fps", false));
         settings.graphicsPreset = Math.max(0, Math.min(2, duckPrefs.getInt("graphics_preset", 1)));
         if (settings.biosPath.isEmpty()) {
             settings.biosPath = duckPrefs.getString("bios_path", "");
@@ -118,6 +120,7 @@ final class LauncherSettings {
                 .putInt("touch_center_y", touchCenterOffsetY)
                 .putBoolean(KEY_MENU_MUSIC_MUTED, menuMusicMuted)
                 .putBoolean("show_touch_controls", showTouchControls)
+                .putBoolean("show_fps", showFps)
                 .putString("private_server_host", privateServerHost == null ? "" : privateServerHost)
                 .putInt("private_server_port", privateServerPort <= 0 ? 64001 : privateServerPort);
         if (touchControls != null) touchControls.write(editor);
