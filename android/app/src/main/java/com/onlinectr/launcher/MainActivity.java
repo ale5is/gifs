@@ -15,7 +15,6 @@ import android.content.pm.ActivityInfo;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
-import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -102,7 +101,6 @@ public final class MainActivity extends Activity {
     private TextView settingsBiosPathText;
     private ProgressBar progressBar;
     private OnlineCtrUpdater updater;
-    private MediaPlayer menuMusicPlayer;
     private ObjectAnimator logoAnimator;
     private ImageButton gameVolumeButton;
     private int rootBasePadding;
@@ -147,7 +145,6 @@ public final class MainActivity extends Activity {
         settings.networkMode = LauncherSettings.MODE_GASMOXIAN;
         log("Gasmoxian Android Version: 1.3b2");
         showCapturedCrashIfAny();
-        startMenuMusic();
     }
 
     @Override
@@ -241,18 +238,15 @@ public final class MainActivity extends Activity {
                 .putBoolean(DUCKSTATION_PRESERVE_LOG_ON_RETURN, false).apply();
         updateGameVolumeButton();
         showCapturedCrashIfAny();
-        startMenuMusic();
     }
 
     @Override
     protected void onPause() {
-        pauseMenuMusic();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
-        releaseMenuMusic();
         if (logoAnimator != null) {
             logoAnimator.cancel();
             logoAnimator = null;
@@ -450,45 +444,6 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(60), 1f);
         params.setMargins(0, 0, dp(8), 0);
         return params;
-    }
-
-    private void startMenuMusic() {
-        if (settings == null) {
-            return;
-        }
-        try {
-            if (menuMusicPlayer == null) {
-                menuMusicPlayer = MediaPlayer.create(this, getResources().getIdentifier("unrelated", "raw", getPackageName()));
-                if (menuMusicPlayer != null) {
-                    menuMusicPlayer.setLooping(true);
-                    menuMusicPlayer.setVolume(0.65f, 0.65f);
-                }
-            }
-            if (menuMusicPlayer != null && !menuMusicPlayer.isPlaying()) {
-                menuMusicPlayer.start();
-            }
-        } catch (Exception exception) {
-            log("Menu music failed: " + exception.getMessage(), true);
-        }
-    }
-
-    private void pauseMenuMusic() {
-        try {
-            if (menuMusicPlayer != null && menuMusicPlayer.isPlaying()) {
-                menuMusicPlayer.pause();
-            }
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void releaseMenuMusic() {
-        try {
-            if (menuMusicPlayer != null) {
-                menuMusicPlayer.release();
-                menuMusicPlayer = null;
-            }
-        } catch (Exception ignored) {
-        }
     }
 
     private void updateGameVolumeButton() {
@@ -1697,7 +1652,7 @@ public final class MainActivity extends Activity {
     private void saveEmbeddedDuckStationSettings() {
         android.content.SharedPreferences.Editor editor = getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE)
                 .edit()
-                .putString("touch_control_mode", settings.touchControlMode == null ? "D-Pad" : settings.touchControlMode)
+                .putString("touch_control_mode", settings.touchControlMode == null ? "Analog Stick" : settings.touchControlMode)
                 .putString("language", settings.language == null ? "es" : settings.language)
                 .putBoolean("show_touch_controls", settings.showTouchControls)
                 .putInt("touch_size_percent", settings.touchSizePercent)
@@ -1810,7 +1765,6 @@ public final class MainActivity extends Activity {
             intent.putExtra(EXTRA_DUCKSTATION_BIOS_PATH, settings.biosPath);
 
             try {
-                pauseMenuMusic();
                 saveEmbeddedDuckStationSettings();
                 getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE)
                         .edit()

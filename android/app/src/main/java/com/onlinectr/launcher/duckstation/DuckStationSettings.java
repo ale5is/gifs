@@ -62,7 +62,7 @@ final class DuckStationSettings {
         settings.stretchDisplay = prefs.getBoolean("stretch_display", false);
         settings.showTouchControls = prefs.getBoolean("show_touch_controls", true);
         settings.showFps = prefs.getBoolean("show_fps", false);
-        settings.touchControlMode = prefs.getString("touch_control_mode", "D-Pad");
+        settings.touchControlMode = prefs.getString("touch_control_mode", "Analog Stick");
         settings.touchSizePercent = Math.max(50, Math.min(150, prefs.getInt("touch_size_percent", 100)));
         settings.touchOpacityPercent = Math.max(10, Math.min(100, prefs.getInt("touch_opacity_percent", 78)));
         settings.touchMoveOffsetX = Math.max(-40, Math.min(40, prefs.getInt("touch_move_x", 0)));

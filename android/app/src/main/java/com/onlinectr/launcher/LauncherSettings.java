@@ -6,7 +6,6 @@ import android.net.Uri;
 
 final class LauncherSettings {
     static final String PREFS = "onlinectr_settings";
-    static final String KEY_MENU_MUSIC_MUTED = "menu_music_muted";
     static final int MODE_GASMOXIAN = 1;
     private static final String[] SUPPORTED_LANGUAGES = {"en", "es", "it", "pt", "ar", "de", "ja"};
 
@@ -43,7 +42,6 @@ final class LauncherSettings {
     int touchCenterOffsetX;
     int touchCenterOffsetY;
     TouchControlSettings touchControls;
-    boolean menuMusicMuted;
     boolean showTouchControls;
     boolean showFps;
     String privateServerHost;
@@ -68,7 +66,7 @@ final class LauncherSettings {
         settings.gameRomSignature = prefs.getString("game_rom_signature", "");
         settings.biosPath = prefs.getString("bios_path", "");
         settings.biosName = prefs.getString("bios_name", "");
-        settings.touchControlMode = prefs.getString("touch_control_mode", "D-Pad");
+        settings.touchControlMode = prefs.getString("touch_control_mode", "Analog Stick");
         settings.language = normalizeLanguage(prefs.getString("language", "es"));
         settings.gameRegion = prefs.getInt("game_region", -1);
         settings.gameRegionDetected = prefs.getBoolean("game_region_detected", false);
@@ -86,7 +84,6 @@ final class LauncherSettings {
                 settings.touchOpacityPercent, settings.touchMoveOffsetX, settings.touchMoveOffsetY,
                 settings.touchFaceOffsetX, settings.touchFaceOffsetY, settings.touchShoulderOffsetX,
                 settings.touchShoulderOffsetY, settings.touchCenterOffsetX, settings.touchCenterOffsetY);
-        settings.menuMusicMuted = prefs.getBoolean(KEY_MENU_MUSIC_MUTED, false);
         settings.showTouchControls = prefs.getBoolean("show_touch_controls", true);
         settings.privateServerHost = prefs.getString("private_server_host", "");
         settings.privateServerPort = prefs.getInt("private_server_port", 64001);
@@ -114,7 +111,7 @@ final class LauncherSettings {
                 .putString("game_rom_signature", gameRomSignature == null ? "" : gameRomSignature)
                 .putString("bios_path", biosPath == null ? "" : biosPath)
                 .putString("bios_name", biosName == null ? "" : biosName)
-                .putString("touch_control_mode", touchControlMode == null ? "D-Pad" : touchControlMode)
+                .putString("touch_control_mode", touchControlMode == null ? "Analog Stick" : touchControlMode)
                 .putString("language", normalizeLanguage(language))
                 .putInt("game_region", gameRegion)
                 .putBoolean("game_region_detected", gameRegionDetected)
@@ -128,7 +125,6 @@ final class LauncherSettings {
                 .putInt("touch_shoulder_y", touchShoulderOffsetY)
                 .putInt("touch_center_x", touchCenterOffsetX)
                 .putInt("touch_center_y", touchCenterOffsetY)
-                .putBoolean(KEY_MENU_MUSIC_MUTED, menuMusicMuted)
                 .putBoolean("show_touch_controls", showTouchControls)
                 .putBoolean("show_fps", showFps)
                 .putString("private_server_host", privateServerHost == null ? "" : privateServerHost)

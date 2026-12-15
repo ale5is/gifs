@@ -1540,6 +1540,9 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             touchControls.setAlpha(1.0f);
             touchControls.setVisibility(controlsVisible ? View.VISIBLE : View.GONE);
         }
+        if (inGameSettingsButton != null) {
+            inGameSettingsButton.setVisibility(controlsVisible ? View.VISIBLE : View.GONE);
+        }
     }
 
     private void refreshHardwareControllerState() {
@@ -1970,8 +1973,9 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             putStyledButton("Square", square(cx - face, cy, face));
             putStyledButton("Circle", square(cx + face, cy, face));
             putStyledButton("Cross", square(cx, cy + face, face));
-            putStyledButton("Select", new RectF(w / 2f - dp(76), h - dp(52), w / 2f - dp(24), h - dp(28)));
-            putStyledButton("Start", new RectF(w / 2f + dp(24), h - dp(52), w / 2f + dp(76), h - dp(28)));
+            // Leave a clear gap around the centered gear/menu button.
+            putStyledButton("Select", new RectF(w / 2f - dp(126), h - dp(52), w / 2f - dp(74), h - dp(28)));
+            putStyledButton("Start", new RectF(w / 2f + dp(74), h - dp(52), w / 2f + dp(126), h - dp(28)));
             if (editorMode)
                 putStyledButton("Menu", square(w / 2f, h - dp(42), dp(46)));
 

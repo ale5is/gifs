@@ -145,8 +145,8 @@ final class TouchLayoutEditorView extends View {
         putStyledRect("Square", square(cx - face, cy, face));
         putStyledRect("Circle", square(cx + face, cy, face));
         putStyledRect("Cross", square(cx, cy + face, face));
-        putStyledRect("Select", new RectF(w / 2f - dp(76), h - dp(52), w / 2f - dp(24), h - dp(28)));
-        putStyledRect("Start", new RectF(w / 2f + dp(24), h - dp(52), w / 2f + dp(76), h - dp(28)));
+        putStyledRect("Select", new RectF(w / 2f - dp(126), h - dp(52), w / 2f - dp(74), h - dp(28)));
+        putStyledRect("Start", new RectF(w / 2f + dp(74), h - dp(52), w / 2f + dp(126), h - dp(28)));
         putStyledRect("Menu", square(w / 2f, h - dp(42), dp(46)));
 
         TouchControlSettings.Style move = settings.touchControls.get("Move");
