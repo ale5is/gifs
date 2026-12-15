@@ -111,6 +111,9 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     private String pendingControlButton;
     private boolean hardwareControllerActive;
     private boolean touchControlsManuallyShown;
+    private boolean pauseMenuActive;
+    private boolean openingSettingsFromGameMenu;
+    private boolean exitingFromGameMenu;
     private int surfaceBootWaitAttempts;
     private boolean userRequestedFinish;
     private String lastPersistedStatus = "";
@@ -416,6 +419,12 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         if (isFinishing()) {
             return;
         }
+        try {
+            DuckStationBridge.pause();
+            pauseMenuActive = true;
+        } catch (Throwable throwable) {
+            persistentLog("Unable to pause core for game menu: " + throwable.getMessage());
+        }
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -450,16 +459,36 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                 .setTitle(ui("Game menu", "Menú del juego"))
                 .setView(content)
                 .create();
+        menu.setOnDismissListener(dialog -> {
+            if (pauseMenuActive && !openingSettingsFromGameMenu && !exitingFromGameMenu && !isFinishing()) {
+                resumeGameFromMenu();
+            }
+        });
         graphics.setOnClickListener(view -> {
+            openingSettingsFromGameMenu = true;
             menu.dismiss();
             showSettingsDialog();
         });
-        resume.setOnClickListener(view -> menu.dismiss());
+        resume.setOnClickListener(view -> {
+            resumeGameFromMenu();
+            menu.dismiss();
+        });
         exit.setOnClickListener(view -> {
+            exitingFromGameMenu = true;
             menu.dismiss();
             returnToLauncher();
         });
         menu.show();
+    }
+
+    private void resumeGameFromMenu() {
+        pauseMenuActive = false;
+        openingSettingsFromGameMenu = false;
+        try {
+            DuckStationBridge.resume();
+        } catch (Throwable throwable) {
+            persistentLog("Unable to resume core from game menu: " + throwable.getMessage());
+        }
     }
 
     private void returnToLauncher() {
@@ -900,7 +929,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        new AlertDialog.Builder(this)
+        AlertDialog settingsDialog = new AlertDialog.Builder(this)
                 .setTitle(ui("DuckStation Settings", "Ajustes de DuckStation"))
                 .setView(scrollView)
                 .setPositiveButton(ui("Save", "Guardar"), (dialog, which) -> {
@@ -917,7 +946,13 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                     updateTouchControlsVisibility();
                 })
                 .setNegativeButton(ui("Cancel", "Cancelar"), null)
-                .show();
+                .create();
+        settingsDialog.setOnDismissListener(dialog -> {
+            if (pauseMenuActive && openingSettingsFromGameMenu && !isFinishing()) {
+                resumeGameFromMenu();
+            }
+        });
+        settingsDialog.show();
     }
 
     private String sanitizePlayerName(String value) {
