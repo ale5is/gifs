@@ -562,6 +562,25 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        // SurfaceView is focusable and consumes key events for the emulator. Capture
+        // Android Back here, before Window dispatches it to that view, otherwise the
+        // Activity's onKeyUp() fallback is never reached on some navigation modes.
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0) {
+                    persistentLog("Android Back key-down intercepted before emulator SurfaceView");
+                }
+                return true;
+            }
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                persistentLog("Android Back key-up intercepted before emulator SurfaceView");
+                if (!event.isCanceled()) {
+                    showInGameMenu();
+                }
+                return true;
+            }
+            return true;
+        }
         if (handleVolumeKey(event)) {
             return true;
         }
