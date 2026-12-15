@@ -665,11 +665,11 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   GasmoxianLanguageAddresses language_addresses{};
   const bool has_language_addresses = GetGasmoxianLanguageAddresses(game_region, &language_addresses);
 
-  // The PC launcher polls mainGameState every 750 ms, writes the selector,
-  // then waits 550 ms before checking whether the game kept the value. Mirror
-  // that timing in emulated frames instead of writing on the first frame where
-  // mainGameState becomes nonzero (which can race the game's own initialization).
-  u32 language_poll_frames = 45;
+  // Match the PC launcher more closely: it checks mainGameState immediately
+  // after launch and only waits 750 ms when the game is still in its initial
+  // state. Delaying the *first* check unconditionally can miss the game's
+  // language-initialization window when mainGameState is already nonzero.
+  u32 language_poll_frames = 0;
   u32 language_verify_frames = 0;
   u32 language_wait_polls = 0;
   bool language_write_pending = false;
@@ -680,7 +680,7 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
     AppendPersistentLog("Gasmoxian language request: index=" + std::to_string(game_language) +
                         " region=" + std::to_string(game_region) +
                         " RAM size=" + std::to_string(Bus::g_ram_size) +
-                        " selector=0x8008D700; first state poll in ~750 ms\n");
+                        " selector=0x8008D700; checking mainGameState immediately\n");
   }
   else
   {
