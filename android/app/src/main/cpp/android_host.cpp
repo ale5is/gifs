@@ -942,7 +942,7 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   if (!System::BootSystem(std::move(boot_params), &error))
   {
     LogDuckError("System::BootSystem", error);
-    if (System::IsValid())
+    if (System::IsValidOrInitializing())
       System::ShutdownSystem(false);
     return;
   }
@@ -1007,7 +1007,7 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   // DuckStation's normal EmuThread teardown by shutting the active system
   // down on its CPU thread before CPUThreadShutdown.
   OnlineCtrClientStop();
-  if (System::IsValid())
+  if (System::IsValidOrInitializing())
     System::ShutdownSystem(false);
   __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "DuckStation core thread ended: %s", s_last_core_status.c_str());
   AppendPersistentLog(std::string("[!] DuckStation native core thread ended: ") + s_last_core_status + "\n");

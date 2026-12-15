@@ -106,6 +106,14 @@ public final class LauncherLocalizer {
         add("D-Pad", "Cruceta", "Croce direzionale", "Direcional", "لوحة الاتجاهات", "Steuerkreuz", "方向キー");
         add("Analog Stick", "Stick analógico", "Levetta analogica", "Analógico", "العصا التناظرية", "Analogstick", "アナログスティック");
         add("Game menu button", "Botón del menú del juego", "Pulsante menu di gioco", "Botão do menu do jogo", "زر قائمة اللعبة", "Spielmenü-Schaltfläche", "ゲームメニューボタン");
+        add("Menu", "Menú", "Menu", "Menu", "القائمة", "Menü", "メニュー");
+        add("Move", "Movimiento", "Movimento", "Movimento", "الحركة", "Bewegen", "移動");
+        add("Up", "Arriba", "Su", "Cima", "أعلى", "Oben", "上");
+        add("Down", "Abajo", "Giù", "Baixo", "أسفل", "Unten", "下");
+        add("Left", "Izquierda", "Sinistra", "Esquerda", "يسار", "Links", "左");
+        add("Right", "Derecha", "Destra", "Direita", "يمين", "Rechts", "右");
+        add("Select", "Seleccionar", "Seleziona", "Selecionar", "تحديد", "Auswählen", "選択");
+        add("Start", "Iniciar", "Avvia", "Iniciar", "ابدأ", "Starten", "開始");
         add("Volume changes are saved and applied the next time the game starts.", "El volumen se guarda y se aplica la próxima vez que inicies el juego.", "Il volume viene salvato e applicato al prossimo avvio del gioco.", "O volume é salvo e aplicado na próxima vez que o jogo for iniciado.", "يتم حفظ مستوى الصوت وتطبيقه عند بدء اللعبة في المرة القادمة.", "Die Lautstärke wird gespeichert und beim nächsten Spielstart angewendet.", "音量は保存され、次回ゲーム起動時に適用されます。");
         add("Game selected", "Juego seleccionado", "Gioco selezionato", "Jogo selecionado", "تم تحديد اللعبة", "Spiel ausgewählt", "ゲームを選択しました");
         add("Select a game first", "Primero selecciona un juego", "Seleziona prima un gioco", "Selecione um jogo primeiro", "حدد لعبة أولاً", "Wähle zuerst ein Spiel aus", "先にゲームを選択してください");

@@ -804,7 +804,8 @@ public final class MainActivity extends Activity {
         page.setGravity(Gravity.TOP);
         page.setPadding(dp(18), dp(18), dp(18), dp(14));
         page.setBackgroundColor(Color.rgb(6, 29, 18));
-        String controlName = "Menu".equals(controlId) ? tr("Game menu button", "Botón del menú del juego") : controlId;
+        String controlName = "Menu".equals(controlId) ? tr("Game menu button", "Botón del menú del juego")
+                : LauncherLocalizer.translate(settings.language, controlId, controlId);
         TextView title = label(tr("Control settings", "Configuración del control") + " · " + controlName);
         title.setTextSize(18);
         page.addView(title);

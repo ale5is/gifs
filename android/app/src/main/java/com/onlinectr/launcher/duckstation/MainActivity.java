@@ -105,7 +105,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     private DuckStationSettings settings;
     private ControlMapper controlMapper;
     private View touchControls;
-    private View inGameSettingsButton;
+    private TextView inGameSettingsButton;
     private TextView statusText;
     private String pendingControlButton;
     private boolean hardwareControllerActive;
@@ -573,7 +573,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         }
     }
 
-    private View createInGameSettingsButton() {
+    private TextView createInGameSettingsButton() {
         TextView button = new TextView(this);
         button.setText("\u2699");
         button.setTextColor(Color.WHITE);
@@ -1259,7 +1259,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         page.setGravity(Gravity.TOP);
         page.setPadding(dp(18), dp(18), dp(18), dp(14));
         page.setBackgroundColor(0xFF061D12);
-        String controlName = "Menu".equals(controlId) ? ui("Game menu button", "Botón del menú del juego") : controlId;
+        String controlName = "Menu".equals(controlId) ? ui("Game menu button", "Botón del menú del juego")
+                : ui(controlId, controlId);
         TextView title = label(ui("Control settings", "Configuración del control") + " · " + controlName);
         title.setTextSize(18);
         page.addView(title);
