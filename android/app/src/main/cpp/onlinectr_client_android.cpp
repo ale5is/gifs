@@ -23,8 +23,10 @@ constexpr const char* LOG_TAG = "GasmoxianClient";
 constexpr const char* GASMOXIAN_PUBLIC_HOST = "mednafen-peru2.ddns.net";
 constexpr const char* GASMOXIAN_PUBLIC_IPV4 = "149.28.100.244";
 constexpr enet_uint16 GASMOXIAN_PUBLIC_PORT = 54321;
-constexpr const char* GASMOXIAN_US_HOST = "medicine-kong.gl.at.ply.gg";
-constexpr enet_uint16 GASMOXIAN_US_PORT = 63746;
+constexpr const char* GASMOXIAN_US_HOST = "mednafen-us.ddns.net";
+constexpr const char* GASMOXIAN_CHILE_HOST = "ctr.ryu7w7.xyz";
+constexpr const char* GASMOXIAN_BRAZIL_HOST = "gasmoxbr.duckdns.org";
+constexpr const char* GASMOXIAN_ASIA_HOST = "38.47.191.253";
 std::atomic_bool g_client_running{false};
 std::thread g_client_thread;
 std::mutex g_status_mutex;
@@ -816,9 +818,9 @@ void StatePC_Launch_PickServer()
 	localServer = false;
 	SetClientStatusFmt("Client: selected Gasmoxian server option %d; probing in the background", selected_country);
 
-	// Match the Gasmoxian PC client's menu indices exactly:
-	// 0 = Mednafen Peru, 1 = Gasmox USA, 2 = Private server.
-	const bool private_selected = (selected_country == 2);
+	// Match the current Gasmoxian PC v3 menu indices exactly:
+	// 0 = Peru, 1 = USA, 2 = Chile, 3 = Brazil, 4 = Asia, 5 = Private server.
+	const bool private_selected = (selected_country == 5);
 	if (private_selected)
 	{
 		std::string host;
@@ -852,10 +854,22 @@ void StatePC_Launch_PickServer()
 				break;
 			case 1:
 				snprintf(dns_string, sizeof(dns_string), "%s", GASMOXIAN_US_HOST);
-				addr.port = GASMOXIAN_US_PORT;
+				addr.port = 54321;
+				break;
+			case 2:
+				snprintf(dns_string, sizeof(dns_string), "%s", GASMOXIAN_CHILE_HOST);
+				addr.port = 5727;
+				break;
+			case 3:
+				snprintf(dns_string, sizeof(dns_string), "%s", GASMOXIAN_BRAZIL_HOST);
+				addr.port = 5029;
+				break;
+			case 4:
+				snprintf(dns_string, sizeof(dns_string), "%s", GASMOXIAN_ASIA_HOST);
+				addr.port = 7777;
 				break;
 			default:
-				SetClientStatusFmt("Client: unsupported Gasmoxian server menu index %d; expected 0-2", selected_country);
+				SetClientStatusFmt("Client: unsupported Gasmoxian server menu index %d; expected 0-5", selected_country);
 				octr->serverLockIn1 = 0;
 				octr->serverLockIn2 = 0;
 				octr->boolClientBusy = 0;
