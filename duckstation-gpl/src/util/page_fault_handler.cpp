@@ -3,7 +3,6 @@
 
 #include "page_fault_handler.h"
 
-#include "common/assert.h"
 #include "common/crash_handler.h"
 #include "common/error.h"
 #include "common/log.h"
@@ -123,7 +122,11 @@ LONG PageFaultHandler::ExceptionHandler(PEXCEPTION_POINTERS exi)
 bool PageFaultHandler::Install(Error* error)
 {
   std::unique_lock lock(s_exception_handler_mutex);
-  AssertMsg(!s_installed, "Page fault handler has already been installed.");
+  // The handler is process-wide and intentionally remains installed when an
+  // emulation System is shut down. Embedded hosts can initialize the core
+  // again in the same process, so subsequent startups must reuse it.
+  if (s_installed)
+    return true;
 
   PVOID handle = AddVectoredExceptionHandler(1, ExceptionHandler);
   if (!handle)
@@ -224,7 +227,11 @@ void PageFaultHandler::SignalHandler(int sig, siginfo_t* info, void* ctx)
 bool PageFaultHandler::Install(Error* error)
 {
   std::unique_lock lock(s_exception_handler_mutex);
-  AssertMsg(!s_installed, "Page fault handler has already been installed.");
+  // The handler is process-wide and intentionally remains installed when an
+  // emulation System is shut down. Embedded hosts can initialize the core
+  // again in the same process, so subsequent startups must reuse it.
+  if (s_installed)
+    return true;
 
   struct sigaction sa;
 
