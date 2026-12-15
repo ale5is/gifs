@@ -26,6 +26,9 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.os.Build;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.text.InputFilter;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -114,6 +117,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     private boolean pauseMenuActive;
     private boolean openingSettingsFromGameMenu;
     private boolean exitingFromGameMenu;
+    private OnBackInvokedCallback systemBackCallback;
     private int surfaceBootWaitAttempts;
     private boolean userRequestedFinish;
     private String lastPersistedStatus = "";
@@ -144,6 +148,11 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (Build.VERSION.SDK_INT >= 33) {
+            systemBackCallback = this::showInGameMenu;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, systemBackCallback);
+        }
         CrashReporter.install(this);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -383,6 +392,10 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         }
         if (inputManager != null) {
             inputManager.unregisterInputDeviceListener(this);
+        }
+        if (Build.VERSION.SDK_INT >= 33 && systemBackCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(systemBackCallback);
+            systemBackCallback = null;
         }
         super.onDestroy();
     }
@@ -914,10 +927,12 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         CheckBox fullscreen = checkBox(ui("Fullscreen", "Pantalla completa"), settings.fullscreen);
         CheckBox stretch = checkBox(ui("Stretch Display", "Estirar imagen"), settings.stretchDisplay);
         CheckBox touch = checkBox(ui("Touch Controls", "Controles táctiles"), settings.showTouchControls);
+        CheckBox showFps = checkBox(ui("Show FPS counter", "Mostrar contador de FPS"), settings.showFps);
         layout.addView(fastBoot);
         layout.addView(fullscreen);
         layout.addView(stretch);
         layout.addView(touch);
+        layout.addView(showFps);
         Button editTouchLayout = new Button(this);
         editTouchLayout.setText(ui("Edit touch layout", "Editar posiciones y tamaño de controles"));
         editTouchLayout.setOnClickListener(view -> showTouchLayoutEditor());
@@ -940,6 +955,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                     settings.fullscreen = fullscreen.isChecked();
                     settings.stretchDisplay = stretch.isChecked();
                     settings.showTouchControls = touch.isChecked();
+                    settings.showFps = showFps.isChecked();
                     settings.touchControlMode = touchModes[touchMode.getSelectedItemPosition()];
                     settings.stateSlot = stateSlot.getSelectedItemPosition() + 1;
                     settings.save(this);
