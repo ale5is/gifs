@@ -584,6 +584,35 @@ bool GetGasmoxianLanguageAddresses(int region, GasmoxianLanguageAddresses* addre
   return true;
 }
 
+// Match the PC launcher's DuckStation shared-memory access. The unprotected
+// RAM mapping is the same guest RAM buffer exposed to the Android online client;
+// KSEG0 addresses are converted to their physical RAM offsets before access.
+bool ReadGasmoxianRamWord(u32 address, u32* value)
+{
+  if (!value || !Bus::g_unprotected_ram)
+    return false;
+
+  const u32 offset = address & UINT32_C(0x00FFFFFF);
+  if (offset > Bus::g_ram_size || sizeof(u32) > Bus::g_ram_size - offset)
+    return false;
+
+  std::memcpy(value, Bus::g_unprotected_ram + offset, sizeof(*value));
+  return true;
+}
+
+bool WriteGasmoxianRamWord(u32 address, u32 value)
+{
+  if (!Bus::g_unprotected_ram)
+    return false;
+
+  const u32 offset = address & UINT32_C(0x00FFFFFF);
+  if (offset > Bus::g_ram_size || sizeof(u32) > Bus::g_ram_size - offset)
+    return false;
+
+  std::memcpy(Bus::g_unprotected_ram + offset, &value, sizeof(value));
+  return true;
+}
+
 void CoreThreadMain(std::string game_path, std::string bios_path, std::string player_name)
 {
   GPURenderer boot_renderer = GPURenderer::Software;
@@ -636,9 +665,21 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   GasmoxianLanguageAddresses language_addresses{};
   const bool has_language_addresses = GetGasmoxianLanguageAddresses(game_region, &language_addresses);
   u32 language_retry_frames = 0;
+  u32 language_wait_frames = 0;
   bool language_applied = false;
+  bool language_wait_logged = false;
   if (has_language_addresses)
-    AppendPersistentLog("Applying Gasmoxian NTSC-U language index=" + std::to_string(game_language) + " at 0x8008D700\n");
+  {
+    AppendPersistentLog("Gasmoxian language request: index=" + std::to_string(game_language) +
+                        " region=" + std::to_string(game_region) +
+                        " RAM size=" + std::to_string(Bus::g_ram_size) +
+                        " selector=0x8008D700\n");
+  }
+  else
+  {
+    AppendPersistentLog("Gasmoxian language request not applied: unsupported or unknown region=" +
+                        std::to_string(game_region) + " (NTSC-U required)\n");
+  }
   __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "DuckStation booted. Entering execute loop.");
   while (!s_core_thread_stop_requested && System::IsValid())
   {
@@ -647,24 +688,53 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
     {
       ApplyCachedPadState();
       System::Execute();
-      if (has_language_addresses && !language_applied && language_retry_frames == 0)
+      if (has_language_addresses && !language_applied)
       {
-        u32 game_state = 0;
-        if (CPU::SafeReadMemoryWord(language_addresses.main_game_state, &game_state) && game_state != 0)
+        if (language_retry_frames > 0)
         {
-          if (CPU::SafeWriteMemoryWord(language_addresses.language_field, game_language))
+          --language_retry_frames;
+        }
+        else
+        {
+          u32 game_state = 0;
+          if (!ReadGasmoxianRamWord(language_addresses.main_game_state, &game_state))
           {
-            u32 applied_language = UINT32_MAX;
-            language_applied = CPU::SafeReadMemoryWord(language_addresses.language_field, &applied_language) &&
-                               applied_language == game_language;
-            if (language_applied)
-              AppendPersistentLog("Gasmoxian NTSC-U game language verified at 0x8008D700\n");
+            if (!language_wait_logged)
+            {
+              AppendPersistentLog("Gasmoxian language selector could not read mainGameState from guest RAM\n");
+              language_wait_logged = true;
+            }
+            language_retry_frames = 45;
           }
-          language_retry_frames = 45;
+          else if (game_state == 0)
+          {
+            ++language_wait_frames;
+            if (language_wait_frames == 1 || (language_wait_frames % 300) == 0)
+              AppendPersistentLog("Waiting for Gasmoxian mainGameState before setting language; frames=" +
+                                  std::to_string(language_wait_frames) + "\n");
+          }
+          else
+          {
+            u32 previous_language = UINT32_MAX;
+            const bool read_before = ReadGasmoxianRamWord(language_addresses.language_field, &previous_language);
+            const bool write_ok = read_before && previous_language == game_language
+                                      ? true
+                                      : WriteGasmoxianRamWord(language_addresses.language_field, game_language);
+            u32 applied_language = UINT32_MAX;
+            const bool read_after = ReadGasmoxianRamWord(language_addresses.language_field, &applied_language);
+            language_applied = write_ok && read_after && applied_language == game_language;
+            AppendPersistentLog("Gasmoxian language write attempt: mainGameState=" +
+                                std::to_string(game_state) + " previous=" +
+                                (read_before ? std::to_string(previous_language) : std::string("unreadable")) +
+                                " requested=" + std::to_string(game_language) +
+                                " readback=" + (read_after ? std::to_string(applied_language) : std::string("unreadable")) +
+                                " write_ok=" + std::to_string(write_ok ? 1 : 0) + "\n");
+            if (language_applied)
+              AppendPersistentLog("Gasmoxian NTSC-U game language verified in guest RAM at 0x8008D700\n");
+            language_retry_frames = 45;
+          }
         }
       }
-      else if (language_retry_frames > 0)
-        --language_retry_frames;
     }
     catch (const std::exception& e)
     {
