@@ -656,12 +656,24 @@ bool EnsureDuckStationCoreInitializedLocked()
   FileSystem::EnsureDirectoryExists(EmuFolders::Resources.c_str(), false, nullptr);
 
 #ifdef ONLINECTR_DUCKSTATION_GPL
-  if (!System::Internal::PerformEarlyHardwareChecks(&error) || !System::Internal::ProcessStartup(&error))
+  s_last_core_status = "core init: early hardware checks";
+  AppendPersistentLog("DuckStation startup stage: early hardware checks\n");
+  if (!System::Internal::PerformEarlyHardwareChecks(&error))
+  {
+    LogDuckError("System::Internal::PerformEarlyHardwareChecks", error);
+    return false;
+  }
+
+  s_last_core_status = "core init: process startup / JIT / page fault handler / memory";
+  AppendPersistentLog("DuckStation startup stage: process startup, JIT and memory allocation\n");
+  if (!System::Internal::ProcessStartup(&error))
   {
     LogDuckError("System::Internal::ProcessStartup", error);
     return false;
   }
 
+  s_last_core_status = "core init: configure base settings";
+  AppendPersistentLog("DuckStation startup stage: configure base settings\n");
   s_base_settings_interface = std::make_unique<MemorySettingsInterface>();
   Host::Internal::SetBaseSettingsLayer(s_base_settings_interface.get());
   g_settings.Save(*s_base_settings_interface, false);
@@ -914,11 +926,15 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
 
 #ifdef ONLINECTR_DUCKSTATION_GPL
   Error cpu_thread_error;
+  s_last_core_status = "core init: CPUThreadInitialize";
+  AppendPersistentLog("DuckStation startup stage: CPUThreadInitialize\n");
   if (!System::Internal::CPUThreadInitialize(&cpu_thread_error))
   {
     LogDuckError("System::Internal::CPUThreadInitialize", cpu_thread_error);
     return;
   }
+  s_last_core_status = "core init: CPUThreadInitialize completed";
+  AppendPersistentLog("DuckStation startup stage: CPUThreadInitialize completed\n");
   CPUThreadShutdownGuard cpu_thread_shutdown_guard;
 #else
   Error core_thread_error;
