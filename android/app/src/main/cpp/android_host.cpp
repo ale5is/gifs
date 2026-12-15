@@ -671,14 +671,15 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   GasmoxianLanguageAddresses language_addresses{};
   const bool has_language_addresses = GetGasmoxianLanguageAddresses(game_region, &language_addresses);
 
-  // Match the PC launcher more closely: it checks mainGameState immediately
-  // after launch and only waits 750 ms when the game is still in its initial
-  // state. Delaying the *first* check unconditionally can miss the game's
-  // language-initialization window when mainGameState is already nonzero.
+  // Apply the selector as soon as guest RAM is available, including while
+  // mainGameState is still zero. Waiting for the game to leave its initial
+  // state can leave the first menus in the ROM's default language; the old
+  // pause/resume menu merely caused a later redraw and made the change appear
+  // to take effect. If startup code overwrites the selector, delayed readback
+  // verification below retries until the requested value persists.
   u32 language_poll_frames = 0;
   u32 language_verify_frames = 0;
   u32 language_watch_poll_frames = 90;
-  u32 language_wait_polls = 0;
   bool language_write_pending = false;
   bool language_applied = false;
   bool language_wait_logged = false;
@@ -687,7 +688,7 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
     AppendPersistentLog("Gasmoxian language request: index=" + std::to_string(game_language) +
                         " region=" + std::to_string(game_region) +
                         " RAM size=" + std::to_string(Bus::g_ram_size) +
-                        " selector=0x8008D700; checking mainGameState immediately\n");
+                        " selector=0x8008D700; applying from the first available guest frame\n");
   }
   else
   {
@@ -771,24 +772,16 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
             }
             language_poll_frames = 45;
           }
-          else if (game_state == 0)
-          {
-            ++language_wait_polls;
-            if (language_wait_polls == 1 || (language_wait_polls % 4) == 0)
-              AppendPersistentLog("Waiting for Gasmoxian mainGameState; 750 ms polls=" +
-                                  std::to_string(language_wait_polls) + "\n");
-            language_poll_frames = 45;
-          }
           else
           {
             if (WriteGasmoxianRamWord(language_addresses.language_field, game_language))
             {
               language_write_pending = true;
               language_verify_frames = 33;
-              AppendPersistentLog("Gasmoxian language selector write issued after mainGameState=" +
+              AppendPersistentLog("Gasmoxian language selector write issued while mainGameState=" +
                                   std::to_string(game_state) + " requested=" +
                                   std::to_string(game_language) +
-                                  "; verifying after ~550 ms\n");
+                                  "; verifying after ~550 ms (no pause required)\n");
             }
             else
             {
