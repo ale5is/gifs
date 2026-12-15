@@ -118,6 +118,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     private int surfaceBootWaitAttempts;
     private boolean userRequestedFinish;
     private boolean nativeBridgeReady;
+    private boolean nativeShutdownCompleted;
     private String lastPersistedStatus = "";
     private String lastLoggedStatus = "";
     private InputManager inputManager;
@@ -404,12 +405,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                     .apply();
         }
         if (shouldShutdownCoreOnDestroy()) {
-            try {
-                DuckStationBridge.shutdown();
-            } catch (Throwable throwable) {
-                persistentLog("DuckStation shutdown failed: " + throwable.getMessage());
-                android.util.Log.e("OnlineCTRDuckStation", "shutdown failed", throwable);
-            }
+            shutdownNativeBridgeForExit("onDestroy");
         } else {
             persistentLog("DuckStation core kept alive during non-final Activity destroy");
         }
@@ -443,7 +439,28 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     public void finish() {
         userRequestedFinish = true;
         persistentLog(describeActivityExit("finish requested", readNativeStatusSafely()));
+        // Do not rely on Android eventually delivering onDestroy() to release
+        // the ENet worker and DuckStation CPU thread. The launcher may be opened
+        // again immediately after this Activity finishes, so make teardown a
+        // synchronous barrier before returning to it.
+        shutdownNativeBridgeForExit("finish");
         super.finish();
+    }
+
+    private void shutdownNativeBridgeForExit(String source) {
+        if (!nativeBridgeReady || nativeShutdownCompleted) {
+            return;
+        }
+        persistentLog("Native shutdown started from " + source + "; stopping online client and DuckStation core");
+        try {
+            DuckStationBridge.shutdown();
+            nativeShutdownCompleted = true;
+            nativeBridgeReady = false;
+            persistentLog("Native shutdown completed from " + source + "; online client and core threads joined");
+        } catch (Throwable throwable) {
+            persistentLog("Native shutdown failed from " + source + ": " + throwable.getMessage());
+            android.util.Log.e("OnlineCTRDuckStation", "shutdown failed from " + source, throwable);
+        }
     }
 
     @Override
