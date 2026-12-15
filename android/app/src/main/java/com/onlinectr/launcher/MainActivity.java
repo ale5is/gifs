@@ -57,7 +57,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -608,6 +610,7 @@ public final class MainActivity extends Activity {
         layout.addView(language);
         layout.addView(label(tr("The selected language is also applied to the game. Arabic and Japanese follow the PC launcher and use English in-game.",
                 "El idioma seleccionado también se aplica al juego. Árabe y japonés siguen el launcher de PC y usan inglés dentro del juego.")));
+        layout.addView(label(tr("Detected game region", "Región detectada del juego") + ": " + gameRegionLabel()));
 
         Spinner graphicsQuality = new Spinner(this);
         String[] graphicsPresets = "es".equals(settings.language)
@@ -1095,7 +1098,10 @@ public final class MainActivity extends Activity {
             }
 
             try {
-                if (!hasCtrBackup()) {
+                if (!settings.gameRegionDetected || settings.gameRegion != 1) {
+                    validateCtrDisc(resolvePatchableRomUri(settings.gameRomUri));
+                    settings.save(this);
+                } else if (!hasCtrBackup()) {
                     validateCtrDisc(resolvePatchableRomUri(settings.gameRomUri));
                 }
                 validatePs1Bios(new File(settings.biosPath));
@@ -1406,11 +1412,36 @@ public final class MainActivity extends Activity {
             throw new IllegalStateException("That file does not look like a real PlayStation disc image. Select a clean CTR BIN or a CUE that points to its matching BIN.");
         }
 
+        int detectedRegion = scan.detectCtrRegion();
+        updateGameRegion(detectedRegion);
+        if (detectedRegion != 1) {
+            throw new IllegalStateException(gasmoxianRegionRequirement(detectedRegion));
+        }
+
         if (scan.containsAny(CTR_DISC_MARKERS)) {
             log("CTR disc accepted by CTR marker check: " + name);
         } else {
             log("PS1 disc accepted for CTR patch test: " + name);
         }
+    }
+
+    private void updateGameRegion(int region) {
+        settings.gameRegion = region;
+        settings.gameRegionDetected = region >= 1 && region <= 3;
+        if (region == 1) log("Detected CTR region: NTSC-U (SCUS_944.26); Gasmoxian patch and online mode supported");
+        else if (region == 2) log("Detected CTR region: PAL (SCES_021.05); current Gasmoxian patch is not verified for PAL", true);
+        else if (region == 3) log("Detected CTR region: NTSC-J (SCPS_101.18); current Gasmoxian patch is not verified for NTSC-J", true);
+        else log("CTR region could not be identified unambiguously; online mode will remain disabled", true);
+    }
+
+    private String gasmoxianRegionRequirement(int region) {
+        if (region == 2) {
+            return "This Gasmoxian build is verified only with a clean NTSC-U CTR disc (SCUS_944.26). PAL (SCES_021.05) needs its own verified patch and is not accepted.";
+        }
+        if (region == 3) {
+            return "This Gasmoxian build is verified only with a clean NTSC-U CTR disc (SCUS_944.26). NTSC-J (SCPS_101.18) needs its own verified patch and is not accepted.";
+        }
+        return "The CTR disc region is unknown or ambiguous. This build requires a clean, identifiable NTSC-U disc (SCUS_944.26); online mode will not start for unknown regions.";
     }
 
     private Uri resolvePatchableRomUri(Uri uri) throws Exception {
@@ -1512,7 +1543,13 @@ public final class MainActivity extends Activity {
 
     private ScanResult scanStream(InputStream in, int maxBytes) throws Exception {
         byte[] buffer = new byte[1024 * 1024];
-        StringBuilder ascii = new StringBuilder(256 * 1024);
+        String[] markers = new String[PS1_BIOS_MARKERS.length + CTR_DISC_MARKERS.length];
+        System.arraycopy(PS1_BIOS_MARKERS, 0, markers, 0, PS1_BIOS_MARKERS.length);
+        System.arraycopy(CTR_DISC_MARKERS, 0, markers, PS1_BIOS_MARKERS.length, CTR_DISC_MARKERS.length);
+        int maxMarkerLength = 1;
+        for (String marker : markers) maxMarkerLength = Math.max(maxMarkerLength, marker.length());
+        Set<String> foundMarkers = new HashSet<>();
+        String markerTail = "";
         boolean[] seenBytes = new boolean[256];
         int first = -1;
         boolean allSame = true;
@@ -1524,6 +1561,7 @@ public final class MainActivity extends Activity {
             if (read == -1) {
                 break;
             }
+            StringBuilder chunkAscii = new StringBuilder(read);
             for (int i = 0; i < read; i++) {
                 int value = buffer[i] & 0xFF;
                 if (first < 0) {
@@ -1536,41 +1574,64 @@ public final class MainActivity extends Activity {
                     uniqueByteCount++;
                 }
                 if (value >= 32 && value <= 126) {
-                    ascii.append((char) value);
+                    chunkAscii.append((char) value);
                 } else {
-                    ascii.append(' ');
+                    chunkAscii.append(' ');
                 }
             }
-            if (ascii.length() > 512 * 1024) {
-                ascii.delete(0, ascii.length() - 256 * 1024);
+            String combined = markerTail + chunkAscii;
+            String lower = combined.toLowerCase(Locale.US);
+            for (String marker : markers) {
+                String normalized = marker.toLowerCase(Locale.US);
+                if (!foundMarkers.contains(normalized) && lower.contains(normalized)) {
+                    foundMarkers.add(normalized);
+                }
             }
+            int keep = Math.max(0, maxMarkerLength - 1);
+            markerTail = combined.substring(Math.max(0, combined.length() - keep));
             total += read;
         }
-        return new ScanResult(total, first >= 0 && allSame, uniqueByteCount, ascii.toString());
+        return new ScanResult(total, first >= 0 && allSame, uniqueByteCount, foundMarkers);
     }
 
     private static final class ScanResult {
         final int bytesRead;
         final boolean allSameByte;
         final int uniqueByteCount;
-        final String ascii;
+        final Set<String> foundMarkers;
 
-        ScanResult(int bytesRead, boolean allSameByte, int uniqueByteCount, String ascii) {
+        ScanResult(int bytesRead, boolean allSameByte, int uniqueByteCount, Set<String> foundMarkers) {
             this.bytesRead = bytesRead;
             this.allSameByte = allSameByte;
             this.uniqueByteCount = uniqueByteCount;
-            this.ascii = ascii == null ? "" : ascii;
+            this.foundMarkers = foundMarkers == null ? new HashSet<>() : new HashSet<>(foundMarkers);
         }
 
         boolean containsAny(String[] markers) {
-            String lower = ascii.toLowerCase(Locale.US);
             for (String marker : markers) {
-                if (lower.contains(marker.toLowerCase(Locale.US))) {
+                if (foundMarkers.contains(marker.toLowerCase(Locale.US))) {
                     return true;
                 }
             }
             return false;
         }
+
+        int detectCtrRegion() {
+            boolean usa = foundMarkers.contains("scus_944.26");
+            boolean europe = foundMarkers.contains("sces_021.05");
+            boolean japan = foundMarkers.contains("scps_101.18");
+            int matches = (usa ? 1 : 0) + (europe ? 1 : 0) + (japan ? 1 : 0);
+            if (matches != 1) return -1;
+            return usa ? 1 : europe ? 2 : 3;
+        }
+    }
+
+    private String gameRegionLabel() {
+        if (!settings.gameRegionDetected) return tr("Not detected", "No detectada");
+        if (settings.gameRegion == 1) return "NTSC-U / SCUS_944.26 — supported";
+        if (settings.gameRegion == 2) return "PAL / SCES_021.05 — unsupported by this patch";
+        if (settings.gameRegion == 3) return "NTSC-J / SCPS_101.18 — unsupported by this patch";
+        return tr("Unknown — online disabled", "Desconocida — online desactivado");
     }
 
     private String selectedRomLabel() {

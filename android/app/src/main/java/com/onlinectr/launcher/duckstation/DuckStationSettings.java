@@ -15,6 +15,7 @@ final class DuckStationSettings {
     String renderer;
     String audioBackend;
     int gameLanguage;
+    int gameRegion;
     int graphicsPreset;
     boolean fastBoot;
     boolean fullscreen;
@@ -52,6 +53,8 @@ final class DuckStationSettings {
                 : "it".equals(selectedLanguage) ? 2
                 : "pt".equals(selectedLanguage) ? 3
                 : "de".equals(selectedLanguage) ? 4 : 0;
+        settings.gameRegion = context.getSharedPreferences("onlinectr_settings", Context.MODE_PRIVATE)
+                .getInt("game_region", -1);
         settings.graphicsPreset = Math.max(0, Math.min(2, prefs.getInt("graphics_preset", 1)));
         settings.fastBoot = prefs.getBoolean("fast_boot", true);
         settings.fullscreen = prefs.getBoolean("fullscreen", true);
@@ -114,7 +117,8 @@ final class DuckStationSettings {
     DuckStationSettings copy() {
         DuckStationSettings copy = new DuckStationSettings();
         copy.biosPath = biosPath; copy.gamePath = gamePath; copy.playerName = playerName;
-        copy.renderer = renderer; copy.audioBackend = audioBackend; copy.gameLanguage = gameLanguage;
+        copy.renderer = renderer; copy.audioBackend = audioBackend;
+        copy.gameLanguage = gameLanguage; copy.gameRegion = gameRegion;
         copy.graphicsPreset = graphicsPreset; copy.fastBoot = fastBoot; copy.fullscreen = fullscreen;
         copy.stretchDisplay = stretchDisplay; copy.showTouchControls = showTouchControls;
         copy.touchControlMode = touchControlMode; copy.touchSizePercent = touchSizePercent;

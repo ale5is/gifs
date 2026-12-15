@@ -22,7 +22,7 @@ final class DuckStationBridge {
     static native String getStatus();
 
     static native void configure(String renderer, String audioBackend, boolean fastBoot, boolean fullscreen,
-                                 boolean stretchDisplay, boolean showTouchControls, int gameLanguage,
+                                 boolean stretchDisplay, boolean showTouchControls, int gameLanguage, int gameRegion,
                                  int graphicsPreset, String controlBindings);
 
     static native void configureClient(String privateServerHost, int privateServerPort, int networkMode);

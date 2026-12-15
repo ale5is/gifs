@@ -175,6 +175,7 @@ std::string s_player_name;
 std::string s_renderer = "Vulkan";
 std::string s_audio_backend = "AAudio";
 int s_game_language = 0;
+int s_game_region = -1;
 int s_graphics_preset = 1;
 std::string s_control_bindings;
 std::string s_private_server_host;
@@ -364,7 +365,8 @@ void InstallSignalHandlersLocked()
 #ifdef ONLINECTR_DUCKSTATION_CORE_LINK
 
 extern "C" void OnlineCtrClientStart(char* ram, const char* player_name);
-extern "C" void OnlineCtrClientConfigure(const char* private_server_host, int private_server_port, int network_mode);
+extern "C" void OnlineCtrClientConfigure(const char* private_server_host, int private_server_port, int network_mode,
+                                          int game_region);
 extern "C" void OnlineCtrClientStop();
 extern "C" const char* OnlineCtrClientGetStatus();
 
@@ -561,12 +563,34 @@ void ShutdownDuckStationCoreLocked()
   s_core_initialized = false;
 }
 
+struct GasmoxianLanguageAddresses
+{
+  u32 main_game_state;
+  u32 language_field;
+};
+
+bool GetGasmoxianLanguageAddresses(int region, GasmoxianLanguageAddresses* addresses)
+{
+  if (!addresses)
+    return false;
+
+  // PC SET_ROM_LANG uses this mod-specific selector for the verified NTSC-U
+  // Gasmoxian patch. It is not GameTracker::langIndex and is not portable to
+  // PAL/NTSC-J. Never write it for an unknown or unsupported disc region.
+  if (region != 1)
+    return false;
+
+  *addresses = {UINT32_C(0x8008D0F4), UINT32_C(0x8008D700)};
+  return true;
+}
+
 void CoreThreadMain(std::string game_path, std::string bios_path, std::string player_name)
 {
   GPURenderer boot_renderer = GPURenderer::Software;
   bool fast_boot = true;
   bool fullscreen = true;
   u32 game_language = 0;
+  int game_region = -1;
   {
     std::lock_guard lock(s_state_mutex);
   s_last_core_status = "core thread starting";
@@ -579,6 +603,7 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
     fast_boot = s_fast_boot;
     fullscreen = s_fullscreen;
     game_language = static_cast<u32>(std::clamp(s_game_language, 0, 4));
+    game_region = s_game_region;
   }
 
   Error error;
@@ -597,39 +622,43 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
 
   s_last_core_status = "System::BootSystem succeeded";
   AppendPersistentLog("DuckStation native BootSystem succeeded\n");
-  OnlineCtrClientConfigure(s_private_server_host.c_str(), s_private_server_port, s_network_mode);
-  OnlineCtrClientStart(reinterpret_cast<char*>(Bus::g_unprotected_ram), s_player_name.c_str());
-  AppendPersistentLog("Gasmoxian Android client start requested\n");
-  // Gasmox-Launcher PC applies this exact game RAM setting at 0x8008D700.
-  // Reapply during the initial frames because the game may initialize the field after boot.
+  OnlineCtrClientConfigure(s_private_server_host.c_str(), s_private_server_port, s_network_mode, game_region);
+  const bool supported_online_region = (game_region >= 1 && game_region <= 3);
+  if (supported_online_region)
+  {
+    OnlineCtrClientStart(reinterpret_cast<char*>(Bus::g_unprotected_ram), s_player_name.c_str());
+    AppendPersistentLog("Gasmoxian Android client start requested for detected CTR region\n");
+  }
+  else
+  {
+    AppendPersistentLog("Gasmoxian online mode disabled: CTR region is unknown or unsupported\n");
+  }
+  GasmoxianLanguageAddresses language_addresses{};
+  const bool has_language_addresses = GetGasmoxianLanguageAddresses(game_region, &language_addresses);
   u32 language_retry_frames = 0;
   bool language_applied = false;
-  AppendPersistentLog("Applying Gasmoxian game language index=" + std::to_string(game_language) + " at 0x8008D700\n");
+  if (has_language_addresses)
+    AppendPersistentLog("Applying Gasmoxian NTSC-U language index=" + std::to_string(game_language) + " at 0x8008D700\n");
   __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "DuckStation booted. Entering execute loop.");
   while (!s_core_thread_stop_requested && System::IsValid())
   {
     s_last_core_status = "executing system";
     try
     {
-      // Match the PC launcher's LOAD_GAME_HACK: wait until mainGameState is
-      // initialized before writing sdata->unused_8008d700, then verify it.
       ApplyCachedPadState();
       System::Execute();
-      // Execute first: the game initializes mainGameState and may overwrite
-      // the language field during its own frame. Mirror the PC launcher hack
-      // only after the game has entered its initialized state.
-      if (!language_applied && language_retry_frames == 0)
+      if (has_language_addresses && !language_applied && language_retry_frames == 0)
       {
         u32 game_state = 0;
-        if (CPU::SafeReadMemoryWord(UINT32_C(0x8008D0F4), &game_state) && game_state != 0)
+        if (CPU::SafeReadMemoryWord(language_addresses.main_game_state, &game_state) && game_state != 0)
         {
-          if (CPU::SafeWriteMemoryWord(UINT32_C(0x8008D700), game_language))
+          if (CPU::SafeWriteMemoryWord(language_addresses.language_field, game_language))
           {
             u32 applied_language = UINT32_MAX;
-            language_applied = CPU::SafeReadMemoryWord(UINT32_C(0x8008D700), &applied_language) &&
+            language_applied = CPU::SafeReadMemoryWord(language_addresses.language_field, &applied_language) &&
                                applied_language == game_language;
             if (language_applied)
-              AppendPersistentLog("Gasmoxian game language verified at 0x8008D700\n");
+              AppendPersistentLog("Gasmoxian NTSC-U game language verified at 0x8008D700\n");
           }
           language_retry_frames = 45;
         }
@@ -1633,7 +1662,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_onlinectr_launcher_duckstation_DuckStationBridge_configure(JNIEnv* env, jclass, jstring renderer,
                                                           jstring audio_backend, jboolean fast_boot,
                                                           jboolean fullscreen, jboolean stretch_display,
-                                                          jboolean show_touch_controls, jint game_language,
+                                                          jboolean show_touch_controls, jint game_language, jint game_region,
                                                           jint graphics_preset, jstring control_bindings)
 {
   std::lock_guard lock(s_state_mutex);
@@ -1648,6 +1677,7 @@ Java_com_onlinectr_launcher_duckstation_DuckStationBridge_configure(JNIEnv* env,
   s_stretch_display = stretch_display == JNI_TRUE;
   s_show_touch_controls = show_touch_controls == JNI_TRUE;
   s_game_language = std::clamp(static_cast<int>(game_language), 0, 4);
+  s_game_region = static_cast<int>(game_region);
   s_graphics_preset = std::clamp(static_cast<int>(graphics_preset), 0, 2);
   s_control_bindings = JStringToString(env, control_bindings);
 
@@ -1666,7 +1696,7 @@ Java_com_onlinectr_launcher_duckstation_DuckStationBridge_configureClient(JNIEnv
   s_private_server_port = (private_server_port > 0 && private_server_port <= 65535) ? private_server_port : 64001;
   s_network_mode = network_mode;
 #ifdef ONLINECTR_DUCKSTATION_CORE_LINK
-  OnlineCtrClientConfigure(s_private_server_host.c_str(), s_private_server_port, s_network_mode);
+  OnlineCtrClientConfigure(s_private_server_host.c_str(), s_private_server_port, s_network_mode, s_game_region);
 #endif
   AppendPersistentLog(std::string("Gasmoxian client config: private=") +
                       (s_private_server_host.empty() ? "<none>" : s_private_server_host) + ":" +

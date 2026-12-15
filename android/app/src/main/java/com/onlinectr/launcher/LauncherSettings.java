@@ -38,6 +38,8 @@ final class LauncherSettings {
     String privateServerHost;
     int privateServerPort;
     int graphicsPreset;
+    int gameRegion;
+    boolean gameRegionDetected;
 
     static LauncherSettings load(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -57,6 +59,8 @@ final class LauncherSettings {
         settings.biosName = prefs.getString("bios_name", "");
         settings.touchControlMode = prefs.getString("touch_control_mode", "D-Pad");
         settings.language = prefs.getString("language", "es");
+        settings.gameRegion = prefs.getInt("game_region", -1);
+        settings.gameRegionDetected = prefs.getBoolean("game_region_detected", false);
         settings.touchSizePercent = prefs.getInt("touch_size_percent", 100);
         settings.touchOpacityPercent = prefs.getInt("touch_opacity_percent", 78);
         settings.touchMoveOffsetX = prefs.getInt("touch_move_x", 0);
@@ -100,6 +104,8 @@ final class LauncherSettings {
                 .putString("bios_name", biosName == null ? "" : biosName)
                 .putString("touch_control_mode", touchControlMode == null ? "D-Pad" : touchControlMode)
                 .putString("language", language == null ? "es" : language)
+                .putInt("game_region", gameRegion)
+                .putBoolean("game_region_detected", gameRegionDetected)
                 .putInt("touch_size_percent", touchSizePercent)
                 .putInt("touch_opacity_percent", touchOpacityPercent)
                 .putInt("touch_move_x", touchMoveOffsetX)
