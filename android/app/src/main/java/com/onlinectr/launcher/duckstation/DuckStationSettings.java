@@ -21,6 +21,7 @@ final class DuckStationSettings {
     boolean fullscreen;
     boolean stretchDisplay;
     boolean showTouchControls;
+    boolean showFps;
     String touchControlMode;
     int touchSizePercent;
     int touchOpacityPercent;
@@ -60,6 +61,7 @@ final class DuckStationSettings {
         settings.fullscreen = prefs.getBoolean("fullscreen", true);
         settings.stretchDisplay = prefs.getBoolean("stretch_display", false);
         settings.showTouchControls = prefs.getBoolean("show_touch_controls", true);
+        settings.showFps = prefs.getBoolean("show_fps", false);
         settings.touchControlMode = prefs.getString("touch_control_mode", "D-Pad");
         settings.touchSizePercent = Math.max(50, Math.min(150, prefs.getInt("touch_size_percent", 100)));
         settings.touchOpacityPercent = Math.max(10, Math.min(100, prefs.getInt("touch_opacity_percent", 78)));
@@ -95,6 +97,7 @@ final class DuckStationSettings {
                 .putBoolean("fullscreen", fullscreen)
                 .putBoolean("stretch_display", stretchDisplay)
                 .putBoolean("show_touch_controls", showTouchControls)
+                .putBoolean("show_fps", showFps)
                 .putString("touch_control_mode", touchControlMode)
                 .putInt("touch_size_percent", touchSizePercent)
                 .putInt("touch_opacity_percent", touchOpacityPercent)
@@ -121,6 +124,7 @@ final class DuckStationSettings {
         copy.gameLanguage = gameLanguage; copy.gameRegion = gameRegion;
         copy.graphicsPreset = graphicsPreset; copy.fastBoot = fastBoot; copy.fullscreen = fullscreen;
         copy.stretchDisplay = stretchDisplay; copy.showTouchControls = showTouchControls;
+        copy.showFps = showFps;
         copy.touchControlMode = touchControlMode; copy.touchSizePercent = touchSizePercent;
         copy.touchOpacityPercent = touchOpacityPercent; copy.touchMoveOffsetX = touchMoveOffsetX;
         copy.touchMoveOffsetY = touchMoveOffsetY; copy.touchFaceOffsetX = touchFaceOffsetX;

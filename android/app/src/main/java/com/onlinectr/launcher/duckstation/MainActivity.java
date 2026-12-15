@@ -361,6 +361,13 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         String reason = describeActivityExit("destroyed", nativeStatus);
         persistentLog(reason);
         persistDuckStationStatus(reason);
+        if (userRequestedFinish || isFinishing()) {
+            getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(DUCKSTATION_LAUNCH_ACTIVE, false)
+                    .putString(DUCKSTATION_LAST_STATUS, "Returned to launcher")
+                    .apply();
+        }
         if (shouldShutdownCoreOnDestroy()) {
             try {
                 DuckStationBridge.shutdown();
@@ -402,14 +409,68 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
     @Override
     public void onBackPressed() {
-        if (hardwareControllerActive) {
-            DuckStationBridge.onButton(PAD_CIRCLE, true);
-            surfaceView.postDelayed(() -> DuckStationBridge.onButton(PAD_CIRCLE, false), 60);
+        showInGameMenu();
+    }
+
+    private void showInGameMenu() {
+        if (isFinishing()) {
             return;
         }
-        userRequestedFinish = true;
-        persistentLog(describeActivityExit("Back pressed", readNativeStatusSafely()));
-        super.onBackPressed();
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(12), dp(20), dp(8));
+
+        CheckBox showFps = checkBox(ui("Show FPS counter", "Mostrar contador de FPS"), settings.showFps);
+        showFps.setOnCheckedChangeListener((button, checked) -> {
+            settings.showFps = checked;
+            settings.save(this);
+            applySettingsToNative();
+            persistentLog("FPS counter " + (checked ? "enabled" : "disabled") + " from in-game menu");
+        });
+        content.addView(showFps);
+
+        TextView graphicsHint = label(ui("Graphics changes take effect the next time the game starts.",
+                "Los cambios gráficos se aplican la próxima vez que inicies el juego."));
+        content.addView(graphicsHint);
+
+        Button graphics = new Button(this);
+        graphics.setText(ui("Graphics settings", "Ajustes gráficos"));
+        content.addView(graphics);
+
+        Button resume = new Button(this);
+        resume.setText(ui("Resume game", "Volver al juego"));
+        content.addView(resume);
+
+        Button exit = new Button(this);
+        exit.setText(ui("Exit to launcher", "Salir al launcher"));
+        content.addView(exit);
+
+        AlertDialog menu = new AlertDialog.Builder(this)
+                .setTitle(ui("Game menu", "Menú del juego"))
+                .setView(content)
+                .create();
+        graphics.setOnClickListener(view -> {
+            menu.dismiss();
+            showSettingsDialog();
+        });
+        resume.setOnClickListener(view -> menu.dismiss());
+        exit.setOnClickListener(view -> {
+            menu.dismiss();
+            returnToLauncher();
+        });
+        menu.show();
+    }
+
+    private void returnToLauncher() {
+        String nativeStatus = readNativeStatusSafely();
+        persistentLog(describeActivityExit("returning to launcher from game menu", nativeStatus));
+        getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE)
+                .edit()
+                .putBoolean(DUCKSTATION_LAUNCH_ACTIVE, false)
+                .putString(DUCKSTATION_LAST_STATUS, "Returned to launcher by user")
+                .apply();
+        finish();
     }
 
     @Override
@@ -1206,6 +1267,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                     settings.gameLanguage,
                     settings.gameRegion,
                     settings.graphicsPreset,
+                    settings.showFps,
                     controlMapper.serialize());
             DuckStationBridge.configureClient(
                     settings.privateServerHost == null ? "" : settings.privateServerHost,

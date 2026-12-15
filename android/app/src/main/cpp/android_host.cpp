@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -177,6 +178,7 @@ std::string s_audio_backend = "AAudio";
 int s_game_language = 0;
 int s_game_region = -1;
 int s_graphics_preset = 1;
+std::atomic<bool> s_show_fps{false};
 std::string s_control_bindings;
 std::string s_private_server_host;
 int s_surface_width = 0;
@@ -445,6 +447,7 @@ void ConfigureBaseSettingsLocked(SettingsInterface& si)
   si.SetBoolValue("CDROM", "DisableSpeedupOnMDEC", false);
   si.SetBoolValue("BIOS", "PatchFastBoot", s_fast_boot);
   si.SetBoolValue("Display", "VSync", false);
+  si.SetBoolValue("Display", "ShowFPS", s_show_fps.load(std::memory_order_relaxed));
   si.SetStringValue("Display", "AspectRatio", "16:9");
   si.SetStringValue("Display", "Scaling", Settings::GetDisplayScalingName(DisplayScalingMode::BilinearSmooth));
   si.SetStringValue("Folders", "UserResources", "resources");
@@ -690,6 +693,9 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "DuckStation booted. Entering execute loop.");
   while (!s_core_thread_stop_requested && System::IsValid())
   {
+#ifdef ONLINECTR_DUCKSTATION_CORE_LINK
+    g_settings.display_show_fps = s_show_fps.load(std::memory_order_relaxed);
+#endif
     s_last_core_status = "executing system";
     try
     {
@@ -1773,7 +1779,7 @@ Java_com_onlinectr_launcher_duckstation_DuckStationBridge_configure(JNIEnv* env,
                                                           jstring audio_backend, jboolean fast_boot,
                                                           jboolean fullscreen, jboolean stretch_display,
                                                           jboolean show_touch_controls, jint game_language, jint game_region,
-                                                          jint graphics_preset, jstring control_bindings)
+                                                          jint graphics_preset, jboolean show_fps, jstring control_bindings)
 {
   std::lock_guard lock(s_state_mutex);
   s_renderer = JStringToString(env, renderer);
@@ -1789,6 +1795,7 @@ Java_com_onlinectr_launcher_duckstation_DuckStationBridge_configure(JNIEnv* env,
   s_game_language = std::clamp(static_cast<int>(game_language), 0, 4);
   s_game_region = static_cast<int>(game_region);
   s_graphics_preset = std::clamp(static_cast<int>(graphics_preset), 0, 2);
+  s_show_fps.store(show_fps == JNI_TRUE, std::memory_order_relaxed);
   s_control_bindings = JStringToString(env, control_bindings);
 
   // These values mirror the DuckStation Android UI settings and are kept ready for the full host integration.
