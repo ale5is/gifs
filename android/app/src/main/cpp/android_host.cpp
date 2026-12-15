@@ -175,7 +175,7 @@ std::string s_bios_path;
 std::string s_player_name;
 std::string s_renderer = "Vulkan";
 std::string s_audio_backend = "AAudio";
-int s_game_language = 0;
+std::atomic<int> s_game_language{0};
 int s_game_region = -1;
 int s_graphics_preset = 1;
 int s_game_audio_volume = 100;
@@ -637,7 +637,7 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
     boot_renderer = GetConfiguredRendererLocked();
     fast_boot = s_fast_boot;
     fullscreen = s_fullscreen;
-    game_language = static_cast<u32>(std::clamp(s_game_language, 0, 4));
+    game_language = static_cast<u32>(std::clamp(s_game_language.load(std::memory_order_relaxed), 0, 4));
     game_region = s_game_region;
   }
 
@@ -677,7 +677,6 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   // language-initialization window when mainGameState is already nonzero.
   u32 language_poll_frames = 0;
   u32 language_verify_frames = 0;
-  u32 language_watch_frames = 600;
   u32 language_watch_poll_frames = 90;
   u32 language_wait_polls = 0;
   bool language_write_pending = false;
@@ -706,6 +705,19 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
     {
       ApplyCachedPadState();
       System::Execute();
+      const u32 requested_language = static_cast<u32>(std::clamp(
+          s_game_language.load(std::memory_order_relaxed), 0, 4));
+      if (requested_language != game_language)
+      {
+        AppendPersistentLog("Gasmoxian live language change detected: old=" + std::to_string(game_language) +
+                            " new=" + std::to_string(requested_language) + "; applying to running game\n");
+        game_language = requested_language;
+        language_applied = false;
+        language_write_pending = false;
+        language_poll_frames = 0;
+        language_verify_frames = 0;
+        language_watch_poll_frames = 0;
+      }
       if (has_language_addresses && !language_applied)
       {
         if (language_write_pending)
@@ -786,9 +798,8 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
           }
         }
       }
-      else if (has_language_addresses && language_watch_frames > 0)
+      else if (has_language_addresses)
       {
-        --language_watch_frames;
         if (language_watch_poll_frames > 0)
         {
           --language_watch_poll_frames;
@@ -1819,7 +1830,7 @@ Java_com_onlinectr_launcher_duckstation_DuckStationBridge_configure(JNIEnv* env,
   s_fullscreen = fullscreen == JNI_TRUE;
   s_stretch_display = stretch_display == JNI_TRUE;
   s_show_touch_controls = show_touch_controls == JNI_TRUE;
-  s_game_language = std::clamp(static_cast<int>(game_language), 0, 4);
+  s_game_language.store(std::clamp(static_cast<int>(game_language), 0, 4), std::memory_order_relaxed);
   s_game_region = static_cast<int>(game_region);
   s_graphics_preset = std::clamp(static_cast<int>(graphics_preset), 0, 2);
   s_show_fps.store(show_fps == JNI_TRUE, std::memory_order_relaxed);

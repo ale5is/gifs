@@ -122,6 +122,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     private OnBackInvokedCallback systemBackCallback;
     private int surfaceBootWaitAttempts;
     private boolean userRequestedFinish;
+    private boolean nativeBridgeReady;
     private String lastPersistedStatus = "";
     private String lastLoggedStatus = "";
     private InputManager inputManager;
@@ -213,6 +214,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                     this.getApplicationContext(),
                     getFilesDir().getAbsolutePath(),
                     getCacheDir().getAbsolutePath());
+            nativeBridgeReady = true;
             applySettingsToNative();
             setStatus("DuckStation host ready\nWaiting for patched CTR image");
         } catch (Throwable throwable) {
@@ -336,6 +338,19 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         updateTouchControlsVisibility();
         try {
             DuckStationBridge.resume();
+            if (settings != null) {
+                String selectedLanguage = getSharedPreferences(LAUNCHER_PREFS, MODE_PRIVATE)
+                        .getString("language", "es");
+                settings.gameLanguage = "es".equals(selectedLanguage) ? 1
+                        : "it".equals(selectedLanguage) ? 2
+                        : "pt".equals(selectedLanguage) ? 3
+                        : "de".equals(selectedLanguage) ? 4 : 0;
+                if (nativeBridgeReady) {
+                    applySettingsToNative();
+                    persistentLog("Re-applied selected application/game language on resume: " + selectedLanguage
+                            + " (game index=" + settings.gameLanguage + ")");
+                }
+            }
         } catch (Throwable throwable) {
             android.util.Log.e("OnlineCTRDuckStation", "resume failed", throwable);
         }

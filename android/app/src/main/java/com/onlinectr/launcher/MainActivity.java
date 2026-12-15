@@ -1732,7 +1732,7 @@ public final class MainActivity extends Activity {
                 .putInt("private_server_port", settings.privateServerPort <= 0 ? 64001 : settings.privateServerPort)
                 .putInt("network_mode", settings.networkMode);
         if (settings.touchControls != null) settings.touchControls.write(editor);
-        editor.apply();
+        editor.commit();
     }
 
     private void showStartError(String title, String message) {
