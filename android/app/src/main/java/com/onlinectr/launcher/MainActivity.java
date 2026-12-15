@@ -74,6 +74,7 @@ public final class MainActivity extends Activity {
     private static final String DUCKSTATION_LAUNCH_ACTIVE = "launch_active";
     private static final String DUCKSTATION_LAST_STATUS = "last_status";
     private static final String DUCKSTATION_BOOT_REACHED_GAME = "boot_reached_game";
+    private static final String DUCKSTATION_PRESERVE_LOG_ON_RETURN = "preserve_log_on_return";
     private static final String EXTRA_DUCKSTATION_GAME_PATH = "com.onlinectr.launcher.duckstation.GAME_PATH";
     private static final String EXTRA_DUCKSTATION_BIOS_PATH = "com.onlinectr.launcher.duckstation.BIOS_PATH";
     private static final Pattern CUE_FILE_PATTERN = Pattern.compile("(?im)^\\s*FILE\\s+\"([^\"]+)\"\\s+BINARY\\s*$");
@@ -167,8 +168,14 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         CrashReporter.install(this);
-        if (savedInstanceState == null) {
+        boolean preservePreviousGameLog = getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE)
+                .getBoolean(DUCKSTATION_PRESERVE_LOG_ON_RETURN, false);
+        if (savedInstanceState == null && !preservePreviousGameLog) {
             CrashReporter.clearLog(this);
+        }
+        if (preservePreviousGameLog) {
+            getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE).edit()
+                    .putBoolean(DUCKSTATION_PRESERVE_LOG_ON_RETURN, false).apply();
         }
         settings = LauncherSettings.load(this);
         updater = new OnlineCtrUpdater(this, new UiListener());
@@ -268,6 +275,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE).edit()
+                .putBoolean(DUCKSTATION_PRESERVE_LOG_ON_RETURN, false).apply();
         syncMenuMusicMutedFromPrefs();
         updateMuteMusicButton();
         showCapturedCrashIfAny();

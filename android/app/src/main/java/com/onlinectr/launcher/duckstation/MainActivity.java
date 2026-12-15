@@ -497,6 +497,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE)
                 .edit()
                 .putBoolean(DUCKSTATION_LAUNCH_ACTIVE, false)
+                .putBoolean("preserve_log_on_return", true)
                 .putString(DUCKSTATION_LAST_STATUS, "Returned to launcher by user")
                 .apply();
         finish();
