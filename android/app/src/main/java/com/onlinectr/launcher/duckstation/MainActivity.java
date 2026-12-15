@@ -45,6 +45,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.onlinectr.launcher.CrashReporter;
+import com.onlinectr.launcher.LauncherLocalizer;
 import com.onlinectr.launcher.TouchControlSettings;
 
 import java.io.File;
@@ -89,6 +90,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     protected void attachBaseContext(Context newBase) {
         String language = newBase.getSharedPreferences("onlinectr_settings", Context.MODE_PRIVATE)
                 .getString("language", "es");
+        language = LauncherLocalizer.normalizeLanguage(language);
         Configuration configuration = new Configuration(newBase.getResources().getConfiguration());
         configuration.setLocale(new Locale(language));
         super.attachBaseContext(newBase.createConfigurationContext(configuration));
@@ -96,14 +98,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
     private String ui(String english, String spanish) {
         String language = getSharedPreferences("onlinectr_settings", MODE_PRIVATE).getString("language", "es");
-        if ("en".equals(language)) return english;
-        if ("es".equals(language)) return spanish;
-        if ("it".equals(language)) return english.equals("Game language") ? "Lingua del gioco" : english;
-        if ("pt".equals(language)) return english.equals("Game language") ? "Idioma do jogo" : english;
-        if ("ar".equals(language)) return english.equals("Game language") ? "\u0644\u063a\u0629 \u0627\u0644\u0644\u0639\u0628\u0629" : english;
-        if ("de".equals(language)) return english.equals("Game language") ? "Spielsprache" : english;
-        if ("ja".equals(language)) return english.equals("Game language") ? "\u30b2\u30fc\u30e0\u8a00\u8a9e" : english;
-        return english;
+        return LauncherLocalizer.translate(language, english, spanish);
     }
 
     private DuckStationSurfaceView surfaceView;
@@ -205,9 +200,10 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         root.addView(touchControls, touchControlsParams());
         inGameSettingsButton = createInGameSettingsButton();
         FrameLayout.LayoutParams settingsButtonParams = new FrameLayout.LayoutParams(dp(46), dp(46));
-        settingsButtonParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        settingsButtonParams.topMargin = dp(10);
+        settingsButtonParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        settingsButtonParams.bottomMargin = dp(18);
         root.addView(inGameSettingsButton, settingsButtonParams);
+        updateInGameSettingsButtonLayout();
         setContentView(root);
         hardwareControllerActive = hasHardwareControllerConnected();
         updateTouchControlsVisibility();
@@ -376,7 +372,9 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         persistentLog(reason);
         persistDuckStationStatus(reason);
         try {
+            persistentLog("Activity onPause requesting DuckStation pause on the emulation thread");
             DuckStationBridge.pause();
+            persistentLog("Activity onPause DuckStation pause completed");
         } catch (Throwable throwable) {
             android.util.Log.e("OnlineCTRDuckStation", "pause failed", throwable);
         }
@@ -476,7 +474,9 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         }
         persistentLog("Android system Back opened the in-game menu");
         try {
+            persistentLog("Requesting DuckStation pause on the emulation thread");
             DuckStationBridge.pause();
+            persistentLog("DuckStation pause completed; showing in-game menu");
             pauseMenuActive = true;
         } catch (Throwable throwable) {
             persistentLog("Unable to pause core for game menu: " + throwable.getMessage());
@@ -489,11 +489,15 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         TextView graphicsLabel = label(ui("Graphics quality", "Calidad gráfica"));
         content.addView(graphicsLabel);
         Spinner graphicsQuality = new Spinner(this);
-        String[] graphicsPresets = isSpanish()
-                ? new String[]{"Rendimiento (1x)", "Equilibrado (2x)", "Alta calidad (3x)"}
-                : new String[]{"Performance (1x)", "Balanced (2x)", "High quality (3x)"};
+        String[] graphicsPresets = {
+                ui("Performance (1x)", "Rendimiento (1x)"),
+                ui("Balanced (2x)", "Equilibrado (2x)"),
+                ui("High quality (3x)", "Alta calidad (3x)"),
+                ui("Very high quality (4x)", "Calidad muy alta (4x)"),
+                ui("Ultra quality (5x)", "Calidad ultra (5x)")
+        };
         graphicsQuality.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, graphicsPresets));
-        graphicsQuality.setSelection(Math.max(0, Math.min(2, settings.graphicsPreset)));
+        graphicsQuality.setSelection(Math.max(0, Math.min(4, settings.graphicsPreset)));
         content.addView(graphicsQuality);
         TextView graphicsHint = label(ui("Applied when the game starts again.",
                 "Se aplica la próxima vez que inicies el juego."));
@@ -573,7 +577,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         TextView button = new TextView(this);
         button.setText("\u2699");
         button.setTextColor(Color.WHITE);
-        button.setTextSize(25f);
+        TouchControlSettings.Style style = settings.touchControls.get("Menu");
+        button.setTextSize(25f * style.sizePercent / 100f);
         button.setGravity(Gravity.CENTER);
         button.setIncludeFontPadding(false);
         button.setContentDescription(ui("Open game menu", "Abrir menú del juego"));
@@ -583,17 +588,38 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         background.setStroke(dp(1), 0xCC8BAA96);
         button.setBackground(background);
         button.setElevation(dp(8));
+        button.setAlpha(style.opacityPercent / 100f);
         button.setOnClickListener(view -> showInGameMenu());
         return button;
     }
 
-    private boolean isSpanish() {
-        return "es".equals(getSharedPreferences("onlinectr_settings", MODE_PRIVATE)
-                .getString("language", "es"));
+    private void updateInGameSettingsButtonLayout() {
+        if (inGameSettingsButton == null || settings == null || settings.touchControls == null) return;
+        TouchControlSettings.Style style = settings.touchControls.get("Menu");
+        int size = Math.max(dp(24), dp(46) * style.sizePercent / 100);
+        ViewGroup.LayoutParams rawParams = inGameSettingsButton.getLayoutParams();
+        FrameLayout.LayoutParams params = rawParams instanceof FrameLayout.LayoutParams
+                ? (FrameLayout.LayoutParams) rawParams : new FrameLayout.LayoutParams(size, size);
+        params.width = size;
+        params.height = size;
+        params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        int screenHeight = getResources().getDisplayMetrics().heightPixels;
+        params.bottomMargin = Math.max(dp(2), dp(18) - screenHeight * style.offsetY / 100);
+        inGameSettingsButton.setLayoutParams(params);
+        if (inGameSettingsButton.getBackground() instanceof GradientDrawable) {
+            ((GradientDrawable) inGameSettingsButton.getBackground()).setCornerRadius(size / 2f);
+        }
+        float maxHorizontalShift = Math.max(0, (screenWidth - size) / 2f - dp(4));
+        float horizontalShift = screenWidth * style.offsetX / 100f;
+        inGameSettingsButton.setTranslationX(Math.max(-maxHorizontalShift, Math.min(maxHorizontalShift, horizontalShift)));
+        inGameSettingsButton.setTranslationY(0f);
+        inGameSettingsButton.setTextSize(25f * style.sizePercent / 100f);
+        inGameSettingsButton.setAlpha(style.opacityPercent / 100f);
     }
 
     private void saveInGameMenuSettings(Spinner graphicsQuality, CheckBox showFps) {
-        settings.graphicsPreset = Math.max(0, Math.min(2, graphicsQuality.getSelectedItemPosition()));
+        settings.graphicsPreset = Math.max(0, Math.min(4, graphicsQuality.getSelectedItemPosition()));
         settings.showFps = showFps.isChecked();
         settings.save(this);
         applySettingsToNative();
@@ -605,7 +631,9 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         pauseMenuActive = false;
         openingSettingsFromGameMenu = false;
         try {
+            persistentLog("Requesting DuckStation resume on the emulation thread");
             DuckStationBridge.resume();
+            persistentLog("DuckStation resume completed");
         } catch (Throwable throwable) {
             persistentLog("Unable to resume core from game menu: " + throwable.getMessage());
         }
@@ -655,7 +683,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             controlMapper.setBinding(pendingControlButton, event.getKeyCode());
             controlMapper.save(this);
             applySettingsToNative();
-            Toast.makeText(this, pendingControlButton + " mapped to key " + event.getKeyCode(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, pendingControlButton + " " + ui("Mapped to key", "Asignado a la tecla")
+                    + " " + event.getKeyCode(), Toast.LENGTH_SHORT).show();
             pendingControlButton = null;
             return true;
         }
@@ -878,17 +907,17 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                 File game = copyUriToInternalFile(uri, "selected-game.bin");
                 settings.gamePath = game.getAbsolutePath();
                 settings.save(this);
-                Toast.makeText(this, "Game selected", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, ui("Game selected", "Juego seleccionado"), Toast.LENGTH_SHORT).show();
             } else if (requestCode == PICK_BIOS) {
                 File bios = copyUriToInternalFile(uri, "bios.bin");
                 settings.biosPath = bios.getAbsolutePath();
                 settings.save(this);
                 saveLauncherBios(settings.biosPath, queryDisplayName(uri));
-                Toast.makeText(this, "BIOS selected", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, ui("BIOS selected", "BIOS seleccionada"), Toast.LENGTH_SHORT).show();
             }
             applySettingsToNative();
         } catch (Exception exception) {
-            Toast.makeText(this, "Import failed: " + exception.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, ui("Import failed", "Error al importar") + ": " + exception.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -902,19 +931,19 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         bar.setPadding(dp(10), dp(8), dp(10), dp(8));
         bar.setBackgroundColor(0xAA061D12);
 
-        bar.addView(commandButton("Boot", view -> bootSelectedGame(), false));
-        bar.addView(commandButton("Game", view -> openDocumentPicker(PICK_GAME), false));
-        bar.addView(commandButton("BIOS", view -> openDocumentPicker(PICK_BIOS), false));
-        bar.addView(commandButton("Controls", view -> showControlMapper(), false));
-        bar.addView(commandButton("Touch Layout", view -> showTouchLayoutEditor(), false));
-        bar.addView(commandButton("Graphics", view -> showSettingsDialog(), false));
-        bar.addView(commandButton("Settings", view -> showSettingsDialog(), false));
-        bar.addView(commandButton("Save", view -> DuckStationBridge.saveState(settings.stateSlot), false));
-        bar.addView(commandButton("Load", view -> DuckStationBridge.loadState(settings.stateSlot), false));
-        bar.addView(commandButton("Reset", view -> DuckStationBridge.reset(), false));
-        bar.addView(commandButton("Stop", view -> DuckStationBridge.stop(), false));
-        bar.addView(commandButton("Pause", view -> DuckStationBridge.pause(), false));
-        bar.addView(commandButton("Resume", view -> DuckStationBridge.resume(), false));
+        bar.addView(commandButton(ui("Boot", "Iniciar"), view -> bootSelectedGame(), false));
+        bar.addView(commandButton(ui("Game", "Juego"), view -> openDocumentPicker(PICK_GAME), false));
+        bar.addView(commandButton(ui("BIOS", "BIOS"), view -> openDocumentPicker(PICK_BIOS), false));
+        bar.addView(commandButton(ui("Controls", "Controles"), view -> showControlMapper(), false));
+        bar.addView(commandButton(ui("Touch Layout", "Diseño táctil"), view -> showTouchLayoutEditor(), false));
+        bar.addView(commandButton(ui("Graphics", "Gráficos"), view -> showSettingsDialog(), false));
+        bar.addView(commandButton(ui("Settings", "Ajustes"), view -> showSettingsDialog(), false));
+        bar.addView(commandButton(ui("Save", "Guardar"), view -> DuckStationBridge.saveState(settings.stateSlot), false));
+        bar.addView(commandButton(ui("Load", "Cargar"), view -> DuckStationBridge.loadState(settings.stateSlot), false));
+        bar.addView(commandButton(ui("Reset", "Reiniciar"), view -> DuckStationBridge.reset(), false));
+        bar.addView(commandButton(ui("Stop", "Detener"), view -> DuckStationBridge.stop(), false));
+        bar.addView(commandButton(ui("Pause", "Pausar"), view -> DuckStationBridge.pause(), false));
+        bar.addView(commandButton(ui("Resume", "Reanudar"), view -> DuckStationBridge.resume(), false));
         scrollView.addView(bar);
         return scrollView;
     }
@@ -926,7 +955,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         view.setGravity(Gravity.CENTER);
         view.setPadding(dp(18), dp(12), dp(18), dp(12));
         view.setBackgroundColor(0x66061D12);
-        view.setText("Starting DuckStation host...");
+        view.setText(ui("Starting DuckStation host...", "Iniciando el sistema de DuckStation..."));
         return view;
     }
 
@@ -1004,28 +1033,33 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         layout.addView(label(gameLanguageDescription));
 
         Spinner graphics = new Spinner(this);
-        String[] graphicsPresets = ui("Performance (1x)", "Rendimiento (1x)").equals("Performance (1x)")
-                ? new String[]{"Performance (1x)", "Balanced (2x)", "High quality (3x)"}
-                : new String[]{"Rendimiento (1x)", "Equilibrado (2x)", "Alta calidad (3x)"};
+        String[] graphicsPresets = {
+                ui("Performance (1x)", "Rendimiento (1x)"),
+                ui("Balanced (2x)", "Equilibrado (2x)"),
+                ui("High quality (3x)", "Alta calidad (3x)"),
+                ui("Very high quality (4x)", "Calidad muy alta (4x)"),
+                ui("Ultra quality (5x)", "Calidad ultra (5x)")
+        };
         graphics.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, graphicsPresets));
-        graphics.setSelection(Math.max(0, Math.min(2, settings.graphicsPreset)));
+        graphics.setSelection(Math.max(0, Math.min(4, settings.graphicsPreset)));
         layout.addView(label(ui("Graphics quality", "Calidad gráfica")));
         layout.addView(graphics);
         layout.addView(label(ui("Raises internal resolution; higher levels use more GPU and memory.",
                 "Aumenta la resolución interna; los niveles superiores consumen más GPU y memoria.")));
 
         Spinner audio = new Spinner(this);
-        String[] audioBackends = {"AAudio", "OpenSLES", "Muted"};
-        audio.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, audioBackends));
-        for (int i = 0; i < audioBackends.length; i++) {
-            if (audioBackends[i].equals(settings.audioBackend)) {
+        String[] audioBackendValues = {"AAudio", "OpenSLES", "Muted"};
+        String[] audioBackendLabels = {"AAudio", "OpenSLES", ui("Muted", "Silenciado")};
+        audio.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, audioBackendLabels));
+        for (int i = 0; i < audioBackendValues.length; i++) {
+            if (audioBackendValues[i].equals(settings.audioBackend)) {
                 audio.setSelection(i);
             }
         }
         audio.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                settings.audioBackend = audioBackends[position];
+                settings.audioBackend = audioBackendValues[position];
             }
 
             @Override
@@ -1036,10 +1070,11 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         layout.addView(audio);
 
         Spinner touchMode = new Spinner(this);
-        String[] touchModes = {"D-Pad", "Analog Stick"};
-        touchMode.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, touchModes));
-        for (int i = 0; i < touchModes.length; i++) {
-            if (touchModes[i].equals(settings.touchControlMode)) {
+        String[] touchModeValues = {"D-Pad", "Analog Stick"};
+        String[] touchModeLabels = {ui("D-Pad", "Cruceta"), ui("Analog Stick", "Stick analógico")};
+        touchMode.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, touchModeLabels));
+        for (int i = 0; i < touchModeValues.length; i++) {
+            if (touchModeValues[i].equals(settings.touchControlMode)) {
                 touchMode.setSelection(i);
             }
         }
@@ -1047,7 +1082,9 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         layout.addView(touchMode);
 
         Spinner stateSlot = new Spinner(this);
-        String[] slots = {"Slot 1", "Slot 2", "Slot 3", "Slot 4", "Slot 5", "Slot 6", "Slot 7", "Slot 8", "Slot 9", "Slot 10"};
+        String slotLabel = ui("Slot", "Ranura");
+        String[] slots = {slotLabel + " 1", slotLabel + " 2", slotLabel + " 3", slotLabel + " 4", slotLabel + " 5",
+                slotLabel + " 6", slotLabel + " 7", slotLabel + " 8", slotLabel + " 9", slotLabel + " 10"};
         stateSlot.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, slots));
         int selectedSlot = Math.max(1, Math.min(10, settings.stateSlot)) - 1;
         stateSlot.setSelection(selectedSlot);
@@ -1068,8 +1105,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         editTouchLayout.setText(ui("Edit touch layout", "Editar posiciones y tamaño de controles"));
         editTouchLayout.setOnClickListener(view -> showTouchLayoutEditor());
         layout.addView(editTouchLayout);
-        layout.addView(label("Game: " + emptyLabel(settings.gamePath)));
-        layout.addView(label("BIOS: " + emptyLabel(settings.biosPath)));
+        layout.addView(label(ui("Game:", "Juego:") + " " + emptyLabel(settings.gamePath)));
+        layout.addView(label(ui("BIOS:", "BIOS:") + " " + emptyLabel(settings.biosPath)));
 
         ScrollView scrollView = new ScrollView(this);
         scrollView.addView(layout, new ScrollView.LayoutParams(
@@ -1087,7 +1124,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                     settings.stretchDisplay = stretch.isChecked();
                     settings.showTouchControls = touch.isChecked();
                     settings.showFps = showFps.isChecked();
-                    settings.touchControlMode = touchModes[touchMode.getSelectedItemPosition()];
+                    settings.touchControlMode = touchModeValues[touchMode.getSelectedItemPosition()];
                     settings.stateSlot = stateSlot.getSelectedItemPosition() + 1;
                     settings.save(this);
                     applySettingsToNative();
@@ -1124,10 +1161,12 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         for (Map.Entry<String, Integer> entry : controlMapper.getBindings().entrySet()) {
             Button button = new Button(this);
             button.setAllCaps(false);
-            button.setText(entry.getKey() + ": " + (entry.getValue() == 0 ? "Unmapped" : "Key " + entry.getValue()));
+            button.setText(entry.getKey() + ": " + (entry.getValue() == 0
+                    ? ui("Unmapped", "Sin asignar") : ui("Key", "Tecla") + " " + entry.getValue()));
             button.setOnClickListener(view -> {
                 pendingControlButton = entry.getKey();
-                Toast.makeText(this, "Press a controller key for " + entry.getKey(), Toast.LENGTH_LONG).show();
+                Toast.makeText(this, ui("Press a controller key for", "Pulsa un botón del mando para")
+                        + " " + entry.getKey(), Toast.LENGTH_LONG).show();
             });
             content.addView(button);
         }
@@ -1136,13 +1175,13 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         scrollView.addView(content);
 
         new AlertDialog.Builder(this)
-                .setTitle("Control Mapper")
+                .setTitle(ui("Control Mapper", "Asignación de controles"))
                 .setView(scrollView)
-                .setPositiveButton("Done", (dialog, which) -> {
+                .setPositiveButton(ui("Done", "Listo"), (dialog, which) -> {
                     controlMapper.save(this);
                     applySettingsToNative();
                 })
-                .setNeutralButton("Clear", (dialog, which) -> {
+                .setNeutralButton(ui("Clear", "Borrar"), (dialog, which) -> {
                     controlMapper.resetToDefaults();
                     controlMapper.save(this);
                     applySettingsToNative();
@@ -1178,6 +1217,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             settings.save(this);
             saveTouchControlsToLauncherPreferences();
             if (touchControls != null) touchControls.invalidate();
+            updateInGameSettingsButtonLayout();
             editorDialogHolder[0].dismiss();
         }, false);
         save.setContentDescription(ui("Save", "Guardar"));
@@ -1195,7 +1235,11 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         editorDialog.setContentView(root);
         editorDialog.setCancelable(true);
         editorDialog.setCanceledOnTouchOutside(false);
-        editorDialog.setOnCancelListener(dialog -> { settings = original; if (touchControls != null) touchControls.invalidate(); });
+        editorDialog.setOnCancelListener(dialog -> {
+            settings = original;
+            if (touchControls != null) touchControls.invalidate();
+            updateInGameSettingsButtonLayout();
+        });
         editorDialog.show();
         Window window = editorDialog.getWindow();
         if (window != null) {
@@ -1215,7 +1259,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         page.setGravity(Gravity.TOP);
         page.setPadding(dp(18), dp(18), dp(18), dp(14));
         page.setBackgroundColor(0xFF061D12);
-        TextView title = label(ui("Control settings", "Configuración del control") + " · " + controlId);
+        String controlName = "Menu".equals(controlId) ? ui("Game menu button", "Botón del menú del juego") : controlId;
+        TextView title = label(ui("Control settings", "Configuración del control") + " · " + controlName);
         title.setTextSize(18);
         page.addView(title);
         page.addView(label(ui("Drag the control in the preview to change its position. Size and opacity apply only to this control.",
@@ -1313,7 +1358,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     }
 
     private String emptyLabel(String value) {
-        return value == null || value.isEmpty() ? "Not selected" : value;
+        return value == null || value.isEmpty() ? ui("Not selected", "No seleccionado") : value;
     }
 
     private FrameLayout.LayoutParams topBarParams() {
@@ -1342,19 +1387,20 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
     private void bootSelectedGame() {
         if (settings.gamePath == null || settings.gamePath.isEmpty()) {
-            Toast.makeText(this, "Select a game first", Toast.LENGTH_SHORT).show();
-            setStatus("No game selected");
+            Toast.makeText(this, ui("Select a game first", "Primero selecciona un juego"), Toast.LENGTH_SHORT).show();
+            setStatus(ui("No game selected", "No hay ningún juego seleccionado"));
             return;
         }
         File game = new File(settings.gamePath);
         if (!game.exists()) {
-            Toast.makeText(this, "Patched game missing", Toast.LENGTH_SHORT).show();
-            setStatus("Patched game missing:\n" + settings.gamePath);
+            Toast.makeText(this, ui("Patched game missing", "Falta el juego parcheado"), Toast.LENGTH_SHORT).show();
+            setStatus(ui("Patched game missing", "Falta el juego parcheado") + ":\n" + settings.gamePath);
             return;
         }
         if (settings.biosPath == null || settings.biosPath.isEmpty() || !new File(settings.biosPath).exists()) {
-            Toast.makeText(this, "Select a PS1 BIOS first", Toast.LENGTH_LONG).show();
-            setStatus("A PS1 BIOS is required for this DuckStation core path.\n\nTap BIOS and select your own dumped PS1 BIOS file.");
+            Toast.makeText(this, ui("Select a PS1 BIOS first", "Primero selecciona una BIOS de PS1"), Toast.LENGTH_LONG).show();
+            setStatus(ui("A PS1 BIOS is required for this DuckStation core path. Tap BIOS and select your own dumped PS1 BIOS file.",
+                    "Esta versión de DuckStation requiere una BIOS de PS1. Pulsa BIOS y selecciona un archivo BIOS extraído de tu propia consola."));
             return;
         }
         try {
@@ -1362,9 +1408,10 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             persistDuckStationStatus("Boot requested for " + game.getName());
             persistentLog("DuckStation boot requested: game=" + settings.gamePath + " bios=" + coreBios.getAbsolutePath());
             DuckStationBridge.bootGame(settings.gamePath, coreBios.getAbsolutePath(), settings.playerName);
-            setStatus("Booting patched image:\n" + game.getName() + "\n\nDuckStation core is linked inside this app.");
+            setStatus(ui("Booting patched image:", "Iniciando la imagen parcheada:") + "\n" + game.getName()
+                    + "\n\n" + ui("DuckStation core is linked inside this app.", "El núcleo de DuckStation está integrado en esta aplicación."));
             statusText.postDelayed(() -> {
-                if (statusText != null && statusText.getText().toString().startsWith("Booting patched image:")) {
+                if (statusText != null && statusText.getText().toString().startsWith(ui("Booting patched image:", "Iniciando la imagen parcheada:"))) {
                     String nativeStatus = "Unknown";
                     try {
                         nativeStatus = DuckStationBridge.getStatus();
@@ -1375,16 +1422,18 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                         persistDuckStationBootReachedGame(nativeStatus);
                         hideStatus();
                     } else {
-                        setStatus("DuckStation is still starting.\nNative status: " + nativeStatus
-                                + "\n\nIf the screen remains black, export the log from the launcher after returning.");
+                        setStatus(ui("DuckStation is still starting.", "DuckStation todavía se está iniciando.")
+                                + "\n" + ui("Native status:", "Estado nativo:") + " " + nativeStatus
+                                + "\n\n" + ui("If the screen remains black, export the log from the launcher after returning.",
+                                "Si la pantalla sigue negra, vuelve al launcher y exporta el registro."));
                     }
                 }
             }, 4000);
             scheduleNativeStatusPersistence();
         } catch (Throwable throwable) {
             persistentLog("DuckStation boot failed: " + throwable.getMessage());
-            Toast.makeText(this, "Boot failed: " + throwable.getMessage(), Toast.LENGTH_LONG).show();
-            setStatus("Boot failed:\n" + throwable.getMessage());
+            Toast.makeText(this, ui("Boot failed", "Error al iniciar") + ": " + throwable.getMessage(), Toast.LENGTH_LONG).show();
+            setStatus(ui("Boot failed:", "Error al iniciar:") + "\n" + throwable.getMessage());
             android.util.Log.e("OnlineCTRDuckStation", "bootGame failed", throwable);
         }
     }
@@ -1404,7 +1453,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             if (isNativeExecutionStatus(nativeStatus)
                     && statusText != null
                     && statusText.getVisibility() == View.VISIBLE
-                    && statusText.getText().toString().contains("DuckStation is still starting")) {
+                    && statusText.getText().toString().contains(ui("DuckStation is still starting.", "DuckStation todavía se está iniciando."))) {
                 persistDuckStationBootReachedGame(nativeStatus);
                 hideStatus();
             }
@@ -1586,13 +1635,13 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             scheduleBootWhenSurfaceReady();
         } catch (Exception exception) {
             android.util.Log.e("OnlineCTRDuckStation", "Failed to import boot ROM", exception);
-            Toast.makeText(this, "Boot failed: " + exception.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, ui("Boot failed", "Error al iniciar") + ": " + exception.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
     private void scheduleBootWhenSurfaceReady() {
         surfaceBootWaitAttempts = 0;
-        setStatus("Preparing video surface...");
+        setStatus(ui("Preparing video surface...", "Preparando la superficie de video..."));
         waitForSurfaceAndBoot();
     }
 
@@ -1603,7 +1652,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         }
         surfaceBootWaitAttempts++;
         if (surfaceBootWaitAttempts > 30) {
-            setStatus("Video surface did not become ready.\nReturn to the launcher and export the log.");
+            setStatus(ui("Video surface did not become ready.\nReturn to the launcher and export the log.",
+                    "La superficie de video no estuvo lista.\nVuelve al launcher y exporta el registro."));
             return;
         }
         if (statusText != null) {
@@ -1613,7 +1663,9 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
     private void showStartupError(String message) {
         TextView error = new TextView(this);
-        error.setText(message == null ? "DuckStation failed to start" : message);
+        error.setText(message == null ? ui("DuckStation failed to start", "DuckStation no pudo iniciarse")
+                : LauncherLocalizer.translate(getSharedPreferences("onlinectr_settings", MODE_PRIVATE)
+                .getString("language", "es"), message, message));
         error.setTextColor(0xFFFFFFFF);
         error.setTextSize(16);
         error.setGravity(Gravity.CENTER);
@@ -1919,6 +1971,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             putStyledButton("Cross", square(cx, cy + face, face));
             putStyledButton("Select", new RectF(w / 2f - dp(76), h - dp(52), w / 2f - dp(24), h - dp(28)));
             putStyledButton("Start", new RectF(w / 2f + dp(24), h - dp(52), w / 2f + dp(76), h - dp(28)));
+            if (editorMode)
+                putStyledButton("Menu", square(w / 2f, h - dp(42), dp(46)));
 
             TouchControlSettings.Style move = settings.touchControls.get("Move");
             float moveScale = move.sizePercent / 100.0f;
@@ -1978,7 +2032,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             else stroke.setColor(0xDDFFFFFF);
             stroke.setAlpha(alpha);
 
-            if (isFaceButton(name)) {
+            if (isFaceButton(name) || "Menu".equals(name)) {
                 canvas.drawOval(drawRect, fill);
                 canvas.drawOval(drawRect, stroke);
             } else {
@@ -1986,7 +2040,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                 canvas.drawRoundRect(drawRect, dp(3) * size, dp(3) * size, stroke);
             }
 
-            text.setTextSize((isFaceButton(name) ? dp(33) : ("Up".equals(name) || "Down".equals(name)
+            text.setTextSize(("Menu".equals(name) ? dp(20) : isFaceButton(name) ? dp(33) : ("Up".equals(name) || "Down".equals(name)
                     || "Left".equals(name) || "Right".equals(name) ? dp(24) : dp(14))) * size);
             text.setColor(stroke.getColor());
             text.setAlpha(alpha);
@@ -2039,6 +2093,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         }
 
         private String symbolFor(String name) {
+            if (name.equals("Menu")) return "⚙";
             if (name.equals("Triangle")) return "△";
             if (name.equals("Circle")) return "○";
             if (name.equals("Cross")) return "×";

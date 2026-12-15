@@ -147,6 +147,7 @@ final class TouchLayoutEditorView extends View {
         putStyledRect("Cross", square(cx, cy + face, face));
         putStyledRect("Select", new RectF(w / 2f - dp(76), h - dp(52), w / 2f - dp(24), h - dp(28)));
         putStyledRect("Start", new RectF(w / 2f + dp(24), h - dp(52), w / 2f + dp(76), h - dp(28)));
+        putStyledRect("Menu", square(w / 2f, h - dp(42), dp(46)));
 
         TouchControlSettings.Style move = settings.touchControls.get("Move");
         float moveScale = move.sizePercent / 100.0f;
@@ -229,18 +230,18 @@ final class TouchLayoutEditorView extends View {
         else if ("Square".equals(name)) stroke.setColor(0xFFFF6DB5);
         else stroke.setColor(0xDDFFFFFF);
         stroke.setAlpha(alpha);
-        if (isFaceButton(name)) {
+        if (isFaceButton(name) || "Menu".equals(name)) {
             canvas.drawOval(rect, fill);
             canvas.drawOval(rect, stroke);
         } else {
             canvas.drawRoundRect(rect, dp(3) * size, dp(3) * size, fill);
             canvas.drawRoundRect(rect, dp(3) * size, dp(3) * size, stroke);
         }
-        text.setTextSize((isFaceButton(name) ? dp(33) : ("Up".equals(name) || "Down".equals(name)
+        text.setTextSize(("Menu".equals(name) ? dp(20) : isFaceButton(name) ? dp(33) : ("Up".equals(name) || "Down".equals(name)
                 || "Left".equals(name) || "Right".equals(name) ? dp(24) : dp(14))) * size);
         text.setColor(stroke.getColor());
         text.setAlpha(alpha);
-        String symbol = "Triangle".equals(name) ? "△" : "Circle".equals(name) ? "○"
+        String symbol = "Menu".equals(name) ? "⚙" : "Triangle".equals(name) ? "△" : "Circle".equals(name) ? "○"
                 : "Cross".equals(name) ? "×" : "Square".equals(name) ? "□"
                 : "Start".equals(name) ? "▷" : "Select".equals(name) ? "▭"
                 : "Up".equals(name) ? "^" : "Down".equals(name) ? "v"

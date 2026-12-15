@@ -29,6 +29,11 @@ constexpr const char* GASMOXIAN_BRAZIL_HOST = "gasmoxbr.duckdns.org";
 constexpr const char* GASMOXIAN_ASIA_HOST = "38.47.191.253";
 std::atomic_bool g_client_running{false};
 std::thread g_client_thread;
+// Serialize start/stop and always reap a completed worker before reusing the
+// std::thread object. A worker can clear g_client_running before its owner has
+// joined it, so the atomic flag alone is not a thread-lifetime guard.
+std::mutex g_client_thread_mutex;
+bool g_client_start_blocked = false;
 std::mutex g_status_mutex;
 std::string g_client_status = "stopped";
 std::mutex g_config_mutex;
@@ -1421,9 +1426,26 @@ void AndroidClientMain(char* ram, std::string player_name)
     if (!pBuf)
     {
         SetClientStatus("Client: DuckStation RAM is unavailable");
+        octr = nullptr;
+        pBuf = nullptr;
         g_client_running.store(false);
         return;
     }
+
+    // Reset per-session state before attaching to a newly booted game's RAM.
+    clientHost = nullptr;
+    serverPeer = nullptr;
+    memset(buttonPrev, 0, sizeof(buttonPrev));
+    passwordSent = false;
+    lockengineandcharacter = false;
+    prev_characterID = -1;
+    prev_boolLockedIn = -1;
+    prev_enginetype = -1;
+    prev_boolLockedInEngine = -1;
+    prev_warpclock = -1;
+    prev_finishtimer = -1;
+    sendwarpclock = 0;
+    extralaps = 0;
 
     memset(name, 0, sizeof(name));
     player_name = SanitizePlayerName(player_name);
@@ -1436,6 +1458,8 @@ void AndroidClientMain(char* ram, std::string player_name)
     if (enet_initialize() != 0)
     {
         SetClientStatus("Client: Failed to initialize ENet");
+        octr = nullptr;
+        pBuf = nullptr;
         g_client_running.store(false);
         return;
     }
@@ -1479,13 +1503,19 @@ void AndroidClientMain(char* ram, std::string player_name)
         clientHost = nullptr;
     }
     enet_deinitialize();
+    octr = nullptr;
+    pBuf = nullptr;
     SetClientStatus("Client: stopped");
+    g_client_running.store(false);
 }
 
 } // namespace
 
 extern "C" void OnlineCtrClientStart(char* ram, const char* player_name)
 {
+    std::lock_guard<std::mutex> thread_lock(g_client_thread_mutex);
+    if (g_client_start_blocked)
+        return;
     {
         std::lock_guard<std::mutex> lock(g_config_mutex);
         g_client_game_addresses = g_configured_game_addresses;
@@ -1500,8 +1530,14 @@ extern "C" void OnlineCtrClientStart(char* ram, const char* player_name)
         SetClientStatus("Client: cannot start without game RAM");
         return;
     }
-    if (g_client_running.exchange(true))
+    if (g_client_running.load())
         return;
+    // The worker may have exited on its own (for example after ENet init
+    // failure). In that case running is already false, but std::thread is
+    // still joinable and must be joined before assigning a new worker.
+    if (g_client_thread.joinable())
+        g_client_thread.join();
+    g_client_running.store(true);
     g_client_thread = std::thread(AndroidClientMain, ram, std::string(player_name ? player_name : "Player"));
 }
 
@@ -1531,10 +1567,17 @@ extern "C" void OnlineCtrClientConfigure(const char* private_server_host, int pr
 
 extern "C" void OnlineCtrClientStop()
 {
-    if (!g_client_running.exchange(false))
-        return;
+    std::lock_guard<std::mutex> thread_lock(g_client_thread_mutex);
+    g_client_start_blocked = true;
+    g_client_running.store(false);
     if (g_client_thread.joinable())
         g_client_thread.join();
+}
+
+extern "C" void OnlineCtrClientEnableStart()
+{
+    std::lock_guard<std::mutex> thread_lock(g_client_thread_mutex);
+    g_client_start_blocked = false;
 }
 
 extern "C" const char* OnlineCtrClientGetStatus()

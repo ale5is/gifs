@@ -10,7 +10,7 @@ public final class TouchControlSettings {
     public static final String[] CONTROL_IDS = {
             "Move", "Up", "Down", "Left", "Right",
             "Triangle", "Circle", "Cross", "Square",
-            "L1", "L2", "R1", "R2", "Select", "Start"
+            "L1", "L2", "R1", "R2", "Select", "Start", "Menu"
     };
 
     public static final class Style {
@@ -37,8 +37,8 @@ public final class TouchControlSettings {
         TouchControlSettings result = new TouchControlSettings();
         for (String id : CONTROL_IDS) {
             Style style = new Style();
-            style.sizePercent = legacySize;
-            style.opacityPercent = legacyOpacity;
+            style.sizePercent = "Menu".equals(id) ? 100 : legacySize;
+            style.opacityPercent = "Menu".equals(id) ? 78 : legacyOpacity;
             if ("Move".equals(id)) {
                 style.offsetX = moveX; style.offsetY = moveY;
             } else if ("Triangle".equals(id) || "Circle".equals(id)

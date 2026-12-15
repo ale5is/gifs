@@ -14,13 +14,18 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <deque>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <cstring>
+#include <exception>
+#include <future>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -69,6 +74,14 @@
 #include "util/translation.h"
 #endif
 #include "util/window_info.h"
+#endif
+
+#ifndef ONLINECTR_DUCKSTATION_GPL
+namespace Host
+{
+void RunOnCoreThread(std::function<void()> function, bool block);
+void PumpMessagesOnCoreThread();
+}
 #endif
 
 #ifdef ONLINECTR_DUCKSTATION_GPL
@@ -197,12 +210,158 @@ int s_network_mode = 1;
 #ifdef ONLINECTR_DUCKSTATION_CORE_LINK
 std::thread s_core_thread;
 bool s_core_initialized = false;
-bool s_core_thread_stop_requested = false;
+std::atomic<bool> s_core_thread_stop_requested{false};
 std::string s_last_core_status = "not started";
 bool s_signal_handlers_installed = false;
 std::array<float, static_cast<size_t>(AnalogController::Button::Analog)> s_pad_button_state{};
 float s_pad_left_x = 0.0f;
 float s_pad_left_y = 0.0f;
+std::mutex s_pad_state_mutex;
+void AppendPersistentLog(const std::string& text);
+struct CPUThreadTask
+{
+  std::function<void()> function;
+  std::shared_ptr<std::promise<void>> completion;
+};
+std::mutex s_cpu_task_mutex;
+std::deque<CPUThreadTask> s_cpu_tasks;
+std::thread::id s_cpu_thread_id;
+bool s_cpu_thread_active = false;
+
+class CPUThreadRegistration
+{
+public:
+  CPUThreadRegistration()
+  {
+    std::lock_guard lock(s_cpu_task_mutex);
+    s_cpu_thread_id = std::this_thread::get_id();
+    s_cpu_thread_active = true;
+  }
+
+  ~CPUThreadRegistration()
+  {
+    std::deque<CPUThreadTask> abandoned;
+    {
+      std::lock_guard lock(s_cpu_task_mutex);
+      s_cpu_thread_active = false;
+      s_cpu_thread_id = {};
+      abandoned.swap(s_cpu_tasks);
+    }
+    const std::exception_ptr stopped = std::make_exception_ptr(
+        std::runtime_error("DuckStation CPU thread stopped before queued work was executed"));
+    for (CPUThreadTask& task : abandoned)
+    {
+      if (task.completion)
+      {
+        try { task.completion->set_exception(stopped); } catch (...) {}
+      }
+    }
+  }
+};
+
+#ifdef ONLINECTR_DUCKSTATION_GPL
+class CPUThreadShutdownGuard
+{
+public:
+  ~CPUThreadShutdownGuard() { System::Internal::CPUThreadShutdown(); }
+};
+#else
+class CoreThreadShutdownGuard
+{
+public:
+  ~CoreThreadShutdownGuard() { Core::CoreThreadShutdown(); }
+};
+#endif
+
+void QueueCPUThreadTask(std::function<void()> function, bool block)
+{
+  if (!function)
+    return;
+
+  bool run_inline = false;
+  std::shared_ptr<std::promise<void>> completion;
+  std::future<void> result;
+  {
+    std::lock_guard lock(s_cpu_task_mutex);
+    if (!s_cpu_thread_active || s_cpu_thread_id == std::this_thread::get_id())
+    {
+      run_inline = true;
+    }
+    else
+    {
+      if (block)
+      {
+        completion = std::make_shared<std::promise<void>>();
+        result = completion->get_future();
+      }
+      s_cpu_tasks.push_back({std::move(function), completion});
+    }
+  }
+
+  if (run_inline)
+  {
+    function();
+    return;
+  }
+
+  if (block)
+  {
+    try
+    {
+      result.get();
+    }
+    catch (const std::exception& e)
+    {
+      AppendPersistentLog(std::string("[!] DuckStation CPU-thread task failed: ") + e.what() + "\n");
+    }
+    catch (...)
+    {
+      AppendPersistentLog("[!] DuckStation CPU-thread task failed with an unknown exception\n");
+    }
+  }
+}
+
+void PumpCPUThreadTasks()
+{
+  for (;;)
+  {
+    CPUThreadTask task;
+    {
+      std::lock_guard lock(s_cpu_task_mutex);
+      if (s_cpu_tasks.empty())
+        return;
+      task = std::move(s_cpu_tasks.front());
+      s_cpu_tasks.pop_front();
+    }
+
+    try
+    {
+      task.function();
+      if (task.completion)
+        task.completion->set_value();
+    }
+    catch (...)
+    {
+      if (task.completion)
+      {
+        try { task.completion->set_exception(std::current_exception()); } catch (...) {}
+      }
+      else
+      {
+        AppendPersistentLog("[!] Queued DuckStation CPU-thread task threw an exception\n");
+      }
+    }
+  }
+}
+
+void RunOnEmulationThread(std::function<void()> function, bool block)
+{
+#ifdef ONLINECTR_DUCKSTATION_GPL
+  Host::RunOnCPUThread(std::move(function), block);
+#else
+  Host::RunOnCoreThread(std::move(function), block);
+#endif
+}
 #ifdef ONLINECTR_DUCKSTATION_GPL
 std::unique_ptr<MemorySettingsInterface> s_base_settings_interface;
 #endif
@@ -274,29 +433,28 @@ void AppendPersistentLog(const std::string& text)
   }
 }
 
-void SetPadBindState(u32 bind_index, float value)
-{
-#ifdef ONLINECTR_DUCKSTATION_CORE_LINK
-  Controller* controller = Pad::GetController(0);
-  if (!controller)
-    return;
-
-  controller->SetBindState(bind_index, value);
-#endif
-}
-
 void ApplyCachedPadState()
 {
 #ifdef ONLINECTR_DUCKSTATION_CORE_LINK
+  std::array<float, static_cast<size_t>(AnalogController::Button::Analog)> button_state{};
+  float left_x = 0.0f;
+  float left_y = 0.0f;
+  {
+    std::lock_guard lock(s_pad_state_mutex);
+    button_state = s_pad_button_state;
+    left_x = s_pad_left_x;
+    left_y = s_pad_left_y;
+  }
+
   Controller* controller = Pad::GetController(0);
   if (!controller)
     return;
 
-  for (u32 i = 0; i < static_cast<u32>(s_pad_button_state.size()); i++)
-    controller->SetBindState(i, s_pad_button_state[i]);
+  for (u32 i = 0; i < static_cast<u32>(button_state.size()); i++)
+    controller->SetBindState(i, button_state[i]);
 
-  const float x = std::clamp(s_pad_left_x, -1.0f, 1.0f);
-  const float y = std::clamp(s_pad_left_y, -1.0f, 1.0f);
+  const float x = std::clamp(left_x, -1.0f, 1.0f);
+  const float y = std::clamp(left_y, -1.0f, 1.0f);
   constexpr u32 half_axis_base = static_cast<u32>(AnalogController::Button::Count);
   controller->SetBindState(half_axis_base + static_cast<u32>(AnalogController::HalfAxis::LLeft),
                            x < -0.01f ? -x : 0.0f);
@@ -312,10 +470,14 @@ void ApplyCachedPadState()
 void ClearCachedPadState()
 {
 #ifdef ONLINECTR_DUCKSTATION_CORE_LINK
-  s_pad_button_state.fill(0.0f);
-  s_pad_left_x = 0.0f;
-  s_pad_left_y = 0.0f;
-  ApplyCachedPadState();
+  {
+    std::lock_guard lock(s_pad_state_mutex);
+    s_pad_button_state.fill(0.0f);
+    s_pad_left_x = 0.0f;
+    s_pad_left_y = 0.0f;
+  }
+  if (System::IsValid())
+    RunOnEmulationThread([]() { ApplyCachedPadState(); }, true);
 #endif
 }
 
@@ -325,8 +487,8 @@ void SetPadButtonState(int button, bool pressed)
   if (button < 0 || button >= static_cast<int>(AnalogController::Button::Analog))
     return;
 
+  std::lock_guard lock(s_pad_state_mutex);
   s_pad_button_state[static_cast<size_t>(button)] = pressed ? 1.0f : 0.0f;
-  SetPadBindState(static_cast<u32>(button), pressed ? 1.0f : 0.0f);
 #endif
 }
 
@@ -335,13 +497,9 @@ void SetPadAnalogState(float left_x, float left_y)
 #ifdef ONLINECTR_DUCKSTATION_CORE_LINK
   const float x = std::clamp(left_x, -1.0f, 1.0f);
   const float y = std::clamp(left_y, -1.0f, 1.0f);
+  std::lock_guard lock(s_pad_state_mutex);
   s_pad_left_x = x;
   s_pad_left_y = y;
-  constexpr u32 half_axis_base = static_cast<u32>(AnalogController::Button::Count);
-  SetPadBindState(half_axis_base + static_cast<u32>(AnalogController::HalfAxis::LLeft), x < -0.01f ? -x : 0.0f);
-  SetPadBindState(half_axis_base + static_cast<u32>(AnalogController::HalfAxis::LRight), x > 0.01f ? x : 0.0f);
-  SetPadBindState(half_axis_base + static_cast<u32>(AnalogController::HalfAxis::LUp), y < -0.01f ? -y : 0.0f);
-  SetPadBindState(half_axis_base + static_cast<u32>(AnalogController::HalfAxis::LDown), y > 0.01f ? y : 0.0f);
 #endif
 }
 
@@ -371,6 +529,7 @@ extern "C" void OnlineCtrClientStart(char* ram, const char* player_name);
 extern "C" void OnlineCtrClientConfigure(const char* private_server_host, int private_server_port, int network_mode,
                                           int game_region);
 extern "C" void OnlineCtrClientStop();
+extern "C" void OnlineCtrClientEnableStart();
 extern "C" const char* OnlineCtrClientGetStatus();
 
 void LogDuckError(const char* event, const Error& error)
@@ -408,7 +567,7 @@ void ConfigureBaseSettingsLocked(SettingsInterface& si)
   si.SetStringValue("GPU", "Renderer", Settings::GetRendererName(GetConfiguredRendererLocked()));
   si.SetBoolValue("GPU", "DisableShaderCache", true);
   si.SetBoolValue("GPU", "UseThread", false);
-  const int graphics_preset = std::clamp(s_graphics_preset, 0, 2);
+  const int graphics_preset = std::clamp(s_graphics_preset, 0, 4);
   si.SetIntValue("GPU", "ResolutionScale", graphics_preset + 1);
   si.SetStringValue("GPU", "TextureFilter", graphics_preset == 0 ? "Nearest" : "Bilinear");
   si.SetStringValue("GPU", "SpriteTextureFilter", graphics_preset == 0 ? "Nearest" : "Bilinear");
@@ -510,12 +669,6 @@ bool EnsureDuckStationCoreInitializedLocked()
   EmuFolders::LoadConfig(*s_base_settings_interface);
   EmuFolders::EnsureFoldersExist();
 
-  if (!System::Internal::CPUThreadInitialize(&error))
-  {
-    LogDuckError("System::Internal::CPUThreadInitialize", error);
-    System::Internal::ProcessShutdown();
-    return false;
-  }
 #else
   if (!Core::ProcessStartup(&error))
   {
@@ -535,12 +688,6 @@ bool EnsureDuckStationCoreInitializedLocked()
     ConfigureBaseSettingsLocked(*Core::GetBaseSettingsLayer());
   }
 
-  if (!Core::CoreThreadInitialize(true, &error))
-  {
-    LogDuckError("Core::CoreThreadInitialize", error);
-    Core::ProcessShutdown();
-    return false;
-  }
 #endif
 
   s_core_initialized = true;
@@ -556,14 +703,15 @@ void ShutdownDuckStationCoreLocked()
     return;
 
   if (System::IsValidOrInitializing())
-    System::ShutdownSystem(false);
+    RunOnEmulationThread([]() {
+      if (System::IsValidOrInitializing())
+        System::ShutdownSystem(false);
+    }, true);
 
 #ifdef ONLINECTR_DUCKSTATION_GPL
-  System::Internal::CPUThreadShutdown();
   System::Internal::ProcessShutdown();
   s_base_settings_interface.reset();
 #else
-  Core::CoreThreadShutdown();
   Core::ProcessShutdown();
 #endif
   s_core_initialized = false;
@@ -743,6 +891,7 @@ void ApplyGasmoxianLanguageFrame()
 
 void CoreThreadMain(std::string game_path, std::string bios_path, std::string player_name)
 {
+  CPUThreadRegistration cpu_thread_registration;
   GPURenderer boot_renderer = GPURenderer::Software;
   bool fast_boot = true;
   bool fullscreen = true;
@@ -763,6 +912,24 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
     game_region = s_game_region;
   }
 
+#ifdef ONLINECTR_DUCKSTATION_GPL
+  Error cpu_thread_error;
+  if (!System::Internal::CPUThreadInitialize(&cpu_thread_error))
+  {
+    LogDuckError("System::Internal::CPUThreadInitialize", cpu_thread_error);
+    return;
+  }
+  CPUThreadShutdownGuard cpu_thread_shutdown_guard;
+#else
+  Error core_thread_error;
+  if (!Core::CoreThreadInitialize(true, &core_thread_error))
+  {
+    LogDuckError("Core::CoreThreadInitialize", core_thread_error);
+    return;
+  }
+  CoreThreadShutdownGuard core_thread_shutdown_guard;
+#endif
+
   Error error;
   s_gasmoxian_language_runtime = {};
   SystemBootParameters boot_params(std::move(game_path));
@@ -775,6 +942,8 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   if (!System::BootSystem(std::move(boot_params), &error))
   {
     LogDuckError("System::BootSystem", error);
+    if (System::IsValid())
+      System::ShutdownSystem(false);
     return;
   }
 
@@ -796,6 +965,16 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "DuckStation booted. Entering execute loop.");
   while (!s_core_thread_stop_requested && System::IsValid())
   {
+    // The CPU thread also services queued host work while the emulation is
+    // paused. UI-thread pause/resume/shutdown requests must never touch GPU/SPU
+    // state directly from Android's main thread.
+#ifdef ONLINECTR_DUCKSTATION_GPL
+    Host::PumpMessagesOnCPUThread();
+#else
+    Host::PumpMessagesOnCoreThread();
+#endif
+    if (!System::IsValid())
+      break;
 #ifdef ONLINECTR_DUCKSTATION_CORE_LINK
     g_settings.display_show_fps = s_show_fps.load(std::memory_order_relaxed);
 #endif
@@ -824,7 +1003,12 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
   }
   if (s_last_core_status.rfind("System::Execute threw", 0) != 0)
     s_last_core_status = s_core_thread_stop_requested ? "core thread stopped by request" : "core execution ended";
+  // Stop the network worker before guest RAM is released, then match
+  // DuckStation's normal EmuThread teardown by shutting the active system
+  // down on its CPU thread before CPUThreadShutdown.
   OnlineCtrClientStop();
+  if (System::IsValid())
+    System::ShutdownSystem(false);
   __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "DuckStation core thread ended: %s", s_last_core_status.c_str());
   AppendPersistentLog(std::string("[!] DuckStation native core thread ended: ") + s_last_core_status + "\n");
 }
@@ -837,13 +1021,20 @@ void CoreThreadMain(std::string game_path, std::string bios_path, std::string pl
 
 void Y_OnAssertFailed(const char* message, const char* function, const char* file, unsigned line)
 {
-  __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "DuckStation assert: %s in %s (%s:%u)", message, function, file,
-                      line);
+  const std::string diagnostic = std::string("[!] DuckStation assert: ") + (message ? message : "(no message)") +
+                                 " in " + (function ? function : "(unknown function)") + " (" +
+                                 (file ? file : "(unknown file)") + ":" + std::to_string(line) + ")\n";
+  __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "%s", diagnostic.c_str());
+  AppendPersistentLog(diagnostic);
 }
 
 [[noreturn]] void Y_OnPanicReached(const char* message, const char* function, const char* file, unsigned line)
 {
-  __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "DuckStation panic: %s in %s (%s:%u)", message, function, file, line);
+  const std::string diagnostic = std::string("[!] DuckStation panic: ") + (message ? message : "(no message)") +
+                                 " in " + (function ? function : "(unknown function)") + " (" +
+                                 (file ? file : "(unknown file)") + ":" + std::to_string(line) + ")\n";
+  __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "%s", diagnostic.c_str());
+  AppendPersistentLog(diagnostic);
   std::abort();
 }
 
@@ -1524,8 +1715,9 @@ void ReportErrorAsync(std::string_view title, std::string_view message)
 }
 void ReportFatalError(std::string_view title, std::string_view message)
 {
-  __android_log_print(ANDROID_LOG_FATAL, LOG_TAG, "DuckStation fatal: %.*s - %.*s", static_cast<int>(title.size()),
-                      title.data(), static_cast<int>(message.size()), message.data());
+  const std::string diagnostic = "[!] DuckStation fatal: " + std::string(title) + " - " + std::string(message) + "\n";
+  __android_log_print(ANDROID_LOG_FATAL, LOG_TAG, "%s", diagnostic.c_str());
+  AppendPersistentLog(diagnostic);
   std::abort();
 }
 #ifdef ONLINECTR_DUCKSTATION_GPL
@@ -1534,8 +1726,13 @@ void RunOnCPUThread(std::function<void()> function, bool block)
 void RunOnCoreThread(std::function<void()> function, bool block)
 #endif
 {
+#ifdef ONLINECTR_DUCKSTATION_CORE_LINK
+  if (function)
+    QueueCPUThreadTask(std::move(function), block);
+#else
   if (function)
     function();
+#endif
 }
 #ifndef ONLINECTR_DUCKSTATION_GPL
 void ConfirmMessageAsync(std::string_view title, std::string_view message, ConfirmMessageAsyncCallback callback,
@@ -1605,9 +1802,21 @@ void OnSystemUndoStateAvailabilityChanged(bool available, u64 timestamp) {}
 void OnMediaCaptureStarted() {}
 void OnMediaCaptureStopped() {}
 #ifdef ONLINECTR_DUCKSTATION_GPL
-void PumpMessagesOnCPUThread() {}
+void PumpMessagesOnCPUThread()
+{
+#ifdef ONLINECTR_DUCKSTATION_CORE_LINK
+  PumpCPUThreadTasks();
+  ApplyCachedPadState();
+#endif
+}
 #else
-void PumpMessagesOnCoreThread() {}
+void PumpMessagesOnCoreThread()
+{
+#ifdef ONLINECTR_DUCKSTATION_CORE_LINK
+  PumpCPUThreadTasks();
+  ApplyCachedPadState();
+#endif
+}
 #endif
 void RequestResizeHostDisplay(s32 width, s32 height) {}
 #ifndef ONLINECTR_DUCKSTATION_GPL
@@ -1774,13 +1983,18 @@ Java_com_onlinectr_launcher_duckstation_DuckStationBridge_bootGame(JNIEnv* env, 
 #ifdef ONLINECTR_DUCKSTATION_CORE_LINK
   if (s_core_thread.joinable())
   {
-    s_core_thread_stop_requested = true;
+    OnlineCtrClientStop();
     if (System::IsValidOrInitializing())
-      System::ShutdownSystem(false);
+      RunOnEmulationThread([]() {
+        if (System::IsValidOrInitializing())
+          System::ShutdownSystem(false);
+      }, true);
+    s_core_thread_stop_requested = true;
     lock.unlock();
     s_core_thread.join();
     lock.lock();
   }
+  OnlineCtrClientEnableStart();
   s_core_thread_stop_requested = false;
   s_core_thread = std::thread(CoreThreadMain, s_game_path, s_bios_path, s_player_name);
 #endif
@@ -1820,7 +2034,7 @@ Java_com_onlinectr_launcher_duckstation_DuckStationBridge_configure(JNIEnv* env,
   s_show_touch_controls = show_touch_controls == JNI_TRUE;
   s_game_language.store(std::clamp(static_cast<int>(game_language), 0, 4), std::memory_order_relaxed);
   s_game_region = static_cast<int>(game_region);
-  s_graphics_preset = std::clamp(static_cast<int>(graphics_preset), 0, 2);
+  s_graphics_preset = std::clamp(static_cast<int>(graphics_preset), 0, 4);
   s_show_fps.store(show_fps == JNI_TRUE, std::memory_order_relaxed);
   s_control_bindings = JStringToString(env, control_bindings);
 
@@ -1853,10 +2067,19 @@ Java_com_onlinectr_launcher_duckstation_DuckStationBridge_setAudioOutputVolume(J
   const u32 volume = static_cast<u32>(std::clamp(static_cast<int>(volume_percent), 0, 200));
   std::lock_guard lock(s_state_mutex);
   s_game_audio_volume = static_cast<int>(volume);
-  g_settings.audio_output_volume = volume;
-  g_settings.audio_fast_forward_volume = volume;
   if (System::IsValid())
-    System::UpdateVolume();
+  {
+    RunOnEmulationThread([volume]() {
+      g_settings.audio_output_volume = volume;
+      g_settings.audio_fast_forward_volume = volume;
+      System::UpdateVolume();
+    }, true);
+  }
+  else
+  {
+    g_settings.audio_output_volume = volume;
+    g_settings.audio_fast_forward_volume = volume;
+  }
   AppendPersistentLog("DuckStation game audio output volume set to " + std::to_string(volume) + "%\n");
 #endif
 }
@@ -1875,9 +2098,12 @@ Java_com_onlinectr_launcher_duckstation_DuckStationBridge_stop(JNIEnv*, jclass)
 #ifdef ONLINECTR_DUCKSTATION_CORE_LINK
   ClearCachedPadState();
   OnlineCtrClientStop();
-  s_core_thread_stop_requested = true;
   if (System::IsValidOrInitializing())
-    System::ShutdownSystem(false);
+    RunOnEmulationThread([]() {
+      if (System::IsValidOrInitializing())
+        System::ShutdownSystem(false);
+    }, true);
+  s_core_thread_stop_requested = true;
   if (s_core_thread.joinable())
   {
     lock.unlock();
@@ -1909,11 +2135,11 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_onlinectr_launcher_duckstation_DuckStationBridge_pause(JNIEnv*, jclass)
 {
   std::lock_guard lock(s_state_mutex);
-  s_paused = true;
 #ifdef ONLINECTR_DUCKSTATION_CORE_LINK
   if (System::IsValid() && !System::IsPaused())
-    System::PauseSystem(true);
+    RunOnEmulationThread([]() { System::PauseSystem(true); }, true);
 #endif
+  s_paused = true;
   LogStateLocked("pause");
 }
 
@@ -1921,11 +2147,11 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_onlinectr_launcher_duckstation_DuckStationBridge_resume(JNIEnv*, jclass)
 {
   std::lock_guard lock(s_state_mutex);
-  s_paused = false;
 #ifdef ONLINECTR_DUCKSTATION_CORE_LINK
   if (System::IsValid() && System::IsPaused())
-    System::PauseSystem(false);
+    RunOnEmulationThread([]() { System::PauseSystem(false); }, true);
 #endif
+  s_paused = false;
   LogStateLocked("resume");
 }
 
@@ -1936,9 +2162,12 @@ Java_com_onlinectr_launcher_duckstation_DuckStationBridge_shutdown(JNIEnv*, jcla
 #ifdef ONLINECTR_DUCKSTATION_CORE_LINK
   ClearCachedPadState();
   OnlineCtrClientStop();
-  s_core_thread_stop_requested = true;
   if (System::IsValidOrInitializing())
-    System::ShutdownSystem(false);
+    RunOnEmulationThread([]() {
+      if (System::IsValidOrInitializing())
+        System::ShutdownSystem(false);
+    }, true);
+  s_core_thread_stop_requested = true;
   if (s_core_thread.joinable())
   {
     lock.unlock();

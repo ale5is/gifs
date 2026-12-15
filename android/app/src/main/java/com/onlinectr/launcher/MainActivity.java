@@ -104,7 +104,7 @@ public final class MainActivity extends Activity {
     private OnlineCtrUpdater updater;
     private MediaPlayer menuMusicPlayer;
     private ObjectAnimator logoAnimator;
-    private ImageButton muteMusicButton;
+    private ImageButton gameVolumeButton;
     private int rootBasePadding;
     private volatile boolean skipNextUpdateDownload;
     private boolean checkedPreviousDuckStationState;
@@ -123,48 +123,7 @@ public final class MainActivity extends Activity {
 
     private String tr(String english, String spanish) {
         String language = settings == null ? "es" : settings.language;
-        if ("en".equals(language)) return english;
-        if ("es".equals(language)) return spanish;
-        String[][] translations = {
-                {"Options", "Opzioni", "Opções", "خيارات", "Optionen", "オプション"},
-                {"Start", "Avvia", "Iniciar", "ابدأ", "Starten", "開始"},
-                {"Exit", "Esci", "Sair", "خروج", "Beenden", "終了"},
-                {"Player Name:", "Nome giocatore:", "Nome do jogador:", "اسم اللاعب:", "Spielername:", "プレイヤー名:"},
-                {"Touch Movement:", "Movimento touch:", "Movimento tátil:", "حركة اللمس:", "Touch-Steuerung:", "タッチ操作:"},
-                {"Application language:", "Lingua dell'app:", "Idioma do aplicativo:", "لغة التطبيق:", "App-Sprache:", "アプリの言語:"},
-                {"Show touch controls", "Mostra controlli touch", "Mostrar controles táteis", "إظهار عناصر التحكم باللمس", "Touch-Steuerung anzeigen", "タッチ操作を表示"},
-                {"Configure touch controls", "Configura controlli touch", "Configurar controles táteis", "إعداد عناصر التحكم باللمس", "Touch-Steuerung konfigurieren", "タッチ操作を設定"},
-                {"Fast Boot", "Avvio rapido", "Inicialização rápida", "تشغيل سريع", "Schnellstart", "高速起動"},
-                {"Fullscreen", "Schermo intero", "Tela cheia", "ملء الشاشة", "Vollbild", "全画面"},
-                {"Gasmoxian Settings", "Impostazioni Gasmoxian", "Configurações Gasmoxian", "إعدادات Gasmoxian", "Gasmoxian-Einstellungen", "Gasmoxian設定"},
-                {"Save and Close", "Salva e chiudi", "Salvar e fechar", "حفظ وإغلاق", "Speichern und schließen", "保存して閉じる"},
-                {"Cancel", "Annulla", "Cancelar", "إلغاء", "Abbrechen", "キャンセル"},
-                {"Button size", "Dimensione pulsanti", "Tamanho dos botões", "حجم الأزرار", "Tastengröße", "ボタンサイズ"},
-                {"Button opacity", "Opacità pulsanti", "Opacidade dos botões", "شفافية الأزرار", "Tastendeckkraft", "ボタンの不透明度"},
-                {"Touch controls", "Controlli touch", "Controles táteis", "عناصر التحكم باللمس", "Touch-Steuerung", "タッチ操作"},
-                {"Save", "Salva", "Salvar", "حفظ", "Speichern", "保存"},
-                {"Close", "Chiudi", "Fechar", "إغلاق", "Schließen", "閉じる"},
-                {"Private Server", "Server privato", "Servidor privado", "خادم خاص", "Privater Server", "プライベートサーバー"},
-                {"Credits", "Crediti", "Créditos", "الاعتمادات", "Mitwirkende", "クレジット"},
-                {"The selected language is also applied to the game. Arabic and Japanese follow the PC launcher and use English in-game.",
-                        "La lingua selezionata viene applicata anche al gioco. Arabo e giapponese seguono il launcher PC e usano l'inglese nel gioco.",
-                        "O idioma selecionado também é aplicado ao jogo. Árabe e japonês seguem o launcher de PC e usam inglês no jogo.",
-                        "يتم تطبيق اللغة المحددة على اللعبة أيضًا. يتبع العربية واليابانية مشغل الكمبيوتر ويستخدمان الإنجليزية داخل اللعبة.",
-                        "Die ausgewählte Sprache wird auch im Spiel verwendet. Arabisch und Japanisch folgen dem PC-Launcher und nutzen Englisch im Spiel.",
-                        "選択した言語はゲームにも適用されます。アラビア語と日本語はPCランチャーと同様にゲーム内では英語になります。"}
-        };
-        String[] keys = {"Options", "Start", "Exit", "Player Name:", "Touch Movement:", "Application language:",
-                "Show touch controls", "Configure touch controls", "Fast Boot", "Fullscreen", "Gasmoxian Settings",
-                "Save and Close", "Cancel", "Button size", "Button opacity", "Touch controls", "Save", "Close", "Private Server", "Credits",
-                "The selected language is also applied to the game. Arabic and Japanese follow the PC launcher and use English in-game."};
-        for (int i = 0; i < keys.length; i++) {
-            if (keys[i].equals(english)) {
-                int languageIndex = "it".equals(language) ? 0 : "pt".equals(language) ? 1
-                        : "ar".equals(language) ? 2 : "de".equals(language) ? 3 : 4;
-                return translations[i][languageIndex];
-            }
-        }
-        return english;
+        return LauncherLocalizer.translate(language, english, spanish);
     }
 
     @Override
@@ -280,22 +239,19 @@ public final class MainActivity extends Activity {
         super.onResume();
         getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE).edit()
                 .putBoolean(DUCKSTATION_PRESERVE_LOG_ON_RETURN, false).apply();
-        syncMenuMusicMutedFromPrefs();
-        updateMuteMusicButton();
+        updateGameVolumeButton();
         showCapturedCrashIfAny();
         startMenuMusic();
     }
 
     @Override
     protected void onPause() {
-        saveMenuMusicMuted();
         pauseMenuMusic();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
-        saveMenuMusicMuted();
         releaseMenuMusic();
         if (logoAnimator != null) {
             logoAnimator.cancel();
@@ -360,18 +316,18 @@ public final class MainActivity extends Activity {
         privateParams.setMargins(dp(6), dp(6), 0, 0);
         headerFrame.addView(privateServer, privateParams);
 
-        muteMusicButton = new ImageButton(this);
-        muteMusicButton.setContentDescription(tr("Mute music track", "Silenciar música"));
-        muteMusicButton.setImageResource(getResources().getIdentifier("ic_megaphone", "drawable", getPackageName()));
-        muteMusicButton.setBackgroundResource(getResources().getIdentifier("log_action_button", "drawable", getPackageName()));
-        muteMusicButton.setPadding(dp(9), dp(9), dp(9), dp(9));
-        muteMusicButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        muteMusicButton.setOnClickListener(view -> toggleMenuMusicMute());
-        FrameLayout.LayoutParams muteParams = new FrameLayout.LayoutParams(dp(48), dp(48));
-        muteParams.gravity = Gravity.TOP | Gravity.END;
-        muteParams.setMargins(0, dp(6), dp(6), 0);
-        headerFrame.addView(muteMusicButton, muteParams);
-        updateMuteMusicButton();
+        gameVolumeButton = new ImageButton(this);
+        gameVolumeButton.setContentDescription(tr("Game volume", "Volumen del juego"));
+        gameVolumeButton.setImageResource(getResources().getIdentifier("ic_volume", "drawable", getPackageName()));
+        gameVolumeButton.setBackgroundResource(getResources().getIdentifier("log_action_button", "drawable", getPackageName()));
+        gameVolumeButton.setPadding(dp(9), dp(9), dp(9), dp(9));
+        gameVolumeButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        gameVolumeButton.setOnClickListener(view -> showGameVolumeDialog());
+        FrameLayout.LayoutParams volumeParams = new FrameLayout.LayoutParams(dp(48), dp(48));
+        volumeParams.gravity = Gravity.TOP | Gravity.END;
+        volumeParams.setMargins(0, dp(6), dp(6), 0);
+        headerFrame.addView(gameVolumeButton, volumeParams);
+        updateGameVolumeButton();
 
         logsText = new TextView(this);
         logsText.setTextColor(Color.WHITE);
@@ -497,7 +453,7 @@ public final class MainActivity extends Activity {
     }
 
     private void startMenuMusic() {
-        if (settings == null || settings.menuMusicMuted) {
+        if (settings == null) {
             return;
         }
         try {
@@ -535,46 +491,45 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void toggleMenuMusicMute() {
-        settings.menuMusicMuted = !settings.menuMusicMuted;
-        saveMenuMusicMuted();
-        if (settings.menuMusicMuted) {
-            pauseMenuMusic();
-        } else {
-            startMenuMusic();
-        }
-        updateMuteMusicButton();
+    private void updateGameVolumeButton() {
+        if (gameVolumeButton == null) return;
+        int volume = getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE).getInt("game_audio_volume", 100);
+        gameVolumeButton.setContentDescription(tr("Game volume", "Volumen del juego") + ": " + volume + "%");
+        gameVolumeButton.setColorFilter(volume == 0 ? 0xFFFF7777 : 0xFFFFFFFF);
     }
 
-    private void syncMenuMusicMutedFromPrefs() {
-        if (settings == null) {
-            return;
-        }
-        settings.menuMusicMuted = getSharedPreferences(LauncherSettings.PREFS, MODE_PRIVATE)
-                .getBoolean(LauncherSettings.KEY_MENU_MUSIC_MUTED, settings.menuMusicMuted);
-    }
-
-    private void saveMenuMusicMuted() {
-        if (settings == null) {
-            return;
-        }
-        getSharedPreferences(LauncherSettings.PREFS, MODE_PRIVATE)
-                .edit()
-                .putBoolean(LauncherSettings.KEY_MENU_MUSIC_MUTED, settings.menuMusicMuted)
-                .apply();
-    }
-
-    private void updateMuteMusicButton() {
-        if (muteMusicButton == null || settings == null) {
-            return;
-        }
-        if (settings.menuMusicMuted) {
-            muteMusicButton.setColorFilter(0xFFFF3B30);
-            muteMusicButton.setContentDescription(tr("Music track muted", "Música silenciada"));
-        } else {
-            muteMusicButton.setColorFilter(0xFFFFFFFF);
-            muteMusicButton.setContentDescription(tr("Mute music track", "Silenciar música"));
-        }
+    private void showGameVolumeDialog() {
+        android.content.SharedPreferences audioPrefs = getSharedPreferences(DUCKSTATION_PREFS, MODE_PRIVATE);
+        int currentVolume = Math.max(0, Math.min(200, audioPrefs.getInt("game_audio_volume", 100)));
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(22), dp(12), dp(22), dp(8));
+        TextView value = label(tr("Game volume", "Volumen del juego") + ": " + currentVolume + "%");
+        content.addView(value);
+        content.addView(label(tr("Volume changes are saved and applied the next time the game starts.",
+                "El volumen se guarda y se aplica la próxima vez que inicies el juego.")));
+        SeekBar slider = new SeekBar(this);
+        slider.setMax(200);
+        slider.setProgress(currentVolume);
+        slider.setContentDescription(tr("Game volume", "Volumen del juego"));
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) {
+                    audioPrefs.edit().putInt("game_audio_volume", progress).apply();
+                    audioPrefs.edit().putInt("game_audio_volume_before_mute", progress > 0 ? progress : 100).apply();
+                    updateGameVolumeButton();
+                }
+                value.setText(tr("Game volume", "Volumen del juego") + ": " + progress + "%");
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        content.addView(slider);
+        new AlertDialog.Builder(this)
+                .setTitle(tr("Game volume", "Volumen del juego"))
+                .setView(content)
+                .setPositiveButton(tr("Done", "Listo"), null)
+                .show();
     }
 
     private void showSettingsDialog() {
@@ -592,7 +547,9 @@ public final class MainActivity extends Activity {
         layout.addView(label(tr("Mod:", "Mod:")));
         layout.addView(label("Gasmoxian"));
 
-        Spinner touchMovement = spinner("D-Pad", "Analog Stick");
+        Spinner touchMovement = new Spinner(this);
+        String[] touchModeLabels = {tr("D-Pad", "Cruceta"), tr("Analog Stick", "Stick analógico")};
+        touchMovement.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, touchModeLabels));
         touchMovement.setSelection("Analog Stick".equals(settings.touchControlMode) ? 1 : 0);
         touchMovement.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
@@ -614,7 +571,29 @@ public final class MainActivity extends Activity {
         String[] languageCodes = {"en", "es", "it", "pt", "ar", "de", "ja"};
         String[] languageNames = {"English", "Español", "Italiano", "Português", "العربية", "Deutsch", "日本語"};
         Spinner language = new Spinner(this);
-        language.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, languageNames));
+        language.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        ArrayAdapter<String> languageAdapter = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_item, languageNames) {
+            private View alignLanguageRow(View row) {
+                if (row instanceof TextView) {
+                    TextView text = (TextView) row;
+                    text.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+                    text.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+                    text.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+                }
+                return row;
+            }
+
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                return alignLanguageRow(super.getView(position, convertView, parent));
+            }
+
+            @Override public View getDropDownView(int position, View convertView, ViewGroup parent) {
+                return alignLanguageRow(super.getDropDownView(position, convertView, parent));
+            }
+        };
+        languageAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        language.setAdapter(languageAdapter);
         int selectedLanguage = 0;
         for (int i = 0; i < languageCodes.length; i++) if (languageCodes[i].equals(settings.language)) selectedLanguage = i;
         language.setSelection(selectedLanguage);
@@ -625,11 +604,15 @@ public final class MainActivity extends Activity {
         layout.addView(label(tr("Detected game region", "Región detectada del juego") + ": " + gameRegionLabel()));
 
         Spinner graphicsQuality = new Spinner(this);
-        String[] graphicsPresets = "es".equals(settings.language)
-                ? new String[]{"Rendimiento (1x)", "Equilibrado (2x)", "Alta calidad (3x)"}
-                : new String[]{"Performance (1x)", "Balanced (2x)", "High quality (3x)"};
+        String[] graphicsPresets = {
+                tr("Performance (1x)", "Rendimiento (1x)"),
+                tr("Balanced (2x)", "Equilibrado (2x)"),
+                tr("High quality (3x)", "Alta calidad (3x)"),
+                tr("Very high quality (4x)", "Calidad muy alta (4x)"),
+                tr("Ultra quality (5x)", "Calidad ultra (5x)")
+        };
         graphicsQuality.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, graphicsPresets));
-        graphicsQuality.setSelection(Math.max(0, Math.min(2, settings.graphicsPreset)));
+        graphicsQuality.setSelection(Math.max(0, Math.min(4, settings.graphicsPreset)));
         layout.addView(label(tr("Graphics quality", "Calidad gráfica")));
         layout.addView(graphicsQuality);
         layout.addView(label(tr("Higher quality increases GPU and memory use. Applied on next game start.",
@@ -711,7 +694,7 @@ public final class MainActivity extends Activity {
                     if (!languageCommitted || !settings.language.equals(persistedLanguage)) {
                         log("Unable to persist application language. Requested=" + settings.language
                                 + ", stored=" + persistedLanguage, true);
-                        Toast.makeText(this, "Could not save application language", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, tr("Could not save application language", "No se pudo guardar el idioma de la aplicación"), Toast.LENGTH_LONG).show();
                         settings.language = previousLanguage;
                         return;
                     }
@@ -821,7 +804,8 @@ public final class MainActivity extends Activity {
         page.setGravity(Gravity.TOP);
         page.setPadding(dp(18), dp(18), dp(18), dp(14));
         page.setBackgroundColor(Color.rgb(6, 29, 18));
-        TextView title = label(tr("Control settings", "Configuración del control") + " · " + controlId);
+        String controlName = "Menu".equals(controlId) ? tr("Game menu button", "Botón del menú del juego") : controlId;
+        TextView title = label(tr("Control settings", "Configuración del control") + " · " + controlName);
         title.setTextSize(18);
         page.addView(title);
         page.addView(label(tr("Drag the control in the preview to change its position. Size and opacity apply only to this control.",
@@ -988,10 +972,11 @@ public final class MainActivity extends Activity {
                         + "Penta3\n"
                         + "Anzu\n"
                         + "Anfrost\n\n"
-                        + "Creator of this whole launcher for Android\n"
+                        + tr("Creator of this whole launcher for Android", "Creador de todo este launcher para Android") + "\n"
                         + "BannedPenta AKA Jan Michael 🇵🇷\n\n"
-                        + "I ported this with an AI (Codex GPT 5.5). The people listed above me are the real MVPs and GOATs for creating the actual Gasmoxian project. AI cannot do that by itself.\n\n"
-                        + "The track heard in this UI was also made by me, BannedPenta.");
+                        + tr("I ported this with an AI (Codex GPT 5.5). The people listed above me are the real MVPs and GOATs for creating the actual Gasmoxian project. AI cannot do that by itself.",
+                        "Hice este port con ayuda de una IA (Codex GPT 5.5). Las personas mencionadas arriba son quienes realmente hicieron posible el proyecto Gasmoxian. La IA no podría hacerlo por sí sola.") + "\n\n"
+                        + tr("The track heard in this UI was also made by me, BannedPenta.", "La música que se escucha en esta interfaz también fue creada por mí, BannedPenta."));
 
         ScrollView scrollView = new ScrollView(this);
         scrollView.setBackgroundColor(Color.rgb(6, 29, 18));
@@ -1042,7 +1027,7 @@ public final class MainActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
-        intent.putExtra(Intent.EXTRA_TITLE, "Select CTR .bin or .cue");
+        intent.putExtra(Intent.EXTRA_TITLE, tr("Select CTR .bin or .cue", "Seleccionar .bin o .cue de CTR"));
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
                 "application/octet-stream",
                 "application/x-cue",
@@ -1057,7 +1042,7 @@ public final class MainActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
-        intent.putExtra(Intent.EXTRA_TITLE, "Select PS1 BIOS .bin");
+        intent.putExtra(Intent.EXTRA_TITLE, tr("Select PS1 BIOS .bin", "Seleccionar BIOS de PS1 .bin"));
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
                 "application/octet-stream",
                 "application/bin"
@@ -1089,7 +1074,7 @@ public final class MainActivity extends Activity {
                 } catch (SecurityException ignored) {
                 }
                 settings.save(this);
-                Toast.makeText(this, "CTR disc accepted", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, tr("CTR disc accepted", "Disco de CTR aceptado"), Toast.LENGTH_SHORT).show();
                 log("CTR ROM selected: " + selectedRomLabel());
             } catch (Exception exception) {
                 showStartError("CTR ROM Not Accepted", exception.getMessage());
@@ -1105,7 +1090,7 @@ public final class MainActivity extends Activity {
                 if (settingsBiosPathText != null) {
                     settingsBiosPathText.setText(selectedBiosLabel());
                 }
-                Toast.makeText(this, "PS1 BIOS accepted", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, tr("PS1 BIOS accepted", "BIOS de PS1 aceptada"), Toast.LENGTH_SHORT).show();
                 log("PS1 BIOS selected: " + selectedBiosLabel());
             } catch (Exception exception) {
                 showStartError("BIOS Not Accepted", exception.getMessage());
@@ -1193,11 +1178,12 @@ public final class MainActivity extends Activity {
 
     private void promptForUpdate(OnlineCtrUpdater.UpdateInfo updateInfo) {
         runOnUiThread(() -> new AlertDialog.Builder(this)
-                .setTitle(updateInfo.label + " Update Available")
-                .setMessage("Local version: " + updateInfo.localVersion + "\nOnline version: " + updateInfo.currentVersion
-                        + "\n\nDownload this update before patching?")
-                .setPositiveButton("Update", (dialog, which) -> launchGame(true))
-                .setNegativeButton("Skip", (dialog, which) -> {
+                .setTitle(updateInfo.label + " " + tr("Update Available", "Actualización disponible"))
+                .setMessage(tr("Local version:", "Versión local:") + " " + updateInfo.localVersion + "\n"
+                        + tr("Online version:", "Versión en línea:") + " " + updateInfo.currentVersion
+                        + "\n\n" + tr("Download this update before patching?", "¿Descargar esta actualización antes de aplicar el parche?"))
+                .setPositiveButton(tr("Update", "Actualizar"), (dialog, which) -> launchGame(true))
+                .setNegativeButton(tr("Skip", "Omitir"), (dialog, which) -> {
                     skipNextUpdateDownload = true;
                     launchGame(true);
                 })
@@ -1738,11 +1724,14 @@ public final class MainActivity extends Activity {
     private void showStartError(String title, String message) {
         String safeTitle = title == null || title.isEmpty() ? "Start Failed" : title;
         String safeMessage = message == null || message.isEmpty() ? "The launcher could not start the game." : message;
-        log(safeTitle + ": " + safeMessage.replace('\n', ' '), true);
+        String language = settings == null ? "es" : settings.language;
+        String displayTitle = LauncherLocalizer.translate(language, safeTitle, safeTitle);
+        String displayMessage = LauncherLocalizer.translate(language, safeMessage, safeMessage);
+        log(displayTitle + ": " + displayMessage.replace('\n', ' '), true);
         runOnUiThread(() -> new AlertDialog.Builder(this)
-                .setTitle(safeTitle)
-                .setMessage(safeMessage)
-                .setPositiveButton("OK", null)
+                .setTitle(displayTitle)
+                .setMessage(displayMessage)
+                .setPositiveButton(tr("OK", "Aceptar"), null)
                 .show());
     }
 
@@ -1874,7 +1863,7 @@ public final class MainActivity extends Activity {
     private void copyLogToClipboard() {
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard == null) {
-            Toast.makeText(this, "Clipboard unavailable", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("Clipboard unavailable", "Portapapeles no disponible"), Toast.LENGTH_SHORT).show();
             return;
         }
         String logText = CrashReporter.readLog(this);
@@ -1882,7 +1871,7 @@ public final class MainActivity extends Activity {
             logText = logsText.getText().toString();
         }
         clipboard.setPrimaryClip(ClipData.newPlainText("Gasmoxian log", logText));
-        Toast.makeText(this, "Log copied", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, tr("Log copied", "Registro copiado"), Toast.LENGTH_SHORT).show();
     }
 
     private void exportLogToStorage() {
@@ -1891,16 +1880,16 @@ public final class MainActivity extends Activity {
             logText = logsText.getText().toString();
         }
         if (logText.isEmpty()) {
-            Toast.makeText(this, "Log is empty", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("Log is empty", "El registro está vacío"), Toast.LENGTH_SHORT).show();
             return;
         }
 
         try {
             String location = exportLogToDownloads(logText);
-            Toast.makeText(this, "Log exported to " + location, Toast.LENGTH_LONG).show();
+            Toast.makeText(this, tr("Log exported to", "Registro exportado a") + " " + location, Toast.LENGTH_LONG).show();
         } catch (Exception exception) {
             log("Downloads export failed: " + exception.getMessage(), true);
-            Toast.makeText(this, "Export failed: " + exception.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, tr("Export failed", "Error al exportar") + ": " + exception.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 

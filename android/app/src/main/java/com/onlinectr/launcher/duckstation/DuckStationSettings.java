@@ -56,7 +56,7 @@ final class DuckStationSettings {
                 : "de".equals(selectedLanguage) ? 4 : 0;
         settings.gameRegion = context.getSharedPreferences("onlinectr_settings", Context.MODE_PRIVATE)
                 .getInt("game_region", -1);
-        settings.graphicsPreset = Math.max(0, Math.min(2, prefs.getInt("graphics_preset", 1)));
+        settings.graphicsPreset = Math.max(0, Math.min(4, prefs.getInt("graphics_preset", 1)));
         settings.fastBoot = prefs.getBoolean("fast_boot", true);
         settings.fullscreen = prefs.getBoolean("fullscreen", true);
         settings.stretchDisplay = prefs.getBoolean("stretch_display", false);

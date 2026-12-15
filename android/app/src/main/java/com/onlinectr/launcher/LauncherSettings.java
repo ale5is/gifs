@@ -92,7 +92,7 @@ final class LauncherSettings {
         settings.privateServerPort = prefs.getInt("private_server_port", 64001);
         SharedPreferences duckPrefs = context.getSharedPreferences("duckstation_settings", Context.MODE_PRIVATE);
         settings.showFps = duckPrefs.getBoolean("show_fps", prefs.getBoolean("show_fps", false));
-        settings.graphicsPreset = Math.max(0, Math.min(2, duckPrefs.getInt("graphics_preset", 1)));
+        settings.graphicsPreset = Math.max(0, Math.min(4, duckPrefs.getInt("graphics_preset", 1)));
         if (settings.biosPath.isEmpty()) {
             settings.biosPath = duckPrefs.getString("bios_path", "");
             settings.biosName = settings.biosPath.isEmpty() ? "" : "Selected in DuckStation";
