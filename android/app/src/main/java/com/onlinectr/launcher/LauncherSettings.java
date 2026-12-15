@@ -8,6 +8,16 @@ final class LauncherSettings {
     static final String PREFS = "onlinectr_settings";
     static final String KEY_MENU_MUSIC_MUTED = "menu_music_muted";
     static final int MODE_GASMOXIAN = 1;
+    private static final String[] SUPPORTED_LANGUAGES = {"en", "es", "it", "pt", "ar", "de", "ja"};
+
+    static String normalizeLanguage(String language) {
+        if (language != null) {
+            for (String supported : SUPPORTED_LANGUAGES) {
+                if (supported.equals(language)) return supported;
+            }
+        }
+        return "es";
+    }
 
     String name;
     int networkMode;
@@ -59,7 +69,7 @@ final class LauncherSettings {
         settings.biosPath = prefs.getString("bios_path", "");
         settings.biosName = prefs.getString("bios_name", "");
         settings.touchControlMode = prefs.getString("touch_control_mode", "D-Pad");
-        settings.language = prefs.getString("language", "es");
+        settings.language = normalizeLanguage(prefs.getString("language", "es"));
         settings.gameRegion = prefs.getInt("game_region", -1);
         settings.gameRegionDetected = prefs.getBoolean("game_region_detected", false);
         settings.touchSizePercent = prefs.getInt("touch_size_percent", 100);
@@ -105,7 +115,7 @@ final class LauncherSettings {
                 .putString("bios_path", biosPath == null ? "" : biosPath)
                 .putString("bios_name", biosName == null ? "" : biosName)
                 .putString("touch_control_mode", touchControlMode == null ? "D-Pad" : touchControlMode)
-                .putString("language", language == null ? "es" : language)
+                .putString("language", normalizeLanguage(language))
                 .putInt("game_region", gameRegion)
                 .putBoolean("game_region_detected", gameRegionDetected)
                 .putInt("touch_size_percent", touchSizePercent)

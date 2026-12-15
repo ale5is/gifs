@@ -113,8 +113,11 @@ public final class MainActivity extends Activity {
     protected void attachBaseContext(Context newBase) {
         String language = newBase.getSharedPreferences(LauncherSettings.PREFS, Context.MODE_PRIVATE)
                 .getString("language", "es");
+        language = LauncherSettings.normalizeLanguage(language);
         Configuration configuration = new Configuration(newBase.getResources().getConfiguration());
-        configuration.setLocale(new Locale(language));
+        Locale locale = new Locale(language);
+        Locale.setDefault(locale);
+        configuration.setLocale(locale);
         super.attachBaseContext(newBase.createConfigurationContext(configuration));
     }
 
@@ -699,8 +702,21 @@ public final class MainActivity extends Activity {
                     settings.graphicsPreset = graphicsQuality.getSelectedItemPosition();
                     settings.duckStationTarget = "embedded";
                     settings.save(this);
+                    boolean languageCommitted = getSharedPreferences(LauncherSettings.PREFS, MODE_PRIVATE)
+                            .edit()
+                            .putString("language", LauncherSettings.normalizeLanguage(settings.language))
+                            .commit();
+                    String persistedLanguage = getSharedPreferences(LauncherSettings.PREFS, MODE_PRIVATE)
+                            .getString("language", "");
+                    if (!languageCommitted || !settings.language.equals(persistedLanguage)) {
+                        log("Unable to persist application language. Requested=" + settings.language
+                                + ", stored=" + persistedLanguage, true);
+                        Toast.makeText(this, "Could not save application language", Toast.LENGTH_LONG).show();
+                        settings.language = previousLanguage;
+                        return;
+                    }
                     saveEmbeddedDuckStationSettings();
-                    log(tr("Settings saved", "Ajustes guardados"));
+                    log("Settings saved. Application language=" + persistedLanguage);
                     if (!previousLanguage.equals(settings.language)) {
                         recreate();
                     }
