@@ -25,6 +25,8 @@ final class DuckStationBridge {
                                  boolean stretchDisplay, boolean showTouchControls, int gameLanguage, int gameRegion,
                                  int graphicsPreset, boolean showFps, String controlBindings);
 
+    static native void applyGraphicsPreset(int graphicsPreset);
+
     static native void configureClient(String privateServerHost, int privateServerPort, int networkMode);
 
     static native void setAudioOutputVolume(int volumePercent);

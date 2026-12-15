@@ -516,8 +516,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         graphicsQuality.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, graphicsPresets));
         graphicsQuality.setSelection(Math.max(0, Math.min(4, settings.graphicsPreset)));
         content.addView(graphicsQuality);
-        TextView graphicsHint = label(ui("Applied when the game starts again.",
-                "Se aplica la próxima vez que inicies el juego."));
+        TextView graphicsHint = label(ui("Applied when you resume the game.",
+                "Se aplica al volver al juego."));
         content.addView(graphicsHint);
 
         CheckBox showFps = checkBox(ui("Show FPS counter", "Mostrar contador de FPS"), settings.showFps);
@@ -640,6 +640,11 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         settings.showFps = showFps.isChecked();
         settings.save(this);
         applySettingsToNative();
+        try {
+            DuckStationBridge.applyGraphicsPreset(settings.graphicsPreset);
+        } catch (Throwable throwable) {
+            persistentLog("Unable to apply graphics preset live: " + throwable.getMessage());
+        }
         persistentLog("In-game menu settings saved: graphics=" + settings.graphicsPreset
                 + ", FPS=" + settings.showFps);
     }

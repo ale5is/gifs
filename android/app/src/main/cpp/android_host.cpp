@@ -2043,6 +2043,41 @@ Java_com_onlinectr_launcher_duckstation_DuckStationBridge_configure(JNIEnv* env,
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_onlinectr_launcher_duckstation_DuckStationBridge_applyGraphicsPreset(JNIEnv*, jclass, jint graphics_preset)
+{
+#ifdef ONLINECTR_DUCKSTATION_CORE_LINK
+  const int preset = std::clamp(static_cast<int>(graphics_preset), 0, 4);
+  {
+    std::lock_guard lock(s_state_mutex);
+    s_graphics_preset = preset;
+  }
+
+#ifdef ONLINECTR_DUCKSTATION_GPL
+  if (System::IsValid())
+  {
+    RunOnEmulationThread([preset]() {
+      {
+        std::unique_lock<std::mutex> settings_lock = Host::GetSettingsLock();
+        SettingsInterface* base_settings = Host::Internal::GetBaseSettingsLayer();
+        if (!base_settings)
+          return;
+
+        base_settings->SetIntValue("GPU", "ResolutionScale", preset + 1);
+        base_settings->SetStringValue("GPU", "TextureFilter", preset == 0 ? "Nearest" : "Bilinear");
+        base_settings->SetStringValue("GPU", "SpriteTextureFilter", preset == 0 ? "Nearest" : "Bilinear");
+        base_settings->SetBoolValue("GPU", "PGXPEnable", preset >= 2);
+        base_settings->SetBoolValue("GPU", "PGXPTextureCorrection", preset >= 2);
+      }
+
+      System::ApplySettings(false);
+      AppendPersistentLog("Live graphics preset applied: " + std::to_string(preset + 1) + "x\n");
+    }, true);
+  }
+#endif
+#endif
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_onlinectr_launcher_duckstation_DuckStationBridge_configureClient(JNIEnv* env, jclass,
                                                                           jstring private_server_host,
                                                                           jint private_server_port,
