@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$InputPath,
     [Parameter(Mandatory = $true)][string]$OutputDirectory
@@ -16,7 +16,20 @@ Set-Content -LiteralPath $LogPath -Value '' -Encoding UTF8
 
 function Write-Log([string]$Message) {
     $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $Message"
-    Add-Content -LiteralPath $LogPath -Value $line -Encoding UTF8
+    $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($line + [Environment]::NewLine)
+    for ($attempt = 0; $attempt -lt 12; $attempt++) {
+        $stream = $null
+        try {
+            $stream = [IO.File]::Open($LogPath, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
+            $stream.Write($bytes, 0, $bytes.Length)
+            return
+        } catch {
+            if ($attempt -eq 11) { throw }
+            Start-Sleep -Milliseconds 100
+        } finally {
+            if ($null -ne $stream) { $stream.Dispose() }
+        }
+    }
 }
 
 function Get-Download([string]$Uri, [string]$Destination) {
@@ -30,10 +43,28 @@ function Ensure-Toolchain([string]$AppRoot) {
     $packaged = Join-Path $AppRoot 'Toolchain'
     $runtime = Join-Path $StateRoot 'Runtime\Toolchain'
     if (Test-Path -LiteralPath (Join-Path $packaged 'tools\mod-builder\main.py')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $runtime 'tools\mod-builder\main.py'))) {
+        $packagedBuilder = Join-Path $packaged 'tools\mod-builder'
+        $runtimeBuilder = Join-Path $runtime 'tools\mod-builder'
+        $packagedModules = @(Get-ChildItem -LiteralPath $packagedBuilder -File -Filter '*.py')
+        $toolchainComplete = (Test-Path -LiteralPath (Join-Path $runtime 'games\common.mk') -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $runtime 'requirements.txt') -PathType Leaf) -and
+            ($packagedModules.Count -gt 0)
+        foreach ($module in $packagedModules) {
+            $runtimeModule = Join-Path $runtimeBuilder $module.Name
+            if (-not (Test-Path -LiteralPath $runtimeModule -PathType Leaf)) { $toolchainComplete = $false; break }
+            if ((Get-Item -LiteralPath $runtimeModule).Length -ne $module.Length) { $toolchainComplete = $false; break }
+            if ((Get-FileHash -LiteralPath $runtimeModule -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $module.FullName -Algorithm SHA256).Hash) { $toolchainComplete = $false; break }
+        }
+        if (-not $toolchainComplete) {
+            Write-Log 'La copia local del toolchain está incompleta; se volverán a copiar todos los módulos.'
             if (Test-Path -LiteralPath $runtime) { Remove-Item -LiteralPath $runtime -Recurse -Force }
             New-Item -ItemType Directory -Path $runtime -Force | Out-Null
             Copy-Item -Path (Join-Path $packaged '*') -Destination $runtime -Recurse -Force
+        }
+        foreach ($module in $packagedModules) {
+            if (-not (Test-Path -LiteralPath (Join-Path $runtimeBuilder $module.Name) -PathType Leaf)) {
+                throw "El toolchain empaquetado sigue incompleto: falta $($module.Name)."
+            }
         }
         Write-Log 'Usando el toolchain incluido en el paquete (copia de trabajo en AppData).'
         return $runtime
@@ -200,6 +231,15 @@ try {
     $appRoot = $script:AppRoot
     $toolchainRoot = Ensure-Toolchain $appRoot
     $pythonExe = Ensure-Python
+    $builder = Join-Path $toolchainRoot 'tools\mod-builder\main.py'
+    $builderDirectory = Split-Path -Parent $builder
+    $pythonPth = Join-Path (Split-Path -Parent $pythonExe) 'python312._pth'
+    $pthLines = @(Get-Content -LiteralPath $pythonPth)
+    if (-not ($pthLines | Where-Object { [string]::Equals($_.Trim(), $builderDirectory, [StringComparison]::OrdinalIgnoreCase) })) {
+        $pthLines = @($pthLines | Where-Object { $_ -ne 'import site' }) + @($builderDirectory) + @('import site')
+        Set-Content -LiteralPath $pythonPth -Value $pthLines -Encoding ASCII
+        Write-Log 'Ruta de módulos locales del constructor agregada al runtime Python portable.'
+    }
     $workspaceRoot = Join-Path $StateRoot 'Workspace'
     if (Test-Path -LiteralPath $workspaceRoot) { Remove-Item -LiteralPath $workspaceRoot -Recurse -Force }
     $gameRoot = Join-Path $toolchainRoot 'games\CrashTeamRacing'
@@ -266,15 +306,16 @@ try {
     }
 
     $serial = Join-Path $buildDirectory 'ctr-u\SCUS_944.26'
-    $builder = Join-Path $toolchainRoot 'tools\mod-builder\main.py'
     if (-not (Test-Path -LiteralPath $builder -PathType Leaf)) { throw 'No se encontró el constructor de ISO del PSX Modding Toolchain.' }
     Write-Log 'Reconstruyendo CTR NTSC-U con Gasmoxian + Hasty Hedges + Wumpa World…'
-    $env:PYTHONPATH = Join-Path (Split-Path -Parent $pythonExe) 'Lib\site-packages'
-    Push-Location (Join-Path $gameRoot 'rebuild_PS1')
-    try {
-        & $pythonExe $builder 4 1 2>&1 | ForEach-Object { Write-Log ([string]$_) }
-        $buildExit = $LASTEXITCODE
-    } finally { Pop-Location }
+    $builderStdout = Join-Path (Split-Path -Parent $LogPath) 'builder.stdout.log'
+    $builderStderr = Join-Path (Split-Path -Parent $LogPath) 'builder.stderr.log'
+    Remove-Item -LiteralPath $builderStdout, $builderStderr -Force -ErrorAction SilentlyContinue
+    $builderArguments = '"{0}" 4 1' -f $builder
+    $builderProcess = Start-Process -FilePath $pythonExe -ArgumentList $builderArguments -WorkingDirectory (Join-Path $gameRoot 'rebuild_PS1') -PassThru -Wait -NoNewWindow -RedirectStandardOutput $builderStdout -RedirectStandardError $builderStderr
+    $buildExit = $builderProcess.ExitCode
+    foreach ($line in @(Get-Content -LiteralPath $builderStdout -ErrorAction SilentlyContinue)) { Write-Log "BUILDER: $line" }
+    foreach ($line in @(Get-Content -LiteralPath $builderStderr -ErrorAction SilentlyContinue)) { Write-Log "BUILDER STDERR: $line" }
     if ($buildExit -ne 0) { throw "El constructor de ISO falló (código $buildExit). Revisá el registro." }
 
     $builtBin = Join-Path $buildDirectory 'ctr-u_rebuild_PS1.bin'

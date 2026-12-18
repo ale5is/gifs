@@ -17,7 +17,9 @@ def extract(plugin_path: str, game_path: str, game_version: str) -> None:
     if not os.path.isfile(bigfile):
         raise FileNotFoundError(f"The extracted game is missing {bigfile}")
 
-    subprocess.run([_bigtool(plugin_path), bigfile], check=True)
+    # bigtool resolves the input filename against its current directory and
+    # ignores the directory portion of an absolute argument on Windows.
+    subprocess.run([_bigtool(plugin_path), os.path.basename(bigfile)], check=True, cwd=game_path)
 
     extracted_folder = os.path.join(game_path, "bigfile")
     file_list = os.path.join(game_path, "bigfile.txt")

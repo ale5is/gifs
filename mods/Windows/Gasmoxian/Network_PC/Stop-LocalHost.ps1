@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $pidFile = Join-Path $PSScriptRoot 'local-server.pid'
 
 if (-not (Test-Path -LiteralPath $pidFile)) {

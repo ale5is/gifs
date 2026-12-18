@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'DuckStationConfig.ps1')
 
 $testRoot = Join-Path $env:TEMP ('gasmoxian-duckstation-config-' + [guid]::NewGuid().ToString('N'))

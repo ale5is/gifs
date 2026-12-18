@@ -22,5 +22,6 @@ IMPORTANTE
 
 REGISTRO
 %LOCALAPPDATA%\PavoGasmoxianLauncher\logs\patch.log
+También se guardan builder.stdout.log y builder.stderr.log en esa misma carpeta. En la pestaña de parcheado podés abrir patch.log con el botón "Abrir archivo de log".
 
 La conexión ENet del servidor fue probada automáticamente, pero la carrera real y la carga de las dos pistas deben validarse en DuckStation.

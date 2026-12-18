@@ -24,9 +24,10 @@ class CtrDiscPluginTests(unittest.TestCase):
 
             calls = []
 
-            def fake_run(command, check):
-                calls.append(command)
-                if command[1].endswith("BIGFILE.BIG"):
+            def fake_run(command, check, **kwargs):
+                calls.append((command, kwargs))
+                if command[1] == "BIGFILE.BIG":
+                    self.assertEqual(kwargs.get("cwd"), str(game) + os.sep)
                     extracted = game / "bigfile"
                     extracted.mkdir()
                     (extracted / "entry.bin").write_bytes(b"entry")

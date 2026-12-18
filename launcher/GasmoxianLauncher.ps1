@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 
 $ErrorActionPreference = 'Stop'
@@ -47,6 +47,23 @@ function Add-UiLog([string]$Message) {
     $txtLog.AppendText("[$(Get-Date -Format 'HH:mm:ss')] $Message`r`n")
     $txtLog.SelectionStart = $txtLog.TextLength
     $txtLog.ScrollToCaret()
+}
+
+function Get-SharedLogTail([string]$Path, [int]$Count = 12) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @() }
+    $stream = $null
+    $reader = $null
+    try {
+        $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8, $true)
+        $content = $reader.ReadToEnd()
+        $lines = @($content -split "`r?`n" | Where-Object { $_ -ne '' })
+        if ($lines.Count -gt $Count) { return @($lines | Select-Object -Last $Count) }
+        return $lines
+    } finally {
+        if ($null -ne $reader) { $reader.Dispose() }
+        elseif ($null -ne $stream) { $stream.Dispose() }
+    }
 }
 
 function Get-HostDirectory {
@@ -177,6 +194,14 @@ $txtLog.ReadOnly = $true
 $txtLog.ScrollBars = 'Vertical'
 $txtLog.Font = New-Object System.Drawing.Font('Consolas', 8.5)
 $tabPatch.Controls.Add($txtLog)
+$btnOpenLog = Add-Button $tabPatch 'Abrir archivo de log' 640 485 132
+$btnOpenLog.Add_Click({
+    if (Test-Path -LiteralPath $script:LogPath -PathType Leaf) {
+        Start-Process -FilePath 'notepad.exe' -ArgumentList ('"{0}"' -f $script:LogPath) | Out-Null
+    } else {
+        [System.Windows.Forms.MessageBox]::Show("Todavía no existe el registro. Se creará al iniciar el parcheado.`r`n$script:LogPath", 'Registro de parcheado', 'OK', 'Information') | Out-Null
+    }
+})
 
 $lblPlayInfo = New-Object System.Windows.Forms.Label
 $lblPlayInfo.Text = 'Configurá DuckStation una sola vez. El botón PLAY prepara lo que falte, parchea tu respaldo, abre CTR y arranca el servidor y cliente privados.'
@@ -304,10 +329,10 @@ $btnStop.Add_Click({
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 700
 $timer.Add_Tick({
-    if (Test-Path -LiteralPath $script:LogPath) {
-        $lines = Get-Content -LiteralPath $script:LogPath -Tail 12 -ErrorAction SilentlyContinue
-        if ($lines) { $txtLog.Text = ($lines -join "`r`n") + "`r`n"; $txtLog.SelectionStart = $txtLog.TextLength; $txtLog.ScrollToCaret() }
-    }
+    try {
+        $lines = @(Get-SharedLogTail -Path $script:LogPath -Count 12)
+        if ($lines.Count -gt 0) { $txtLog.Text = ($lines -join "`r`n") + "`r`n"; $txtLog.SelectionStart = $txtLog.TextLength; $txtLog.ScrollToCaret() }
+    } catch { Add-UiLog ('No se pudo leer el log en vivo: ' + $_.Exception.Message) }
     if ($script:BuildProcess -and $script:BuildProcess.HasExited) {
         $timer.Stop()
         $btnBuild.Enabled = $true
