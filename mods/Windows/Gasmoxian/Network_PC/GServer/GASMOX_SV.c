@@ -445,7 +445,7 @@ void ProcessReceiveEvent(ENetPeer* peer, ENetPacket* packet) {
 	//identify which client ID this came from
 	GetDriverFromRace(peer, &ri, &peerID);
 
-	struct CG_Header* recvBuf = packet->data;
+	struct CG_Header* recvBuf = (struct CG_Header*)packet->data;
 	char sgBuffer[16];
 	memset(sgBuffer, 0, sizeof(sgBuffer));
 
@@ -461,7 +461,7 @@ void ProcessReceiveEvent(ENetPeer* peer, ENetPacket* packet) {
 	{
 	case CG_JOINROOM:
 	{
-		struct CG_MessageRoom* r = recvBuf;
+		struct CG_MessageRoom* r = (struct CG_MessageRoom*)recvBuf;
 
 		if (r->room > 16)
 		{
@@ -562,7 +562,7 @@ void ProcessReceiveEvent(ENetPeer* peer, ENetPacket* packet) {
 
 case CG_ROOMTYPE:
 {
-	struct CG_MessageRoomType* r = recvBuf;
+	struct CG_MessageRoomType* r = (struct CG_MessageRoomType*)recvBuf;
 
 	if (ri->roomConfigured)
 		break;
@@ -622,8 +622,8 @@ case CG_ROOMTYPE:
 
 	case CG_NAME:
 	{
-		struct SG_MessageName* s = &sgBuffer[0];
-		struct CG_MessageName* r = recvBuf;
+		struct SG_MessageName* s = (struct SG_MessageName*)&sgBuffer[0];
+		struct CG_MessageName* r = (struct CG_MessageName*)recvBuf;
 
 		s->numClientsTotal = ri->clientCount;
 
@@ -671,8 +671,8 @@ case CG_ROOMTYPE:
 
 
 
-		struct SG_MessageTrack* s = &sgBuffer[0];
-		struct CG_MessageTrack* r = recvBuf;
+		struct SG_MessageTrack* s = (struct SG_MessageTrack*)&sgBuffer[0];
+		struct CG_MessageTrack* r = (struct CG_MessageTrack*)recvBuf;
 
 
 		s->type = SG_TRACK;
@@ -718,8 +718,8 @@ case CG_ROOMTYPE:
 
 	case CG_CHARACTER:
 	{
-		struct SG_MessageCharacter* s = &sgBuffer[0];
-		struct CG_MessageCharacter* r = recvBuf;
+		struct SG_MessageCharacter* s = (struct SG_MessageCharacter*)&sgBuffer[0];
+		struct CG_MessageCharacter* r = (struct CG_MessageCharacter*)recvBuf;
 
 
 		s->type = SG_CHARACTER;
@@ -736,8 +736,8 @@ case CG_ROOMTYPE:
 	case CG_ENGINE:
 	{
 
-		struct SG_MessageEngine* s = &sgBuffer[0];
-		struct CG_MessageEngine* r = recvBuf;
+		struct SG_MessageEngine* s = (struct SG_MessageEngine*)&sgBuffer[0];
+		struct CG_MessageEngine* r = (struct CG_MessageEngine*)recvBuf;
 
 
 
@@ -777,8 +777,8 @@ case CG_ROOMTYPE:
 
 	case CG_RACEDATA:
 	{
-		struct SG_EverythingKart* s = &sgBuffer[0];
-		struct CG_EverythingKart* r = recvBuf;
+		struct SG_EverythingKart* s = (struct SG_EverythingKart*)&sgBuffer[0];
+		struct CG_EverythingKart* r = (struct CG_EverythingKart*)recvBuf;
 
 		s->type = SG_RACEDATA;
 		s->clientID = peerID;
@@ -799,8 +799,8 @@ case CG_ROOMTYPE:
 
 	case CG_WEAPON:
 	{
-		struct SG_MessageWeapon* s = &sgBuffer[0];
-		struct CG_MessageWeapon* r = recvBuf;
+		struct SG_MessageWeapon* s = (struct SG_MessageWeapon*)&sgBuffer[0];
+		struct CG_MessageWeapon* r = (struct CG_MessageWeapon*)recvBuf;
 
 		s->type = SG_WEAPON;
 		s->clientID = peerID;
@@ -821,8 +821,8 @@ case CG_ROOMTYPE:
 
 	case CG_WARPCLOCK:
 	{
-		struct SG_MessageWarpclock* s = &sgBuffer[0];
-		struct CG_MessageWarpclock* r = recvBuf;
+		struct SG_MessageWarpclock* s = (struct SG_MessageWarpclock*)&sgBuffer[0];
+		struct CG_MessageWarpclock* r = (struct CG_MessageWarpclock*)recvBuf;
 
 		s->type = SG_WARPCLOCK;
 		s->warpclock = r->warpclock;
@@ -834,8 +834,8 @@ case CG_ROOMTYPE:
 	}
 	case CG_FINISHTIMER:
 	{
-		struct SG_MessageFinishTimer* s = &sgBuffer[0];
-		struct CG_MessageFinishTimer* r = recvBuf;
+		struct SG_MessageFinishTimer* s = (struct SG_MessageFinishTimer*)&sgBuffer[0];
+		struct CG_MessageFinishTimer* r = (struct CG_MessageFinishTimer*)recvBuf;
 
 		s->type = SG_FINISHTIMER;
 
@@ -848,8 +848,8 @@ case CG_ROOMTYPE:
 
 	case CG_ENDRACE:
 	{
-		struct SG_MessageEndRace* s = &sgBuffer[0];
-		struct CG_MessageEndRace* r = recvBuf;
+		struct SG_MessageEndRace* s = (struct SG_MessageEndRace*)&sgBuffer[0];
+		struct CG_MessageEndRace* r = (struct CG_MessageEndRace*)recvBuf;
 
 		s->type = SG_ENDRACE;
 		s->clientID = peerID;

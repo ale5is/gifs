@@ -1,7 +1,6 @@
 #include <stdio.h>
 
 #ifdef __WINDOWS__
-#define _CRT_SECURE_NO_WARNINGS
 #include <Windows.h>
 void usleep(__int64 usec)
 {
@@ -24,10 +23,16 @@ void PrintTime()
 {
 	time_t timer;
 	char buffer[32];
+	struct tm tm_info_storage;
 	struct tm* tm_info;
 
 	timer = time(NULL);
+#ifdef __WINDOWS__
+	localtime_s(&tm_info_storage, &timer);
+	tm_info = &tm_info_storage;
+#else
 	tm_info = localtime(&timer);
+#endif
 
 	strftime(buffer, 26, "%Y-%m-%d %H:%M:%S", tm_info);
 	printf("%s", buffer);
@@ -37,10 +42,16 @@ int GetWeekDay()
 {
 	time_t timer;
 	char buffer[32];
+	struct tm tm_info_storage;
 	struct tm* tm_info;
 
 	timer = time(NULL);
+#ifdef __WINDOWS__
+	localtime_s(&tm_info_storage, &timer);
+	tm_info = &tm_info_storage;
+#else
 	tm_info = localtime(&timer);
+#endif
 
 	strftime(buffer, 26, "%w", tm_info);
 
