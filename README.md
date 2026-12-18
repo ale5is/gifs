@@ -1,28 +1,71 @@
-# PavoKick TV
+﻿# CTR Online + Custom Tracks (PS1)
 
-Aplicación Android nativa para ver directos, emisiones anteriores y clips públicos de KICK en televisores Android antiguos.
+Rama de trabajo independiente para reconstruir el proyecto CTR PS1 con el cliente online Gasmoxian y pistas personalizadas. `main` continúa reservado para PavoKick; esta rama no debe mezclarse con el proyecto Android ni con el host Android LAN.
 
-## Versión 0.6.0
+## Base técnica
 
-- Interfaz horizontal pensada para televisor y control remoto.
-- Búsqueda de canales por nombre.
-- Reproducción de directos públicos mediante HLS y ExoPlayer.
-- Opción «VER CANAL» para consultar emisiones anteriores y miniaturas.
-- Apartado «CLIPS» para consultar y reproducir clips públicos del canal.
-- Reproducción de emisiones anteriores y clips en el reproductor nativo.
-- Calidad de video guardada globalmente y reutilizada en directos, VOD y clips.
-- Controles de volumen en pantalla y compatibilidad con las teclas de volumen del mando.
-- Selector de velocidad: 0,5x, 0,75x, 1x, 1,25x, 1,5x y 2x.
-- Favoritos persistentes y últimos canales visitados.
+- Base de código: `kkv0n/Penguin-MODSK`, rama `gasmoxian`, snapshot `27726063fc6a7ba1259f8141387df33d9d448e79`.
+- ENet: submódulo fijado en `2662c0de09e36f2a2030ccc2c528a3e4c9e8138a`.
+- Cliente de PC y servidor: `mods/Windows/Gasmoxian/Network_PC/`.
+- Código PS1: `decompile/General/AltMods/Gasmoxian/`.
+- Mod de carga de pistas: `mods/Levels/PS1_TrackROM/`.
+- Protocolo Gasmoxian: versión 3, ENet/UDP.
+- Servidor: 16 salas; 8 jugadores por sala normal y 4 en torneo.
 
-## Compatibilidad
+Se conserva el código fuente y sus avisos de autoría. Gasmoxian identifica en su código a Penta3, Anzu y Anfrost como autores del mod. El ModSDK original está publicado bajo GPL-3.0; ver `LICENSE`.
 
-- Android mínimo: 5.1 (API 22).
-- Java 8.
-- Interfaz horizontal; referencia de prueba: 1280x720 y 1 GB de RAM.
-- No requiere iniciar sesión para consultar canales y contenido público.
-- Historial VOD y clips usan endpoints web no documentados de KICK; pueden cambiar o dejar de funcionar sin aviso. Los videos privados o exclusivos para suscriptores no se pueden reproducir sin autorización.
+## Servidor local en el mismo PC
 
-## Compilación
+El servidor oficial de Gasmoxian ya permite elegir el puerto con `-p`. El cliente tiene un modo de servidor privado que lee `data/host/host.txt`. El paquete Windows x64 generado por GitHub Actions une ambos programas con un lanzador local.
 
-GitHub Actions compila el APK debug y lo publica como artefacto descargable.
+1. Descargá el artefacto `gasmoxian-local-host-windows-x64` de la ejecución de **Build Gasmoxian local host (Windows x64)** y extraé el ZIP completo.
+2. Abrí DuckStation, cargá la ROM con el mod Gasmoxian y asegurate de que el cliente pueda acceder a la memoria compartida de DuckStation (el cliente inspecciona un mapa de memoria de 8 MiB).
+3. Ejecutá desde PowerShell:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\Start-LocalHost.ps1 -Nickname Player
+   ```
+
+4. En el menú de servidores de Gasmoxian elegí **PRIVATE SERVER / SERVIDOR PRIVADO**. El lanzador configura `127.0.0.1` y UDP `64001`, inicia `GServer.exe` y abre `GClient.exe`.
+5. Cuando cerrás Gasmoxian Client, el lanzador detiene el servidor. Si necesitás detenerlo manualmente, ejecutá `Stop-LocalHost.ps1`.
+
+El servidor escucha en todas las interfaces de red; el cliente del mismo PC usa `127.0.0.1`. Para que entren otros equipos de la misma LAN, compartiles la IP LAN que muestra el lanzador y configurá esa IP en su propio `data/host/host.txt`, manteniendo el puerto UDP `64001`. Para jugar desde Internet se necesita además permitir/reenviar ese puerto UDP en el router y el firewall; no se configura automáticamente.
+
+El modo `-ServerOnly` inicia el servidor sin abrir el cliente:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Start-LocalHost.ps1 -ServerOnly
+```
+
+## Compilación del cliente y servidor
+
+El workflow `build-gasmoxian-local-host.yml` compila `GServer.vcxproj` y `GClient.vcxproj` en Windows x64, comprueba que el servidor reserve UDP `64001` y publica un artefacto de CI (no una Release). No compila PavoKick.
+
+Para compilar manualmente desde Visual Studio 2022:
+
+```powershell
+msbuild mods/Windows/Gasmoxian/Network_PC/GServer/GServer.vcxproj /m /p:Configuration=Release /p:Platform=x64
+msbuild mods/Windows/Gasmoxian/Network_PC/GClient/GClient.vcxproj /m /p:Configuration=Release /p:Platform=x64
+```
+
+## ROM y pistas LGP
+
+El objetivo inicial sigue siendo integrar **Hasty Hedges** y **Wumpa World**, y no añadir otras pistas hasta validar esas dos. Ambas versiones publicadas en Project Saphi declaran compatibilidad de modo **Time Trial**; por eso el cliente online fuerza ese modo (sin objetos) para estos dos IDs, manteniendo el sincronizado de jugadores. Todavía falta validar la carrera dentro de DuckStation.
+
+Descargá los cuatro archivos `.lev` y `.vrm` en `src/tracks/` y verificá sus SHA256 con:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Download-LgpTracks.ps1
+```
+
+El `.sca` de Saphi no se inyecta: la guía de CTR Custom Tracks usa el par LEV/VRM para construir la pista de PS1. Los assets descargados quedan ignorados por Git porque sus permisos de redistribución no están especificados.
+
+El estado técnico y las validaciones pendientes están en [`TRACK-VALIDATION.md`](TRACK-VALIDATION.md).
+
+El build final de la ROM requiere una copia propia de CTR NTSC-U (`ctr-u.bin`) en el directorio `build/` y el entorno `psx-modding-toolchain`. No se incluye ni se redistribuye una ROM comercial. Tampoco se publicarán los assets LGP hasta aclarar sus permisos de redistribución: Project Saphi muestra los permisos como no especificados.
+
+## Separación de proyectos
+
+- `main`: PavoKick. No modificar desde esta rama.
+- `work/pavo-ctr-online`: host Android LAN separado. No mezclar.
+- `work/ctr-online-customtracks`: CTR PS1 + Gasmoxian + servidor PC local + pistas LGP.

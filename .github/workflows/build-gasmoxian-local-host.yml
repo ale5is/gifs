@@ -1,0 +1,90 @@
+name: Build Gasmoxian local host (Windows x64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - work/ctr-online-customtracks
+    paths:
+      - '.github/workflows/build-gasmoxian-local-host.yml'
+      - 'decompile/General/AltMods/Gasmoxian/**'
+      - 'mods/Windows/Gasmoxian/Network_PC/**'
+      - 'mods/Levels/PS1_TrackROM/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout Gasmoxian sources and ENet
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Gasmoxian server x64
+        shell: pwsh
+        run: >-
+          msbuild mods/Windows/Gasmoxian/Network_PC/GServer/GServer.vcxproj
+          /m /p:Configuration=Release /p:Platform=x64
+          "/p:OutDir=$env:RUNNER_TEMP\gasmoxian-build\"
+          "/p:IntDir=$env:RUNNER_TEMP\gasmoxian-obj\GServer\"
+          /verbosity:minimal
+
+      - name: Build Gasmoxian client x64
+        shell: pwsh
+        run: >-
+          msbuild mods/Windows/Gasmoxian/Network_PC/GClient/GClient.vcxproj
+          /m /p:Configuration=Release /p:Platform=x64
+          "/p:OutDir=$env:RUNNER_TEMP\gasmoxian-build\"
+          "/p:IntDir=$env:RUNNER_TEMP\gasmoxian-obj\GClient\"
+          /verbosity:minimal
+
+      - name: Verify server binds its local UDP port
+        shell: pwsh
+        run: |
+          $serverPath = Join-Path $env:RUNNER_TEMP 'gasmoxian-build\GServer.exe'
+          if (-not (Test-Path $serverPath)) { throw 'GServer.exe was not produced.' }
+          $server = Start-Process -FilePath $serverPath -ArgumentList @('-p', '64001') -PassThru -WindowStyle Hidden
+          try {
+            $bound = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              if ($server.HasExited) { throw "GServer exited with code $($server.ExitCode)." }
+              $endpoint = Get-NetUDPEndpoint -LocalPort 64001 -ErrorAction SilentlyContinue |
+                Where-Object { $_.OwningProcess -eq $server.Id } | Select-Object -First 1
+              if ($endpoint) { $bound = $true; break }
+              Start-Sleep -Milliseconds 250
+            }
+            if (-not $bound) { throw 'GServer did not bind UDP 64001.' }
+            Write-Host "GServer is listening on UDP 64001 (PID $($server.Id))."
+          }
+          finally {
+            if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
+          }
+
+      - name: Package local host kit
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP 'Gasmoxian-LocalHost'
+          New-Item -ItemType Directory -Force -Path (Join-Path $package 'data\host') | Out-Null
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'gasmoxian-build\GServer.exe') $package
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'gasmoxian-build\GClient.exe') $package
+          Copy-Item 'mods/Windows/Gasmoxian/Network_PC/Start-LocalHost.ps1' $package
+          Copy-Item 'mods/Windows/Gasmoxian/Network_PC/Stop-LocalHost.ps1' $package
+          Copy-Item 'mods/Windows/Gasmoxian/Network_PC/Start-LocalHost.bat' $package
+          Copy-Item 'mods/Windows/Gasmoxian/Network_PC/Stop-LocalHost.bat' $package
+          Copy-Item 'mods/Windows/Gasmoxian/Network_PC/LOCAL-HOST-README.txt' $package
+          Set-Content -Path (Join-Path $package 'data\host\host.txt') -Value @('127.0.0.1', '64001') -Encoding Ascii
+          Compress-Archive -Path (Join-Path $package '*') -DestinationPath (Join-Path $env:RUNNER_TEMP 'Gasmoxian-LocalHost-Windows-x64.zip') -Force
+
+      - name: Upload local host kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: gasmoxian-local-host-windows-x64
+          path: ${{ runner.temp }}\Gasmoxian-LocalHost-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
