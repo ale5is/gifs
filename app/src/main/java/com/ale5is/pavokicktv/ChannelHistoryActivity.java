@@ -26,7 +26,6 @@ public class ChannelHistoryActivity extends Activity {
     public static final String EXTRA_CHANNEL = "channel";
     private LinearLayout list;
     private String channel;
-    private boolean liveDisplayed;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -78,15 +77,8 @@ public class ChannelHistoryActivity extends Activity {
     }
     private void loadVideos(){
         list.removeAllViews();
-        TextView loading=text("Comprobando directo y videos...",17,false);
-        list.addView(loading);
-        KickVodResolver.checkLive(channel,live->{
-            if(isFinishing())return;
-            list.removeAllViews();
-            liveDisplayed=live;
-            if(live)addLiveVideo();
-            loadPreviousVideos();
-        });
+        list.addView(text("Cargando videos anteriores...",17,false));
+        loadPreviousVideos();
     }
     private void loadPreviousVideos(){
         KickVodResolver.load(channel,new KickVodResolver.ListCallback(){
@@ -95,8 +87,7 @@ public class ChannelHistoryActivity extends Activity {
                 TextView heading=text("VIDEOS ANTERIORES · "+videos.size(),13,true);
                 list.addView(heading);
                 for(KickVodResolver.Vod vod:videos)addVideo(vod);
-                if(liveDisplayed && list.getChildCount()>0)list.getChildAt(0).requestFocus();
-                else if(list.getChildCount()>1)list.getChildAt(1).requestFocus();
+                if(list.getChildCount()>1)list.getChildAt(1).requestFocus();
                 else if(list.getChildCount()>0)list.getChildAt(0).requestFocus();
             }
             @Override public void onError(String message){
@@ -106,41 +97,6 @@ public class ChannelHistoryActivity extends Activity {
                 Toast.makeText(ChannelHistoryActivity.this,message,Toast.LENGTH_LONG).show();
             }
         });
-    }
-    private void addLiveVideo(){
-        LinearLayout row=new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12),dp(12),dp(12),dp(12));
-        row.setBackgroundColor(Color.rgb(31,35,40));
-        TextView title=text("●  EN VIVO · "+channel,18,true);
-        SpannableString liveTitle=new SpannableString(title.getText());
-        liveTitle.setSpan(new ForegroundColorSpan(Color.rgb(50,210,100)),0,1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        title.setText(liveTitle);
-        row.addView(title,new LinearLayout.LayoutParams(0,dp(48),1));
-        TextView hint=text("VER DIRECTO",13,true);
-        row.addView(hint);
-        row.setFocusable(true);
-        row.setClickable(true);
-        final android.graphics.drawable.Drawable normal=row.getBackground();
-        row.setOnFocusChangeListener((view,focused)->{
-            if(focused){
-                android.graphics.drawable.GradientDrawable selected=new android.graphics.drawable.GradientDrawable();
-                selected.setColor(0xFF263D50);
-                selected.setCornerRadius(dp(7));
-                selected.setStroke(dp(2),0xFF42B8F4);
-                view.setBackground(selected);
-            }else view.setBackground(normal);
-        });
-        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(76));
-        params.bottomMargin=dp(10);
-        list.addView(row,0,params);
-        row.setOnClickListener(v->{
-            Intent intent=new Intent(this,StreamPlayerActivity.class);
-            intent.putExtra(StreamPlayerActivity.EXTRA_CHANNEL,channel);
-            startActivity(intent);
-        });
-        row.requestFocus();
     }
     private void addVideo(KickVodResolver.Vod vod){
         LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);
@@ -182,13 +138,25 @@ public class ChannelHistoryActivity extends Activity {
     private void loadImage(ImageView target,String url){
         target.setTag(url);
         new Thread(()->{
+            java.net.HttpURLConnection connection=null;
             try{
-                java.net.HttpURLConnection c=(java.net.HttpURLConnection)new URL(url).openConnection();
-                c.setConnectTimeout(10000);c.setReadTimeout(15000);
-                c.setRequestProperty("User-Agent",KickStreamResolver.USER_AGENT);c.connect();
-                android.graphics.Bitmap bitmap=BitmapFactory.decodeStream(c.getInputStream());c.disconnect();
-                if(bitmap!=null)runOnUiThread(()->{if(url.equals(target.getTag()))target.setImageBitmap(bitmap);});
-            }catch(Exception ignored){}
+                connection=(java.net.HttpURLConnection)new URL(url).openConnection();
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(15000);
+                connection.setRequestProperty("User-Agent",KickStreamResolver.USER_AGENT);
+                connection.setRequestProperty("Accept","image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
+                connection.setRequestProperty("Referer","https://kick.com/"+channel);
+                connection.setInstanceFollowRedirects(true);
+                if(connection.getResponseCode()>=200 && connection.getResponseCode()<300){
+                    android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();
+                    options.inPreferredConfig=android.graphics.Bitmap.Config.RGB_565;
+                    android.graphics.Bitmap bitmap=BitmapFactory.decodeStream(connection.getInputStream(),null,options);
+                    if(bitmap!=null)runOnUiThread(()->{if(url.equals(target.getTag()))target.setImageBitmap(bitmap);});
+                }
+            }catch(Exception ignored){
+            }finally{
+                if(connection!=null)connection.disconnect();
+            }
         },"KickVodThumbnail").start();
     }
 }
