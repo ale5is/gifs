@@ -151,7 +151,13 @@ public class StreamPlayerActivity extends Activity {
             if(control!=null && control.isFocusable())addFocusHighlight(control);
         }
         playerView.setControllerVisibilityListener(visibility->{
-            if(topBar!=null)topBar.setVisibility(navigationZone==0?View.VISIBLE:View.INVISIBLE);
+            if(topBar!=null){
+                boolean touchDevice=getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
+                if(touchDevice)
+                    topBar.setVisibility(visibility==View.VISIBLE?View.VISIBLE:View.GONE);
+                else
+                    topBar.setVisibility(navigationZone==0?View.VISIBLE:View.GONE);
+            }
             if(controllerView!=null && navigationZone==1)
                 controllerView.setVisibility(View.INVISIBLE);
         });
@@ -264,7 +270,7 @@ public class StreamPlayerActivity extends Activity {
         }
         controlsHiddenByCenter=true;
         navigationZone=1;
-        if(topBar!=null)topBar.setVisibility(View.INVISIBLE);
+        if(topBar!=null)topBar.setVisibility(View.GONE);
         if(controllerView!=null)controllerView.setVisibility(View.INVISIBLE);
     }
 
