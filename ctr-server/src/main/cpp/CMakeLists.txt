@@ -27,7 +27,7 @@ string(PREPEND SERVER2_SOURCE "#include <enet/enet.h>\n#include <stdio.h>\n#incl
 string(REPLACE "#include \"malloc.h\"" "#include <stdlib.h>\n#include <string.h>\n#include <sys/time.h>\n#include <time.h>\n#include <unistd.h>" SERVER_SOURCE "${SERVER_SOURCE}")
 string(REPLACE "#include \"../../../../../decompile/General/AltMods/Gasmoxian/global.h\"" "#include \"${gasmoxian_SOURCE_DIR}/decompile/General/AltMods/Gasmoxian/global.h\"" SERVER_SOURCE "${SERVER_SOURCE}")
 string(REPLACE "void PrintTime();" "void PrintTime();\nvoid ResetPeerLPL(void);\nint CountPeerLPL(void);" SERVER_SOURCE "${SERVER_SOURCE}")
-string(REPLACE "printf(stderr," "fprintf(stderr," SERVER_SOURCE "${SERVER_SOURCE}")
+string(REPLACE "printf(stderr, \"Failed to initialize ENet!\\n\");" "fprintf(stderr, \"Failed to initialize ENet!\\n\");" SERVER_SOURCE "${SERVER_SOURCE}")
 string(REPLACE "atexit(enet_deinitialize);" "#ifndef GASMOX_ANDROID_EMBEDDED\n\t\tatexit(enet_deinitialize);\n#endif" SERVER_SOURCE "${SERVER_SOURCE}")
 string(REPLACE "exit(EXIT_FAILURE);" "return 1;" SERVER_SOURCE "${SERVER_SOURCE}")
 string(REPLACE "printf(\"Ready on port %d\\n\", port);" "printf(\"Ready on port %d\\n\", port);\n\t\treturn 0;" SERVER_SOURCE "${SERVER_SOURCE}")
@@ -57,6 +57,7 @@ void GasmoxServer_Shutdown(void) {
 
 string(REPLACE "#include \"malloc.h\"" "#include <stdlib.h>" SERVER2_SOURCE "${SERVER2_SOURCE}")
 string(REPLACE "typedef ENetPeer;" "" SERVER2_SOURCE "${SERVER2_SOURCE}")
+string(REPLACE "printf(buffer);" "printf(\"%s\", buffer);" SERVER2_SOURCE "${SERVER2_SOURCE}")
 string(APPEND SERVER2_SOURCE "
 int CountPeerLPL(void) {
   int count = 0; struct LoosePeerList *current = lplHead;
