@@ -1,8 +1,8 @@
-name: Android APK
+name: Pavo CTR Server Android
 
 on:
   push:
-    branches: [ main, 'work/pavo-ctr-online' ]
+    branches: [ 'work/pavo-ctr-online' ]
   workflow_dispatch:
 
 permissions:
@@ -34,18 +34,8 @@ jobs:
         with:
           gradle-version: '7.5.1'
 
-      - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
-
       - name: Build Pavo CTR Server APK
         run: gradle --no-daemon :ctr-server:assembleDebug
-
-      - name: Upload PavoKick TV APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: PavoKickTV-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
 
       - name: Upload Pavo CTR Server APK
         uses: actions/upload-artifact@v4
