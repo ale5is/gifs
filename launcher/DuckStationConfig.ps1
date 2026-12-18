@@ -131,14 +131,14 @@ function Ensure-GasmoxianGameSettings {
     )
 
     # Per-game profile based on the official OnlineCTR SCUS-94426 profile:
-    # Console.Enable8MBRAM=true, CPU overclock 6x, and shared memory enabled.
+    # Console.Enable8MBRAM=true, CPU overclock 4x, and shared memory enabled.
     # Only compatibility-critical keys are included so user graphics, audio,
     # display, and controller preferences remain untouched.
     if (-not (Test-Path -LiteralPath $ProfilePath -PathType Leaf)) {
         throw "No se encontró el perfil DuckStation para SCUS-94426: $ProfilePath"
     }
     $profileLines = @(Get-Content -LiteralPath $ProfilePath)
-    foreach ($requiredLine in @('Enable8MBRAM = true','OverclockEnable = true','OverclockNumerator = 6','OverclockDenominator = 1','ExportSharedMemory = true')) {
+    foreach ($requiredLine in @('Enable8MBRAM = true','OverclockEnable = true','OverclockNumerator = 4','OverclockDenominator = 1','ExportSharedMemory = true')) {
         if ($profileLines -notcontains $requiredLine) {
             throw "El perfil DuckStation SCUS-94426 no contiene la opción requerida: $requiredLine"
         }
