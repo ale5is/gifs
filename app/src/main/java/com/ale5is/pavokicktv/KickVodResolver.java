@@ -169,14 +169,14 @@ public final class KickVodResolver {
                     try (Response response = CLIENT.newCall(request).execute()) {
                         if (response.isSuccessful() && response.body() != null) {
                             JSONObject root = new JSONObject(response.body().string());
-                            playback = first(root, "source");
+                            playback = findPlaybackUrl(root);
                         }
-                    } catch (Exception ignored) {
                     }
                 }
-                if (playback.length() == 0) playback = buildPlaylistUrl(source);
+                if (playback.length() == 0) playback = findPlaybackUrl(source);
+                playback = buildPlaylistUrl(playback);
                 if (!playback.startsWith("https://") || !playback.contains(".m3u8")) {
-                    throw new IOException("KICK no entregó la lista HLS de este video. Puede estar eliminado, restringido o en procesamiento.");
+                    throw new IOException("KICK no entregó una lista HLS válida para este video. Puede estar eliminado, restringido o en procesamiento.");
                 }
                 String finalPlayback = playback;
                 MAIN.post(() -> callback.onSuccess(finalPlayback));
@@ -187,6 +187,30 @@ public final class KickVodResolver {
         }, "KickVodPlayback").start();
     }
 
+    private static String findPlaybackUrl(String value) {
+        if (value == null) return "";
+        String candidate = value.trim();
+        return candidate.startsWith("https://") || candidate.startsWith("http://") ? candidate : "";
+    }
+
+    private static String findPlaybackUrl(JSONObject object) {
+        if (object == null) return "";
+        String direct = first(object, "source", "playback_url", "video_url", "hls_url", "m3u8_url");
+        if (direct.length() > 0) return findPlaybackUrl(direct);
+        String[] nestedKeys = {"data", "video", "clip", "livestream", "playback"};
+        for (String key : nestedKeys) {
+            Object nested = object.opt(key);
+            if (nested instanceof JSONObject) {
+                String found = findPlaybackUrl((JSONObject) nested);
+                if (found.length() > 0) return found;
+            } else if (nested instanceof String) {
+                String found = findPlaybackUrl((String) nested);
+                if (found.length() > 0) return found;
+            }
+        }
+        return "";
+    }
+
     private static String buildPlaylistUrl(String source) {
         if (source == null) return "";
         String value = source.trim();
@@ -194,19 +218,26 @@ public final class KickVodResolver {
         if (value.contains(".m3u8")) return value;
         while (value.endsWith("/")) value = value.substring(0, value.length() - 1);
         if (value.endsWith("/media/hls")) return value + "/master.m3u8";
+        if (value.endsWith("/master")) return value + ".m3u8";
         return value + "/media/hls/master.m3u8";
     }
 
     private static String thumbnail(JSONObject item, JSONObject livestream) {
-        String value = first(item, "thumbnail_url", "thumbnail_src", "thumbnailUrl");
-        if (value.length() == 0) value = thumbnailValue(item.opt("thumbnail"));
-        if (value.length() == 0) value = first(livestream, "thumbnail_url", "thumbnail_src", "thumbnailUrl");
-        if (value.length() == 0) value = thumbnailValue(livestream.opt("thumbnail"));
+        String value = thumbnailFrom(item);
+        if (value.length() == 0) value = thumbnailFrom(livestream);
         JSONObject video = item.optJSONObject("video");
-        if (value.length() == 0 && video != null) {
-            value = first(video, "thumbnail_url", "thumbnail_src", "thumbnailUrl");
-            if (value.length() == 0) value = thumbnailValue(video.opt("thumbnail"));
-        }
+        if (value.length() == 0 && video != null) value = thumbnailFrom(video);
+        JSONObject nestedLivestream = item.optJSONObject("livestream");
+        if (value.length() == 0 && nestedLivestream != null) value = thumbnailFrom(nestedLivestream);
+        return value;
+    }
+
+    private static String thumbnailFrom(JSONObject object) {
+        if (object == null) return "";
+        String value = first(object, "thumbnail_url", "thumbnail_src", "thumbnailUrl", "preview_url", "cover_url");
+        if (value.length() == 0) value = thumbnailValue(object.opt("thumbnail"));
+        if (value.length() == 0) value = thumbnailValue(object.opt("preview"));
+        if (value.length() == 0) value = thumbnailValue(object.opt("cover"));
         return value;
     }
 
