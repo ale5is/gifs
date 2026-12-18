@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 
 public final class KickVodResolver {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    public static final String VOD_USER_AGENT = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -177,7 +178,7 @@ public final class KickVodResolver {
                 Request request = new Request.Builder()
                         .url("https://web.kick.com/api/v1/stream/" + uuid + "/playback")
                         .post(RequestBody.create(JSON, payload.toString()))
-                        .header("User-Agent", KickStreamResolver.USER_AGENT)
+                        .header("User-Agent", VOD_USER_AGENT)
                         .header("Accept", "application/json, text/plain, */*")
                         .header("Content-Type", "application/json")
                         .header("Origin", "https://kick.com")
