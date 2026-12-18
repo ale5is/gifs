@@ -1,10 +1,10 @@
-CTR GASMOXIAN LAUNCHER - WINDOWS X64
+﻿CTR GASMOXIAN LAUNCHER - WINDOWS X64
 
 INICIO
 1. Extraé el ZIP completo en una carpeta normal (no ejecutes desde dentro del ZIP).
 2. Ejecutá CTR-Gasmoxian-Launcher.exe. Si Windows bloquea el EXE, podés usar Start-GasmoxianLauncher.bat como alternativa.
 3. Seleccioná tu respaldo BIN o CUE NTSC-U y la carpeta de destino en "1. Parchear el juego".
-4. En "2. Jugar online", seleccioná DuckStation.exe y escribí tu nombre. Esto se guarda para los próximos usos.
+4. En "2. Jugar online", escribí tu nombre. Si todavía no elegiste DuckStation, PLAY te abrirá el selector de DuckStation.exe y guardará la ruta.
 5. Cerrá DuckStation si ya estaba abierto y pulsá "PLAY — preparar y jugar".
 6. Si todavía no existe una copia parcheada, PLAY prepara automáticamente Python portable, instala y verifica sus módulos, prepara PSX Modding Toolchain y CTR-tools r14, descarga/verifica Hasty Hedges y Wumpa World, y reconstruye la imagen con los segmentos Gasmoxian incluidos.
 7. PLAY configura DuckStation (CPU.RAMSize=8MB y Hacks.ExportSharedMemory=true), guarda una copia de settings.ini y abre el CTR parcheado.

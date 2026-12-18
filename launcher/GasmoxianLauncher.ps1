@@ -70,6 +70,18 @@ function Get-HostDirectory {
     Join-Path $script:ProjectRoot 'mods\Windows\Gasmoxian\Network_PC'
 }
 
+function Request-DuckStationPath {
+    if (Test-Path -LiteralPath $txtDuckStation.Text -PathType Leaf) { return $true }
+    $dialog = New-Object System.Windows.Forms.OpenFileDialog
+    $dialog.Filter = 'DuckStation (*.exe)|*.exe|Todos los archivos (*.*)|*.*'
+    $dialog.Title = 'Elegí DuckStation.exe para poder abrir CTR'
+    $dialog.CheckFileExists = $true
+    if ($dialog.ShowDialog() -ne 'OK') { return $false }
+    $txtDuckStation.Text = $dialog.FileName
+    Save-Settings
+    return $true
+}
+
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'CTR Gasmoxian Launcher'
 $form.StartPosition = 'CenterScreen'
@@ -300,7 +312,10 @@ function Start-GasmoxianPlay {
 $btnPlay.Add_Click({
     try {
         Save-Settings
-        if (-not (Test-Path -LiteralPath $txtDuckStation.Text -PathType Leaf)) { throw 'Seleccioná DuckStation.exe antes de pulsar PLAY.' }
+        if (-not (Request-DuckStationPath)) {
+            Add-UiLog 'PLAY cancelado: todavía no se seleccionó DuckStation.exe.'
+            return
+        }
         if ($txtNickname.Text -notmatch '^[A-Za-z0-9_-]{1,11}$') { throw 'El nombre debe tener de 1 a 11 letras, números, guion o guion bajo.' }
         if (-not $script:PatchedCue -or -not (Test-Path -LiteralPath $script:PatchedCue -PathType Leaf)) {
             $script:LaunchAfterBuild = $true
