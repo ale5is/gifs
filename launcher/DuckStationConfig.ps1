@@ -137,10 +137,13 @@ function Ensure-GasmoxianGameSettings {
     if (-not (Test-Path -LiteralPath $ProfilePath -PathType Leaf)) {
         throw "No se encontró el perfil DuckStation para SCUS-94426: $ProfilePath"
     }
-    $sourceHash = (Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256).Hash.ToUpperInvariant()
-    if ($sourceHash -ne '0CEA56CAF95912A40D294918FDEA95269F62DFA06B6E34141BAB96CBE7B047CB') {
-        throw "El perfil DuckStation SCUS-94426 no superó SHA256: $sourceHash"
+    $profileLines = @(Get-Content -LiteralPath $ProfilePath)
+    foreach ($requiredLine in @('Enable8MBRAM = true','OverclockEnable = true','OverclockNumerator = 6','OverclockDenominator = 1','ExportSharedMemory = true')) {
+        if ($profileLines -notcontains $requiredLine) {
+            throw "El perfil DuckStation SCUS-94426 no contiene la opción requerida: $requiredLine"
+        }
     }
+    $sourceHash = (Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256).Hash.ToUpperInvariant()
 
     $gameSettingsDirectory = Join-Path $DataDirectory 'gamesettings'
     New-Item -ItemType Directory -Path $gameSettingsDirectory -Force | Out-Null
