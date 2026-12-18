@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 $scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'mods\Windows\Gasmoxian\Network_PC\Start-LocalHost.ps1'
 if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) { throw "Local host script not found: $scriptPath" }
