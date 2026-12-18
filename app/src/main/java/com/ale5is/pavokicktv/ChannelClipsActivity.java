@@ -30,7 +30,7 @@ public class ChannelClipsActivity extends Activity {
     private static final String STATE_SCROLL = "clips_scroll";
     private LinearLayout root, list;
     private ScrollView scroll;
-    private TextView loading;
+    private Button sortButton, rangeButton;
     private String channel;
     private String sort = "views";
     private String range = "week";
@@ -119,9 +119,9 @@ public class ChannelClipsActivity extends Activity {
         LinearLayout filters=new LinearLayout(this);
         filters.setOrientation(portrait?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
         filters.setGravity(Gravity.CENTER_VERTICAL);
-        Button sortButton=makeButton("ORDEN: "+("date".equals(sort)?"RECIENTES":"MÁS VISTOS"));
+        sortButton=makeButton("ORDEN: "+("date".equals(sort)?"RECIENTES":"MÁS VISTOS"));
         sortButton.setOnClickListener(this::showSortMenu);
-        Button rangeButton=makeButton("PERÍODO: "+rangeLabel(range));
+        rangeButton=makeButton("PERÍODO: "+rangeLabel(range));
         rangeButton.setOnClickListener(this::showRangeMenu);
         LinearLayout.LayoutParams filterParams=new LinearLayout.LayoutParams(
                 portrait?ViewGroup.LayoutParams.MATCH_PARENT:0,dp(42),portrait?0f:1f);
@@ -146,7 +146,7 @@ public class ChannelClipsActivity extends Activity {
         menu.getMenu().add(0,0,0,"Más vistos");
         menu.getMenu().add(0,1,1,"Más recientes");
         menu.setOnMenuItemClickListener(item->{
-            sort=item.getItemId()==1?"date":"views";load();return true;
+            sort=item.getItemId()==1?"date":"views";updateFilterLabels();load();return true;
         });menu.show();
     }
 
@@ -163,8 +163,13 @@ public class ChannelClipsActivity extends Activity {
                 case 2:range="month";break;
                 default:range="all";break;
             }
-            load();return true;
+            updateFilterLabels();load();return true;
         });menu.show();
+    }
+
+    private void updateFilterLabels(){
+        if(sortButton!=null)sortButton.setText("ORDEN: "+("date".equals(sort)?"RECIENTES":"MÁS VISTOS"));
+        if(rangeButton!=null)rangeButton.setText("PERÍODO: "+rangeLabel(range));
     }
 
     private String rangeLabel(String value){
