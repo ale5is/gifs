@@ -35,9 +35,13 @@ public final class KickClipsResolver {
     private static final class CachedClips {
         final long savedAt;
         final List<Clip> clips;
-        CachedClips(List<Clip> clips) {
+        final String creatorId;
+        final String nextCursor;
+        CachedClips(List<Clip> clips, String creatorId, String nextCursor) {
             this.savedAt=System.currentTimeMillis();
             this.clips=new ArrayList<>(clips);
+            this.creatorId=creatorId;
+            this.nextCursor=nextCursor;
         }
     }
 
@@ -87,6 +91,7 @@ public final class KickClipsResolver {
                 String cursor = null;
                 // Kick uses cursor pagination. Bound the loop defensively in case the
                 // endpoint repeats a cursor or stops advancing.
+                boolean hasMore = false;
                 for (int page=0; page<MAX_PAGES; page++) {
                     HttpUrl.Builder url = HttpUrl.parse("https://web.kick.com/api/v1/channels/"
                             + creatorId + "/clips").newBuilder()
@@ -128,12 +133,13 @@ public final class KickClipsResolver {
                     }
 
                     String next = data == null ? "" : first(data, "cursor", "next_cursor");
-                    if (next.length() == 0 || next.equals(cursor)) break;
+                    if (next.length() == 0 || next.equals(cursor)) { cursor = null; break; }
                     cursor = next;
+                    hasMore = page == MAX_PAGES - 1;
                 }
 
                 if (clips.isEmpty()) throw new IOException("Este canal no tiene clips públicos en el período seleccionado.");
-                synchronized (CLIP_CACHE) { CLIP_CACHE.put(cacheKey,new CachedClips(clips)); }
+                synchronized (CLIP_CACHE) { CLIP_CACHE.put(cacheKey,new CachedClips(clips,creatorId,hasMore?cursor:null)); }
                 List<Clip> result=new ArrayList<>(clips);
                 MAIN.post(() -> callback.onSuccess(result));
             } catch (Exception e) {
@@ -141,6 +147,69 @@ public final class KickClipsResolver {
                 MAIN.post(() -> callback.onError(message));
             }
         }, "KickClipsList").start();
+    }
+
+    public static void loadMore(String channel, String sort, String range, Callback callback) {
+        new Thread(() -> {
+            try {
+                String cacheKey=channel.toLowerCase(Locale.ROOT)+"|"+sort+"|"+range;
+                CachedClips cached;
+                synchronized (CLIP_CACHE) { cached=CLIP_CACHE.get(cacheKey); }
+                if(cached==null || cached.nextCursor==null) {
+                    List<Clip> existing=cached==null?new ArrayList<>():new ArrayList<>(cached.clips);
+                    MAIN.post(() -> callback.onSuccess(existing));
+                    return;
+                }
+                HttpUrl url=HttpUrl.parse("https://web.kick.com/api/v1/channels/"
+                        +cached.creatorId+"/clips").newBuilder()
+                        .addQueryParameter("sort","date".equals(sort)?"date":"views")
+                        .addQueryParameter("time",validRange(range))
+                        .addQueryParameter("cursor",cached.nextCursor).build();
+                JSONObject root=getJson(url.toString(),"https://kick.com/"+channel+"/clips");
+                JSONObject data=root.optJSONObject("data");
+                JSONArray items=data==null?null:data.optJSONArray("clips");
+                if(items==null)items=root.optJSONArray("clips");
+                if(items==null && root.opt("data") instanceof JSONArray)items=root.optJSONArray("data");
+                if(items==null)throw new IOException("KICK devolvió un formato de clips que no reconocemos.");
+                List<Clip> clips=new ArrayList<>(cached.clips);
+                Set<String> seen=new HashSet<>();
+                for(Clip clip:clips)seen.add(clip.id);
+                appendClips(items,channel,clips,seen);
+                String next=data==null?"":first(data,"cursor","next_cursor");
+                if(next.equals(cached.nextCursor))next="";
+                CachedClips updated=new CachedClips(clips,cached.creatorId,next.length()==0?null:next);
+                synchronized(CLIP_CACHE){CLIP_CACHE.put(cacheKey,updated);}
+                List<Clip> result=new ArrayList<>(clips);
+                MAIN.post(() -> callback.onSuccess(result));
+            } catch(Exception e) {
+                String message=e.getMessage()==null?"No se pudieron cargar más clips.":e.getMessage();
+                MAIN.post(() -> callback.onError(message));
+            }
+        },"KickClipsMore").start();
+    }
+
+    private static void appendClips(JSONArray items,String channel,List<Clip> clips,Set<String> seen) {
+        for(int i=0;i<items.length();i++) {
+            JSONObject item=items.optJSONObject(i);
+            if(item==null)continue;
+            String id=first(item,"id","slug");
+            if(id.length()==0 || !seen.add(id))continue;
+            String title=first(item,"title","clip_title");
+            if(title.length()==0)title="Clip de "+channel;
+            String thumb=first(item,"thumbnail_url","thumbnail_src","thumbnailUrl");
+            if(thumb.length()==0) {
+                JSONObject thumbnail=item.optJSONObject("thumbnail");
+                if(thumbnail!=null)thumb=first(thumbnail,"src","url");
+                else thumb=first(item,"thumbnail");
+            }
+            String playback=first(item,"playback_url","clip_url","video_url","source");
+            String duration=first(item,"duration_seconds","duration","durationSeconds");
+            String views=first(item,"view_count","views","views_count");
+            String likes=first(item,"likes","likes_count","like_count");
+            String[] dateTime=formatDateTime(first(item,"created_at","createdAt"));
+            clips.add(new Clip(id,title,thumb,playback,dateTime[0],dateTime[1],
+                    formatDuration(duration),views.length()==0?"—":views,likes.length()==0?"":likes));
+        }
     }
 
     public static void resolvePlayback(String id, CallbackPlayback callback) {
