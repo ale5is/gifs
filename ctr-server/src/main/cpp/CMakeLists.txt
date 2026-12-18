@@ -24,7 +24,7 @@ file(READ "${GSERVER2}" SERVER2_SOURCE)
 string(PREPEND SERVER2_SOURCE "#include <enet/enet.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <time.h>\n")
 
 # Make the upstream server portable to Android's NDK.
-string(REPLACE "#include \"malloc.h\"" "#include <stdlib.h>\n#include <string.h>\n#include <sys/time.h>\n#include <time.h>\n#include <unistd.h>" SERVER_SOURCE "${SERVER_SOURCE}")
+string(REPLACE "#include \"malloc.h\"" "#include <stdlib.h>\n#include <stdint.h>\n#include <string.h>\n#include <sys/time.h>\n#include <time.h>\n#include <unistd.h>" SERVER_SOURCE "${SERVER_SOURCE}")
 string(REPLACE "#include \"../../../../../decompile/General/AltMods/Gasmoxian/global.h\"" "#include \"${gasmoxian_SOURCE_DIR}/decompile/General/AltMods/Gasmoxian/global.h\"" SERVER_SOURCE "${SERVER_SOURCE}")
 string(REPLACE "#pragma comment (lib, \"Ws2_32.lib\")" "" SERVER_SOURCE "${SERVER_SOURCE}")
 string(REPLACE "void PrintTime();" "void PrintTime();\nvoid ResetPeerLPL(void);\nint CountPeerLPL(void);" SERVER_SOURCE "${SERVER_SOURCE}")
