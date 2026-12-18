@@ -354,7 +354,7 @@ public class StreamPlayerActivity extends Activity {
         MediaItem.Builder media=new MediaItem.Builder().setUri(url);
         if(path.endsWith(".m3u8"))
             media.setMimeType(com.google.android.exoplayer2.util.MimeTypes.APPLICATION_M3U8);
-        else if(path.endsWith(".mp4"))
+        else if(path.endsWith(".mp4") || "clip".equals(mediaKind))
             media.setMimeType(com.google.android.exoplayer2.util.MimeTypes.VIDEO_MP4);
         player.setMediaItem(media.build());
         player.prepare();
