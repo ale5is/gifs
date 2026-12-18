@@ -25,8 +25,11 @@ import java.util.List;
 
 public class ChannelHistoryActivity extends Activity {
     public static final String EXTRA_CHANNEL = "channel";
+    private static final String STATE_SCROLL = "history_scroll";
     private LinearLayout list;
+    private ScrollView scroll;
     private String channel;
+    private int restoreScrollY;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -34,7 +37,14 @@ public class ChannelHistoryActivity extends Activity {
         // Orientation follows the device: horizontal cards on TV, stacked cards on phones.
         channel=getIntent().getStringExtra(EXTRA_CHANNEL);
         if(channel==null || channel.trim().length()==0){finish();return;}
+        if(state!=null)restoreScrollY=state.getInt(STATE_SCROLL,0);
         buildUi();loadVideos();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out){
+        if(scroll!=null)restoreScrollY=scroll.getScrollY();
+        out.putInt(STATE_SCROLL,restoreScrollY);
+        super.onSaveInstanceState(out);
     }
     private int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+0.5f);}
     private TextView text(String value,int size,boolean bold){
@@ -75,7 +85,7 @@ public class ChannelHistoryActivity extends Activity {
             Intent i=new Intent(this,ChannelClipsActivity.class);i.putExtra(EXTRA_CHANNEL,channel);startActivity(i);
         });header.addView(clips);root.addView(header);
         root.addView(text("Selecciona una emisión para reproducirla",13,false));
-        ScrollView scroll=new ScrollView(this);list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);
+        scroll=new ScrollView(this);list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);
         LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,0,1);sp.topMargin=dp(10);root.addView(scroll,sp);
         setContentView(root);
     }
@@ -91,7 +101,8 @@ public class ChannelHistoryActivity extends Activity {
                 TextView heading=text("VIDEOS ANTERIORES · "+videos.size(),13,true);
                 list.addView(heading);
                 for(KickVodResolver.Vod vod:videos)addVideo(vod);
-                if(!getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)){
+                if(restoreScrollY>0)scroll.post(()->scroll.scrollTo(0,restoreScrollY));
+                else if(!getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)){
                     if(list.getChildCount()>1)list.getChildAt(1).requestFocus();
                     else if(list.getChildCount()>0)list.getChildAt(0).requestFocus();
                 }
