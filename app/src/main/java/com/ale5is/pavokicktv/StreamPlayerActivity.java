@@ -7,6 +7,7 @@ import java.util.Map;
 import android.graphics.Color;
 import android.media.AudioManager;
 import android.os.Bundle;
+import android.content.res.Configuration;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -36,6 +37,10 @@ public class StreamPlayerActivity extends Activity {
     public static final String EXTRA_VOD_UUID = "vod_uuid";
     public static final String EXTRA_VOD_TITLE = "vod_title";
     public static final String EXTRA_MEDIA_URL = "media_url";
+    public static final String EXTRA_MEDIA_KIND = "media_kind";
+    private static final String STATE_MEDIA_URL = "player_media_url";
+    private static final String STATE_POSITION = "player_position";
+    private static final String STATE_PLAYING = "player_playing";
     private static final String PREFS = "pavokicktv";
     private static final String PREF_QUALITY = "playback_quality";
 
@@ -56,7 +61,8 @@ public class StreamPlayerActivity extends Activity {
     private View lastPlaybackControl;
     private int lastPlaybackControlId=View.NO_ID;
     private boolean changingFocus;
-    private String channel, vodUuid, vodTitle, directMediaUrl;
+    private String channel, vodUuid, vodTitle, directMediaUrl, mediaKind;
+    private String currentMediaUrl;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -67,8 +73,32 @@ public class StreamPlayerActivity extends Activity {
         vodUuid=getIntent().getStringExtra(EXTRA_VOD_UUID);
         vodTitle=getIntent().getStringExtra(EXTRA_VOD_TITLE);
         directMediaUrl=getIntent().getStringExtra(EXTRA_MEDIA_URL);
+        mediaKind=getIntent().getStringExtra(EXTRA_MEDIA_KIND);
         if(channel==null || channel.trim().length()==0){finish();return;}
-        buildPlayerUi();resolveAndPlay();
+        buildPlayerUi();
+        String restoredUrl=state==null?null:state.getString(STATE_MEDIA_URL);
+        if(restoredUrl!=null && restoredUrl.startsWith("http")){
+            playResolvedUrl(restoredUrl,state.getLong(STATE_POSITION,0L),state.getBoolean(STATE_PLAYING,true));
+        }else{
+            resolveAndPlay();
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out){
+        if(player!=null && player.getCurrentMediaItem()!=null){
+            String url=currentMediaUrl;
+            if(url==null && player.getCurrentMediaItem().localConfiguration!=null)
+                url=player.getCurrentMediaItem().localConfiguration.uri.toString();
+            if(url!=null)out.putString(STATE_MEDIA_URL,url);
+            out.putLong(STATE_POSITION,Math.max(0L,player.getCurrentPosition()));
+            out.putBoolean(STATE_PLAYING,player.getPlayWhenReady() && player.getPlaybackState()!=Player.STATE_ENDED);
+        }
+        super.onSaveInstanceState(out);
+    }
+
+    @Override public void onConfigurationChanged(Configuration newConfig){
+        super.onConfigurationChanged(newConfig);
+        // PlayerView fills the resized content frame; keep the existing ExoPlayer instance.
     }
 
     private void buildPlayerUi() {
@@ -128,19 +158,21 @@ public class StreamPlayerActivity extends Activity {
 
         trackSelector=new DefaultTrackSelector(this);
         applyQuality(getSharedPreferences(PREFS,MODE_PRIVATE).getInt(PREF_QUALITY,0),false);
-        String mediaUserAgent=(vodUuid!=null && !vodUuid.trim().isEmpty())
+        boolean kickArchiveMedia=(vodUuid!=null && !vodUuid.trim().isEmpty()) || "clip".equals(mediaKind);
+        String mediaUserAgent=kickArchiveMedia
                 ? KickVodResolver.VOD_USER_AGENT : KickStreamResolver.USER_AGENT;
         DefaultHttpDataSource.Factory dataSourceFactory=new DefaultHttpDataSource.Factory()
                 .setUserAgent(mediaUserAgent).setConnectTimeoutMs(15000)
                 .setReadTimeoutMs(20000).setAllowCrossProtocolRedirects(true);
         // The minted VOD manifest is served by Kick's web player. Keep these headers
         // scoped to VOD playback so the existing live and clips paths remain unchanged.
-        if(vodUuid!=null && !vodUuid.trim().isEmpty()){
-            Map<String,String> vodHeaders=new HashMap<>();
-            vodHeaders.put("Accept","*/*");
-            vodHeaders.put("Origin","https://kick.com");
-            vodHeaders.put("Referer","https://kick.com/");
-            dataSourceFactory.setDefaultRequestProperties(vodHeaders);
+        if(kickArchiveMedia){
+            Map<String,String> archiveHeaders=new HashMap<>();
+            archiveHeaders.put("Accept","*/*");
+            archiveHeaders.put("Origin","https://kick.com");
+            archiveHeaders.put("Referer","clip".equals(mediaKind)
+                    ? "https://kick.com/"+channel+"/clips" : "https://kick.com/");
+            dataSourceFactory.setDefaultRequestProperties(archiveHeaders);
         }
         player=new ExoPlayer.Builder(this).setTrackSelector(trackSelector)
                 .setMediaSourceFactory(new com.google.android.exoplayer2.source.DefaultMediaSourceFactory(dataSourceFactory)).build();
@@ -312,11 +344,22 @@ public class StreamPlayerActivity extends Activity {
             @Override public void onError(String message){runOnUiThread(()->showPlaybackError(message));}
         });
     }
-    private void playResolvedUrl(String url){
+    private void playResolvedUrl(String url){playResolvedUrl(url,0L,true);}
+
+    private void playResolvedUrl(String url,long positionMs,boolean playWhenReady){
         if(isFinishing()||player==null)return;
-        MediaItem item=new MediaItem.Builder().setUri(url)
-                .setMimeType(com.google.android.exoplayer2.util.MimeTypes.APPLICATION_M3U8).build();
-        player.setMediaItem(item);player.prepare();player.setPlayWhenReady(true);
+        currentMediaUrl=url;
+        String lower=url.toLowerCase(java.util.Locale.ROOT);
+        String path=lower.split("\\?",2)[0];
+        MediaItem.Builder media=new MediaItem.Builder().setUri(url);
+        if(path.endsWith(".m3u8"))
+            media.setMimeType(com.google.android.exoplayer2.util.MimeTypes.APPLICATION_M3U8);
+        else if(path.endsWith(".mp4"))
+            media.setMimeType(com.google.android.exoplayer2.util.MimeTypes.VIDEO_MP4);
+        player.setMediaItem(media.build());
+        player.prepare();
+        if(positionMs>0)player.seekTo(positionMs);
+        player.setPlayWhenReady(playWhenReady);
         status.setText("Iniciando reproducción...");status.setVisibility(View.VISIBLE);
     }
     private void showPlaybackError(String message){
