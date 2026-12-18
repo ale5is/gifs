@@ -36,6 +36,7 @@ public class MainActivity extends Activity {
     private static final String PREFS = "pavokicktv";
     private static final String FAVORITES = "favorites";
     private static final String RECENTS = "recents";
+    private static final String STATE_CHANNEL_INPUT = "state_channel_input";
     private static final Pattern CHANNEL_PATTERN = Pattern.compile("[A-Za-z0-9_]{1,25}");
     private LinearLayout root;
     private EditText channelInput;
@@ -51,6 +52,16 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // Let phones use portrait while Android TV devices remain landscape naturally.
         showHome();
+        if(state!=null && channelInput!=null){
+            String previous=state.getString(STATE_CHANNEL_INPUT,"");
+            channelInput.setText(previous);
+            channelInput.setSelection(channelInput.getText().length());
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out){
+        if(channelInput!=null)out.putString(STATE_CHANNEL_INPUT,channelInput.getText().toString());
+        super.onSaveInstanceState(out);
     }
 
     private int dp(float value) {
