@@ -12,6 +12,12 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.text.ParsePosition;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
@@ -21,13 +27,26 @@ public final class KickClipsResolver {
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
             .followRedirects(true).build();
     private static final String UA = KickVodResolver.VOD_USER_AGENT;
+    private static final int MAX_PAGES = 3;
+    private static final long CACHE_TTL_MS = 3 * 60 * 1000L;
+    private static final Map<String, String> CREATOR_CACHE = new HashMap<>();
+    private static final Map<String, CachedClips> CLIP_CACHE = new HashMap<>();
+
+    private static final class CachedClips {
+        final long savedAt;
+        final List<Clip> clips;
+        CachedClips(List<Clip> clips) {
+            this.savedAt=System.currentTimeMillis();
+            this.clips=new ArrayList<>(clips);
+        }
+    }
 
     public static final class Clip {
-        public final String id, title, thumbnail, playback, date, duration, views, likes;
+        public final String id, title, thumbnail, playback, date, time, duration, views, likes;
         Clip(String id, String title, String thumbnail, String playback,
-             String date, String duration, String views, String likes) {
+             String date, String time, String duration, String views, String likes) {
             this.id=id; this.title=title; this.thumbnail=thumbnail; this.playback=playback;
-            this.date=date; this.duration=duration; this.views=views; this.likes=likes;
+            this.date=date; this.time=time; this.duration=duration; this.views=views; this.likes=likes;
         }
     }
     public interface Callback { void onSuccess(List<Clip> clips); void onError(String message); }
@@ -41,19 +60,34 @@ public final class KickClipsResolver {
     public static void load(String channel, String sort, String range, Callback callback) {
         new Thread(() -> {
             try {
-                JSONObject channelData = getJson("https://kick.com/api/v2/channels/" + channel,
-                        "https://kick.com/" + channel + "/clips");
-                String creatorId = first(channelData, "id");
-                if (creatorId.length() == 0) creatorId = first(channelData.optJSONObject("user"), "id");
-                if (creatorId.length() == 0)
-                    throw new IOException("KICK no devolvió el identificador del canal.");
+                String cacheKey=channel.toLowerCase(Locale.ROOT)+"|"+sort+"|"+range;
+                synchronized (CLIP_CACHE) {
+                    CachedClips cached=CLIP_CACHE.get(cacheKey);
+                    if(cached!=null && System.currentTimeMillis()-cached.savedAt<CACHE_TTL_MS) {
+                        List<Clip> copy=new ArrayList<>(cached.clips);
+                        MAIN.post(() -> callback.onSuccess(copy));
+                        return;
+                    }
+                }
+
+                String creatorId;
+                synchronized (CREATOR_CACHE) { creatorId=CREATOR_CACHE.get(channel.toLowerCase(Locale.ROOT)); }
+                if(creatorId==null) {
+                    JSONObject channelData = getJson("https://kick.com/api/v2/channels/" + channel,
+                            "https://kick.com/" + channel + "/clips");
+                    creatorId = first(channelData, "id");
+                    if (creatorId.length() == 0) creatorId = first(channelData.optJSONObject("user"), "id");
+                    if (creatorId.length() == 0)
+                        throw new IOException("KICK no devolvió el identificador del canal.");
+                    synchronized (CREATOR_CACHE) { CREATOR_CACHE.put(channel.toLowerCase(Locale.ROOT),creatorId); }
+                }
 
                 List<Clip> clips = new ArrayList<>();
                 Set<String> seen = new HashSet<>();
                 String cursor = null;
                 // Kick uses cursor pagination. Bound the loop defensively in case the
                 // endpoint repeats a cursor or stops advancing.
-                for (int page=0; page<20; page++) {
+                for (int page=0; page<MAX_PAGES; page++) {
                     HttpUrl.Builder url = HttpUrl.parse("https://web.kick.com/api/v1/channels/"
                             + creatorId + "/clips").newBuilder()
                             .addQueryParameter("sort", "date".equals(sort) ? "date" : "views")
@@ -86,9 +120,9 @@ public final class KickClipsResolver {
                         String duration = first(item, "duration_seconds", "duration", "durationSeconds");
                         String views = first(item, "view_count", "views", "views_count");
                         String likes = first(item, "likes", "likes_count", "like_count");
+                        String[] dateTime=formatDateTime(first(item, "created_at", "createdAt"));
                         clips.add(new Clip(id, title, thumb, playback,
-                                first(item, "created_at", "createdAt"),
-                                formatDuration(duration),
+                                dateTime[0], dateTime[1], formatDuration(duration),
                                 views.length()==0 ? "—" : views,
                                 likes.length()==0 ? "" : likes));
                     }
@@ -99,7 +133,9 @@ public final class KickClipsResolver {
                 }
 
                 if (clips.isEmpty()) throw new IOException("Este canal no tiene clips públicos en el período seleccionado.");
-                MAIN.post(() -> callback.onSuccess(clips));
+                synchronized (CLIP_CACHE) { CLIP_CACHE.put(cacheKey,new CachedClips(clips)); }
+                List<Clip> result=new ArrayList<>(clips);
+                MAIN.post(() -> callback.onSuccess(result));
             } catch (Exception e) {
                 String message = e.getMessage()==null ? "No se pudieron cargar los clips de KICK." : e.getMessage();
                 MAIN.post(() -> callback.onError(message));
@@ -171,6 +207,28 @@ public final class KickClipsResolver {
         }
         return "";
     }
+    private static String[] formatDateTime(String raw) {
+        if(raw==null || raw.trim().isEmpty()) return new String[]{"Fecha no disponible","Hora no disponible"};
+        String value=raw.trim();
+        String[] patterns={"yyyy-MM-dd'T'HH:mm:ss.SSSX","yyyy-MM-dd'T'HH:mm:ssX",
+                "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'","yyyy-MM-dd'T'HH:mm:ss'Z'",
+                "yyyy-MM-dd HH:mm:ss"};
+        for(String pattern:patterns) {
+            try {
+                SimpleDateFormat parser=new SimpleDateFormat(pattern,Locale.US);
+                parser.setLenient(false);
+                ParsePosition position=new ParsePosition(0);
+                Date parsed=parser.parse(value,position);
+                if(parsed!=null && position.getIndex()==value.length()) {
+                    SimpleDateFormat dateFormat=new SimpleDateFormat("dd/MM/yyyy",new Locale("es","AR"));
+                    SimpleDateFormat timeFormat=new SimpleDateFormat("HH:mm",new Locale("es","AR"));
+                    return new String[]{dateFormat.format(parsed),timeFormat.format(parsed)};
+                }
+            } catch(Exception ignored) {}
+        }
+        return new String[]{value,"Hora no disponible"};
+    }
+
     private static String formatDuration(String raw) {
         try {
             long seconds = Long.parseLong(raw);
