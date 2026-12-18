@@ -1846,10 +1846,7 @@ int main(int argc, char* argv[])
 
 					char* procName = (char*)&szProcessName[0];
 
-					if (
-						(*(int*)&procName[0] == *(int*)&duckTemplate[0]) &&
-						(*(int*)&procName[4] == *(int*)&duckTemplate[4])
-						)
+						if (_strnicmp(procName, duckTemplate, strlen(duckTemplate)) == 0)
 					{
 						numDuckInstances++;
 						duckPID = processID;

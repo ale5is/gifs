@@ -1,4 +1,6 @@
 $ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$ProgressPreference = 'SilentlyContinue'
 
 $trackDirectory = Join-Path $PSScriptRoot 'src\tracks'
 New-Item -ItemType Directory -Path $trackDirectory -Force | Out-Null
