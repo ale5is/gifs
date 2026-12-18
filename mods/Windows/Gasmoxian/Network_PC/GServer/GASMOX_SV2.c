@@ -1,3 +1,5 @@
+#include <stdio.h>
+
 #ifdef __WINDOWS__
 #define _CRT_SECURE_NO_WARNINGS
 #include <Windows.h>
@@ -28,7 +30,7 @@ void PrintTime()
 	tm_info = localtime(&timer);
 
 	strftime(buffer, 26, "%Y-%m-%d %H:%M:%S", tm_info);
-	printf(buffer);
+	printf("%s", buffer);
 }
 
 int GetWeekDay()

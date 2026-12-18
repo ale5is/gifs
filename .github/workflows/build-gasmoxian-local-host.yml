@@ -50,17 +50,25 @@ jobs:
         run: |
           $serverPath = Join-Path $env:RUNNER_TEMP 'gasmoxian-build\GServer.exe'
           if (-not (Test-Path $serverPath)) { throw 'GServer.exe was not produced.' }
-          $server = Start-Process -FilePath $serverPath -ArgumentList @('-p', '64001') -PassThru -WindowStyle Hidden
+          $stdout = Join-Path $env:RUNNER_TEMP 'gserver-smoke.stdout.log'
+          $stderr = Join-Path $env:RUNNER_TEMP 'gserver-smoke.stderr.log'
+          $server = Start-Process -FilePath $serverPath -ArgumentList @('-p', '64001') -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
           try {
             $bound = $false
             for ($i = 0; $i -lt 40; $i++) {
-              if ($server.HasExited) { throw "GServer exited with code $($server.ExitCode)." }
+              if ($server.HasExited) {
+                Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
+                throw "GServer exited with code $($server.ExitCode)."
+              }
               $endpoint = Get-NetUDPEndpoint -LocalPort 64001 -ErrorAction SilentlyContinue |
                 Where-Object { $_.OwningProcess -eq $server.Id } | Select-Object -First 1
               if ($endpoint) { $bound = $true; break }
               Start-Sleep -Milliseconds 250
             }
-            if (-not $bound) { throw 'GServer did not bind UDP 64001.' }
+            if (-not $bound) {
+              Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
+              throw 'GServer did not bind UDP 64001.'
+            }
             Write-Host "GServer is listening on UDP 64001 (PID $($server.Id))."
           }
           finally {

@@ -317,7 +317,7 @@ void ProcessDisconnectEvent(ENetPeer* peer)
 	// alive in the for-loop that is about to be nullified
 	numAlive -= 1;
 	int didRemove = RemovePeerLPL(peer);
-	PrintPrefix((((unsigned int)ri - (unsigned int)&roomInfos[0]) / sizeof(RoomInfo)) + 1);
+	PrintPrefix((int)(ri - roomInfos) + 1);
 	if (!didRemove)
 		printf("Player %s (%d) disconnected from room, and yet LPL did not contain them, how did they avoid being added to LPL?\n",
 			&ri->peerInfos[peerID].name[0],
@@ -353,7 +353,7 @@ void ProcessDisconnectEvent(ENetPeer* peer)
 	int killLobby = noneAlive || oneOrLessOrNonRaceMap;
 	if (killLobby)
 	{
-		PrintPrefix((((unsigned int)ri - (unsigned int)&roomInfos[0]) / sizeof(RoomInfo)) + 1);
+		PrintPrefix((int)(ri - roomInfos) + 1);
 		if (noneAlive)
 			printf("Room has been killed as no players are left\n");
 		else if (oneOrLessOrNonRaceMap)
@@ -570,7 +570,7 @@ case CG_ROOMTYPE:
 	if (ri->peerInfos[0].peer != peer)
 		break;
 
-	int roomId = (((unsigned int)ri - (unsigned int)&roomInfos[0]) / sizeof(RoomInfo)) + 1;
+	int roomId = (int)(ri - roomInfos) + 1;
 
 	if (r->roomType == 2)
 	{
@@ -630,7 +630,7 @@ case CG_ROOMTYPE:
 		// save new name
 		memcpy(&ri->peerInfos[peerID].name[0], &r->name[0], NAME_LEN);
 
-		int roomId = (((unsigned int)ri - (unsigned int)&roomInfos[0]) / sizeof(RoomInfo)) + 1;
+		int roomId = (int)(ri - roomInfos) + 1;
 		PrintPrefix(roomId);
 		printf("Player %d joined room %d and is now identified as %s [%08x]\n",
 
@@ -683,7 +683,7 @@ case CG_ROOMTYPE:
 
 
 
-		PrintPrefix((((unsigned int)ri - (unsigned int)&roomInfos[0]) / sizeof(RoomInfo)) + 1);
+		PrintPrefix((int)(ri - roomInfos) + 1);
 		printf("Track #%d and %d laps were selected\n", s->trackID, (2 * s->lapID) + 1);
 
 
@@ -922,7 +922,7 @@ case CG_ROOMTYPE:
 
 		if (memcmp(r->seq, pri->seq, 8) != 0)
 		{
-			int roomId = (((unsigned int)pri - (unsigned int)&roomInfos[0]) / sizeof(RoomInfo)) + 1;
+			int roomId = (int)(pri - roomInfos) + 1;
 			PrintPrefix(roomId);
 			printf("Guest failed password check, kicking\n");
 
@@ -963,7 +963,7 @@ case CG_ROOMTYPE:
 		memset(&pri->peerInfos[id], 0, sizeof(PeerInfo));
 		pri->peerInfos[id].peer = peer;
 
-		int roomId = (((unsigned int)pri - (unsigned int)&roomInfos[0]) / sizeof(RoomInfo)) + 1;
+		int roomId = (int)(pri - roomInfos) + 1;
 		PrintPrefix(roomId);
 		printf("Guest passed password check, assigned slot %d\n", id);
 
@@ -1099,6 +1099,7 @@ case CG_ROOMTYPE:
 
 		PrintPrefix(-1);
 		printf("Ready on port %d\n", port);
+		return 0;
 	}
 
 	void ServerState_Tick()
