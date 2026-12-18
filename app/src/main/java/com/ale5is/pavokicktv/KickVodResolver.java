@@ -131,7 +131,7 @@ public final class KickVodResolver {
 
     private static JSONObject getJson(String url, String referer) throws Exception {
         Request request = new Request.Builder().url(url)
-                .header("User-Agent", KickStreamResolver.USER_AGENT)
+                .header("User-Agent", VOD_USER_AGENT)
                 .header("Accept", "application/json, text/plain, */*")
                 .header("Referer", referer)
                 .header("Origin", "https://kick.com")
