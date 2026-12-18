@@ -147,9 +147,12 @@ public final class KickClipsResolver {
 
     public static boolean isPlayableUrl(String value) {
         if (value == null) return false;
-        String url = value.trim().toLowerCase(java.util.Locale.ROOT);
-        return (url.startsWith("https://") || url.startsWith("http://"))
-                && (url.contains(".m3u8") || url.contains(".mp4"));
+        HttpUrl parsed = HttpUrl.parse(value.trim());
+        if (parsed == null || !("https".equals(parsed.scheme()) || "http".equals(parsed.scheme()))) return false;
+        String host = parsed.host().toLowerCase(java.util.Locale.ROOT);
+        String path = parsed.encodedPath().toLowerCase(java.util.Locale.ROOT);
+        // Kick sometimes serves clip MP4s from clips.kick.com without a file extension.
+        return path.contains(".m3u8") || path.contains(".mp4") || "clips.kick.com".equals(host);
     }
 
     private static String validRange(String range) {
