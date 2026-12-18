@@ -2,7 +2,7 @@ CTR GASMOXIAN LAUNCHER - WINDOWS X64
 
 INICIO
 1. Extraé el ZIP completo en una carpeta normal (no ejecutes desde dentro del ZIP).
-2. Ejecutá Start-GasmoxianLauncher.bat.
+2. Ejecutá CTR-Gasmoxian-Launcher.exe. Si Windows bloquea el EXE, podés usar Start-GasmoxianLauncher.bat como alternativa.
 3. En "1. Parchear el juego", elegí tu respaldo BIN o CUE de Crash Team Racing NTSC-U.
 4. Elegí la carpeta de destino y pulsá "Preparar y parchear".
 5. Esperá a que termine. La primera ejecución descarga Python portable y herramientas; puede tardar.

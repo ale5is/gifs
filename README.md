@@ -42,7 +42,7 @@ powershell -ExecutionPolicy Bypass -File .\Start-LocalHost.ps1 -ServerOnly
 El workflow también genera el artefacto `ctr-gasmoxian-launcher-windows-x64`, un paquete para usuarios finales que incluye el launcher gráfico, el cliente/servidor Gasmoxian, los segmentos PS1 ya compilados y las herramientas de reconstrucción. No incluye el juego comercial ni los archivos de las pistas.
 
 1. Descargá ese artefacto desde la ejecución exitosa de **Build Gasmoxian local host** y extraé el ZIP completo.
-2. Ejecutá `Start-GasmoxianLauncher.bat`.
+2. Ejecutá `CTR-Gasmoxian-Launcher.exe`. Si Windows bloquea el EXE, `Start-GasmoxianLauncher.bat` sirve como alternativa.
 3. En **Parchear el juego**, seleccioná tu copia propia de CTR NTSC-U (`SCUS_944.26`) en BIN o CUE y elegí una carpeta de salida. Los CUE que contienen varios BIN no están admitidos.
 4. Pulsá **Preparar y parchear**. La primera ejecución descarga Python portable y sus dependencias; también verifica CTR-tools y descarga Hasty Hedges/Wumpa World localmente. El launcher usa los segmentos compilados incluidos en el ZIP, por lo que no compila código MIPS en tu PC.
 5. El resultado se guarda como `CTR-Gasmoxian-LGP.bin` y `CTR-Gasmoxian-LGP.cue`. El BIN original se copia al espacio de trabajo y nunca se modifica.

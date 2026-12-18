@@ -282,6 +282,11 @@ jobs:
 
           $launcherSource = Join-Path $PWD 'launcher'
           Copy-Item -LiteralPath $launcherSource -Destination (Join-Path $package 'launcher') -Recurse -Force
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          if (-not (Test-Path -LiteralPath $csc)) { throw 'The .NET Framework x64 C# compiler is missing.' }
+          $launcherExe = Join-Path $package 'CTR-Gasmoxian-Launcher.exe'
+          & $csc /nologo /target:winexe /platform:x64 "/out:$launcherExe" /reference:System.dll /reference:System.Windows.Forms.dll (Join-Path $launcherSource 'LauncherStub.cs')
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $launcherExe)) { throw 'Could not compile CTR-Gasmoxian-Launcher.exe.' }
           @'
           @echo off
           call "%~dp0launcher\Start-GasmoxianLauncher.bat" %*
