@@ -6,6 +6,7 @@ on:
     branches:
       - work/ctr-online-customtracks
     paths:
+      - '.gitmodules'
       - '.github/workflows/build-gasmoxian-local-host.yml'
       - 'decompile/General/AltMods/Gasmoxian/**'
       - 'mods/Windows/Gasmoxian/Network_PC/**'
