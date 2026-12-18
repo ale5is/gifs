@@ -19,6 +19,7 @@ $script:ResultPath = Join-Path $script:StateRoot 'last-build.json'
 $script:LogPath = Join-Path $script:StateRoot 'logs\patch.log'
 $script:BuildProcess = $null
 $script:PatchedCue = $null
+$script:LaunchAfterBuild = $false
 . (Join-Path $script:LauncherDirectory 'DuckStationConfig.ps1')
 
 New-Item -ItemType Directory -Path $script:StateRoot -Force | Out-Null
@@ -156,15 +157,15 @@ $warning.BackColor = [System.Drawing.Color]::FromArgb(255, 247, 224)
 $warning.Padding = New-Object System.Windows.Forms.Padding(8)
 $tabPatch.Controls.Add($warning)
 
-$btnBuild = Add-Button $tabPatch 'Preparar y parchear' 22 229 190
+$btnBuild = Add-Button $tabPatch 'Preparar dependencias y parchear' 22 229 245
 $btnBuild.BackColor = [System.Drawing.Color]::FromArgb(32, 105, 165)
 $btnBuild.ForeColor = [System.Drawing.Color]::White
 $btnBuild.FlatAppearance.BorderSize = 0
 
 $lblBuildStatus = New-Object System.Windows.Forms.Label
 $lblBuildStatus.Text = 'Estado: esperando tu respaldo.'
-$lblBuildStatus.Location = New-Object System.Drawing.Point(230, 236)
-$lblBuildStatus.Size = New-Object System.Drawing.Size(540, 24)
+$lblBuildStatus.Location = New-Object System.Drawing.Point(285, 236)
+$lblBuildStatus.Size = New-Object System.Drawing.Size(485, 24)
 $tabPatch.Controls.Add($lblBuildStatus)
 
 Add-Label $tabPatch 'Registro de preparación y parcheado' 22 278
@@ -178,7 +179,7 @@ $txtLog.Font = New-Object System.Drawing.Font('Consolas', 8.5)
 $tabPatch.Controls.Add($txtLog)
 
 $lblPlayInfo = New-Object System.Windows.Forms.Label
-$lblPlayInfo.Text = 'Primero parcheá el juego en la pestaña anterior. Después abrí el CUE generado en DuckStation y conectá el cliente al servidor local.'
+$lblPlayInfo.Text = 'Configurá DuckStation una sola vez. El botón PLAY prepara lo que falte, parchea tu respaldo, abre CTR y arranca el servidor y cliente privados.'
 $lblPlayInfo.Location = New-Object System.Drawing.Point(22, 22)
 $lblPlayInfo.Size = New-Object System.Drawing.Size(750, 42)
 $tabPlay.Controls.Add($lblPlayInfo)
@@ -196,15 +197,14 @@ $btnDuckStation.Add_Click({
 Add-Label $tabPlay 'Nombre de jugador (1 a 11 caracteres: letras, números, _ o -)' 22 157
 $txtNickname = Add-TextBox $tabPlay 22 184 250 $settings.Nickname
 
-$btnOpenGame = Add-Button $tabPlay 'Abrir CTR parcheado' 22 237 180
-$btnOpenGame.BackColor = [System.Drawing.Color]::FromArgb(32, 105, 165)
-$btnOpenGame.ForeColor = [System.Drawing.Color]::White
-$btnOpenGame.FlatAppearance.BorderSize = 0
-$btnConnect = Add-Button $tabPlay 'Conectar al servidor privado' 216 237 220
-$btnStop = Add-Button $tabPlay 'Detener servidor' 450 237 150
+$btnPlay = Add-Button $tabPlay 'PLAY — preparar y jugar' 22 237 300
+$btnPlay.BackColor = [System.Drawing.Color]::FromArgb(32, 105, 165)
+$btnPlay.ForeColor = [System.Drawing.Color]::White
+$btnPlay.FlatAppearance.BorderSize = 0
+$btnStop = Add-Button $tabPlay 'Detener servidor' 340 237 150
 
 $playNote = New-Object System.Windows.Forms.Label
-$playNote.Text = "Orden recomendado:`r`n1. Cerrá DuckStation si ya estaba abierto.`r`n2. Pulsá 'Abrir CTR parcheado'. El launcher activa 8 MiB de RAM y Export Shared Memory en settings.ini.`r`n3. Esperá a que el juego cargue y pulsá 'Conectar al servidor privado'.`r`n4. En el menú de Gasmoxian de la PS1 elegí PRIVATE SERVER.`r`n`r`nEl cliente Gasmoxian se abre junto con el servidor local UDP 64001. Se guarda una copia de seguridad de settings.ini antes de modificarlo.`r`n`r`nPara jugar con otra PC de tu LAN, esa PC necesita su propio GClient y debe configurar la IPv4 LAN del host en su propio data\host\host.txt."
+$playNote.Text = "Flujo PLAY:`r`n1. Si todavía no existe una imagen parcheada, descarga/prepara Python y sus módulos, PSX Modding Toolchain, CTR-tools r14 y las pistas; verifica sus hashes y reconstruye CTR.`r`n2. Configura DuckStation (8 MiB + memoria compartida) y abre la imagen nueva.`r`n3. Cuando veas CTR cargado, confirmá el aviso: se inicia GServer + GClient automáticamente.`r`n4. En el menú Gasmoxian de la PS1 elegí PRIVATE SERVER.`r`n`r`nEl respaldo original no se modifica. El servidor local usa UDP 64001. Se guarda una copia de settings.ini antes de cambiarla.`r`n`r`nPara jugar desde otra PC de tu LAN, esa PC necesita su propio GClient y la IPv4 LAN del host en data\host\host.txt."
 $playNote.Location = New-Object System.Drawing.Point(22, 294)
 $playNote.Size = New-Object System.Drawing.Size(750, 180)
 $playNote.BackColor = [System.Drawing.Color]::FromArgb(241, 245, 249)
@@ -236,60 +236,59 @@ $btnBuild.Add_Click({
     $timer.Start()
 })
 
-$btnOpenGame.Add_Click({
+function Start-GasmoxianPlay {
     Save-Settings
     if (-not $script:PatchedCue -or -not (Test-Path -LiteralPath $script:PatchedCue -PathType Leaf)) {
-        [System.Windows.Forms.MessageBox]::Show('Primero prepará la copia parcheada en la pestaña 1.', 'CTR no preparado', 'OK', 'Warning') | Out-Null
-        return
+        throw 'No existe una imagen parcheada válida. Volvé a ejecutar PLAY para prepararla.'
     }
     if (-not (Test-Path -LiteralPath $txtDuckStation.Text -PathType Leaf)) {
-        [System.Windows.Forms.MessageBox]::Show('Seleccioná el ejecutable de DuckStation.', 'Falta DuckStation', 'OK', 'Warning') | Out-Null
-        return
+        throw 'Seleccioná el ejecutable DuckStation.exe antes de pulsar PLAY.'
     }
+    if ($txtNickname.Text -notmatch '^[A-Za-z0-9_-]{1,11}$') { throw 'El nombre debe tener de 1 a 11 letras, números, guion o guion bajo.' }
     $existingDuck = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'duckstation*' })
     if ($existingDuck.Count -gt 0) {
-        [System.Windows.Forms.MessageBox]::Show('Cerrá todas las instancias de DuckStation y volvé a pulsar este botón. Primero hay que aplicar la configuración de memoria compartida.', 'Cerrá DuckStation', 'OK', 'Warning') | Out-Null
-        return
+        throw 'Cerrá todas las instancias de DuckStation antes de pulsar PLAY para aplicar la configuración de memoria compartida.'
+    }
+    $hostDir = Get-HostDirectory
+    $startScript = Join-Path $hostDir 'Start-LocalHost.ps1'
+    foreach ($requiredFile in @('GServer.exe','GClient.exe','Start-LocalHost.ps1')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $hostDir $requiredFile) -PathType Leaf)) {
+            throw "Falta $requiredFile en el paquete del launcher. Descargá nuevamente el launcher completo."
+        }
     }
     try {
         $settingsFile = Enable-DuckStationGasmoxianSettings -DuckStationExePath $txtDuckStation.Text
         Add-UiLog "DuckStation configurado: CPU.RAMSize=8MB y Hacks.ExportSharedMemory=true ($settingsFile)."
     } catch {
-        [System.Windows.Forms.MessageBox]::Show("No se pudo configurar DuckStation:`r`n$($_.Exception.Message)", 'Error de configuración', 'OK', 'Error') | Out-Null
-        return
+        throw "No se pudo configurar DuckStation: $($_.Exception.Message)"
     }
     Start-Process -FilePath $txtDuckStation.Text -ArgumentList ('"{0}"' -f $script:PatchedCue) | Out-Null
-    Add-UiLog 'DuckStation se abrió con la imagen parcheada. Esperá a que cargue el juego.'
-})
-
-$btnConnect.Add_Click({
-    Save-Settings
-    if (-not $script:PatchedCue -or -not (Test-Path -LiteralPath $script:PatchedCue -PathType Leaf)) {
-        [System.Windows.Forms.MessageBox]::Show('Primero prepará la copia parcheada.', 'CTR no preparado', 'OK', 'Warning') | Out-Null
-        return
-    }
+    Add-UiLog 'DuckStation abierto. Esperando a que CTR termine de cargar…'
+    [System.Windows.Forms.MessageBox]::Show("Cuando veas CTR cargado en DuckStation, pulsá Aceptar para iniciar el servidor y cliente Gasmoxian. No cierres el juego.", 'CTR Gasmoxian — continuar', 'OK', 'Information') | Out-Null
     $duckProcesses = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'duckstation*' })
-    if ($duckProcesses.Count -eq 0) {
-        [System.Windows.Forms.MessageBox]::Show('Primero abrí CTR parcheado en DuckStation y esperá a que el juego esté cargado.', 'DuckStation cerrado', 'OK', 'Warning') | Out-Null
-        return
-    }
-    if ($duckProcesses.Count -gt 1) {
-        [System.Windows.Forms.MessageBox]::Show('Hay varias instancias de DuckStation abiertas. Cerrá las adicionales antes de conectar Gasmoxian Client.', 'Varias instancias', 'OK', 'Warning') | Out-Null
-        return
-    }
-    if ($txtNickname.Text -notmatch '^[A-Za-z0-9_-]{1,11}$') {
-        [System.Windows.Forms.MessageBox]::Show('El nombre debe tener de 1 a 11 letras, números, guion o guion bajo.', 'Nombre inválido', 'OK', 'Warning') | Out-Null
-        return
-    }
-    $hostDir = Get-HostDirectory
-    $startScript = Join-Path $hostDir 'Start-LocalHost.ps1'
-    if (-not (Test-Path -LiteralPath (Join-Path $hostDir 'GServer.exe')) -or -not (Test-Path -LiteralPath (Join-Path $hostDir 'GClient.exe')) -or -not (Test-Path -LiteralPath $startScript)) {
-        [System.Windows.Forms.MessageBox]::Show('No se encontraron GServer.exe y GClient.exe. Usá el paquete completo del CTR Gasmoxian Launcher.', 'Falta el servidor', 'OK', 'Error') | Out-Null
-        return
-    }
+    if ($duckProcesses.Count -ne 1) { throw 'DuckStation ya no está abierto o hay más de una instancia. No se inició el cliente.' }
     $argLine = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "{0}" -Nickname "{1}"' -f $startScript, $txtNickname.Text
     Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argLine -WorkingDirectory $hostDir | Out-Null
-    Add-UiLog 'Se inició el servidor local y el cliente Gasmoxian. En CTR elegí PRIVATE SERVER.'
+    Add-UiLog 'Servidor local UDP 64001 y Gasmoxian Client iniciados. En CTR elegí PRIVATE SERVER.'
+}
+
+$btnPlay.Add_Click({
+    try {
+        Save-Settings
+        if (-not (Test-Path -LiteralPath $txtDuckStation.Text -PathType Leaf)) { throw 'Seleccioná DuckStation.exe antes de pulsar PLAY.' }
+        if ($txtNickname.Text -notmatch '^[A-Za-z0-9_-]{1,11}$') { throw 'El nombre debe tener de 1 a 11 letras, números, guion o guion bajo.' }
+        if (-not $script:PatchedCue -or -not (Test-Path -LiteralPath $script:PatchedCue -PathType Leaf)) {
+            $script:LaunchAfterBuild = $true
+            $tabs.SelectedTab = $tabPatch
+            $btnBuild.PerformClick()
+            if (-not $script:BuildProcess) { $script:LaunchAfterBuild = $false }
+            return
+        }
+        Start-GasmoxianPlay
+    } catch {
+        Add-UiLog ('ERROR PLAY: ' + $_.Exception.Message)
+        [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'No se pudo iniciar CTR Gasmoxian', 'OK', 'Error') | Out-Null
+    }
 })
 
 $btnStop.Add_Click({
@@ -318,7 +317,16 @@ $timer.Add_Tick({
             $lblBuildStatus.Text = 'Estado: parcheado correctamente.'
             Add-UiLog ('Imagen lista: ' + $result.outputBin)
             Add-UiLog ('SHA256: ' + $result.outputSha256)
-            [System.Windows.Forms.MessageBox]::Show("CTR Gasmoxian quedó preparado.`r`n`r`nAbrí la pestaña '2. Jugar online' para iniciar DuckStation y conectarte.", 'Parcheado terminado', 'OK', 'Information') | Out-Null
+            if ($script:LaunchAfterBuild) {
+                $script:LaunchAfterBuild = $false
+                $tabs.SelectedTab = $tabPlay
+                try { Start-GasmoxianPlay } catch {
+                    Add-UiLog ('ERROR PLAY: ' + $_.Exception.Message)
+                    [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Parcheado listo; falta iniciar PLAY', 'OK', 'Warning') | Out-Null
+                }
+            } else {
+                [System.Windows.Forms.MessageBox]::Show("CTR Gasmoxian quedó preparado. Ahora podés pulsar PLAY.", 'Parcheado terminado', 'OK', 'Information') | Out-Null
+            }
         } else {
             $lblBuildStatus.Text = 'Estado: el parcheado falló. Revisá el registro.'
             Add-UiLog 'El proceso terminó con error. El respaldo original no fue modificado.'

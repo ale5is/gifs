@@ -64,7 +64,15 @@ function Ensure-Python {
     $pythonExe = Join-Path $pythonRoot 'python.exe'
     $sitePackages = Join-Path $pythonRoot 'Lib\site-packages'
     $readyMarker = Join-Path $pythonRoot '.gasmoxian-dependencies-ready'
-    if ((Test-Path -LiteralPath $pythonExe) -and (Test-Path -LiteralPath $readyMarker)) { return $pythonExe }
+    if ((Test-Path -LiteralPath $pythonExe) -and (Test-Path -LiteralPath $readyMarker)) {
+        & $pythonExe -c 'import cv2, PIL, pymkpsxiso, pydumpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+        if ($LASTEXITCODE -eq 0) {
+            Write-Log 'Python portable y todas sus dependencias superaron la verificación.'
+            return $pythonExe
+        }
+        Write-Log 'El runtime Python existente está incompleto; se repararán sus dependencias.'
+        Remove-Item -LiteralPath $readyMarker -Force -ErrorAction SilentlyContinue
+    }
 
     Write-Log 'Preparando Python portable y dependencias (solo se hace la primera vez)…'
     $downloadRoot = Join-Path $StateRoot 'downloads'
