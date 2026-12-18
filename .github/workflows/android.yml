@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'work/pavo-ctr-online' ]
   workflow_dispatch:
 
 permissions:
@@ -27,7 +27,7 @@ jobs:
           packages: platform-tools
 
       - name: Install Android platform and build tools
-        run: sdkmanager "platforms;android-33" "build-tools;33.0.2"
+        run: sdkmanager "platforms;android-33" "build-tools;33.0.2" "ndk;25.2.9519653" "cmake;3.22.1"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v3
@@ -37,9 +37,19 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
-      - name: Upload APK
+      - name: Build Pavo CTR Server APK
+        run: gradle --no-daemon :ctr-server:assembleDebug
+
+      - name: Upload PavoKick TV APK
         uses: actions/upload-artifact@v4
         with:
           name: PavoKickTV-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload Pavo CTR Server APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PavoCTRServer-debug
+          path: ctr-server/build/outputs/apk/debug/ctr-server-debug.apk
           if-no-files-found: error

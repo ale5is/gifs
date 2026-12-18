@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "PavoKickTV"
-include ':app'
+include ':app', ':ctr-server'
