@@ -1,5 +1,21 @@
 #include <common.h>
 
+// The NTSC-U image already provides these LInB/LInC routines. The decomp
+// prefixes are source naming aliases, not new functions to link into this build.
+#ifdef USE_GASMOXIAN
+#define DECOMP_RB_Default_LInB RB_Default_LInB
+#define DECOMP_RB_Fruit_LInB RB_Fruit_LInB
+#define DECOMP_RB_Fruit_LInC RB_Fruit_LInC
+#define DECOMP_RB_CrateFruit_LInC RB_CrateFruit_LInC
+#define DECOMP_RB_CrateWeapon_LInC RB_CrateWeapon_LInC
+#define DECOMP_RB_CrateTime_LInC RB_CrateTime_LInC
+#define DECOMP_RB_FlameJet_LInB RB_FlameJet_LInB
+#define DECOMP_RB_CtrLetter_LInB RB_CtrLetter_LInB
+#define DECOMP_RB_CtrLetter_LInC RB_CtrLetter_LInC
+#define DECOMP_RB_Teeth_LInB RB_Teeth_LInB
+#define DECOMP_RB_Teeth_LInC RB_Teeth_LInC
+#endif
+
 // this is only for LevInstances,
 // NonLev-related entries are empty
 

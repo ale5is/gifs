@@ -68,7 +68,7 @@ El estado técnico y las validaciones pendientes están en [`TRACK-VALIDATION.md
 
 El job `compile-ps1` del workflow **Build Gasmoxian local host (Windows x64)** valida los segmentos MIPS sin necesitar incluir una copia del juego ni redistribuir los assets. Para construir la ISO final se necesita una copia propia NTSC-U en `build/ctr-u.bin` y los cuatro archivos LEV/VRM en `mods/Levels/PS1_TrackROM/src/tracks/`.
 
-El workflow **Build Gasmoxian local host (Windows x64)** genera el servidor y cliente de PC. Tras extraer su artefacto, abrir la ROM Gasmoxian en DuckStation y ejecutar `Start-LocalHost.bat`; el script inicia `GServer.exe` en UDP `64001`, configura `data/host/host.txt` a `127.0.0.1`, abre `GClient.exe` y detiene el servidor al cerrar el cliente. `Start-LocalHost.bat -ServerOnly` permite dejar solo el servidor activo para otros jugadores de la LAN.
+El workflow **Build Gasmoxian local host (Windows x64)** genera el servidor y cliente de PC. Su prueba ENet se conecta al servidor y verifica la respuesta `SG_ROOMS` v3 con 16 salas. Tras extraer el paquete, abrí la ROM Gasmoxian en DuckStation y ejecutá `Start-LocalHost.bat`; inicia `GServer.exe` en UDP `64001`, configura `data/host/host.txt` a `127.0.0.1`, abre `GClient.exe` y detiene el servidor al cerrar el cliente. `Start-LocalHost.bat -ServerOnly` permite dejar solo el servidor activo para otros jugadores de la LAN.
 
 El build final de la ROM requiere una copia propia de CTR NTSC-U (`ctr-u.bin`) en el directorio `build/` y el entorno `psx-modding-toolchain`. No se incluye ni se redistribuye una ROM comercial. Tampoco se publicarán los assets LGP hasta aclarar sus permisos de redistribución: Project Saphi muestra los permisos como no especificados.
 

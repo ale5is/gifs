@@ -29,4 +29,4 @@ El formato `.sca` de Saphi no se usa en la carga de niveles de PS1: la guía de 
 
 ## Servidor local de PC
 
-El workflow Windows x64 `Build Gasmoxian local host` terminó correctamente en el run `50356265373`: compilaron `GServer.exe` y `GClient.exe`, y el smoke test confirmó que el servidor reserva UDP `64001`. El artefacto incluye ambos ejecutables, `data/host/host.txt` y los scripts PowerShell/BAT de inicio y cierre. Esto valida compilación y apertura del socket, no todavía una sesión de carrera entre dos clientes.
+El workflow Windows x64 `Build Gasmoxian local host` compiló `GServer.exe`, `GClient.exe` y un cliente ENet de prueba. El smoke test confirmó que el servidor reserva UDP `64001`, acepta la conexión de prueba y responde `SG_ROOMS` con protocolo v3 y 16 salas. El artefacto incluye ambos ejecutables, `data/host/host.txt` y los scripts PowerShell/BAT de inicio y cierre. Esto valida el handshake ENet y la lista de salas, no todavía una sesión de carrera desde DuckStation entre dos clientes reales.
