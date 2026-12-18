@@ -127,8 +127,10 @@ public class StreamPlayerActivity extends Activity {
 
         trackSelector=new DefaultTrackSelector(this);
         applyQuality(getSharedPreferences(PREFS,MODE_PRIVATE).getInt(PREF_QUALITY,0),false);
+        String mediaUserAgent=(vodUuid!=null && !vodUuid.trim().isEmpty())
+                ? KickVodResolver.VOD_USER_AGENT : KickStreamResolver.USER_AGENT;
         DefaultHttpDataSource.Factory dataSourceFactory=new DefaultHttpDataSource.Factory()
-                .setUserAgent(KickStreamResolver.USER_AGENT).setConnectTimeoutMs(15000)
+                .setUserAgent(mediaUserAgent).setConnectTimeoutMs(15000)
                 .setReadTimeoutMs(20000).setAllowCrossProtocolRedirects(true);
         // The minted VOD manifest is served by Kick's web player. Keep these headers
         // scoped to VOD playback so the existing live and clips paths remain unchanged.
