@@ -2,7 +2,8 @@ package com.ale5is.pavokicktv;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -30,7 +31,7 @@ public class ChannelHistoryActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        // Orientation follows the device: horizontal cards on TV, stacked cards on phones.
         channel=getIntent().getStringExtra(EXTRA_CHANNEL);
         if(channel==null || channel.trim().length()==0){finish();return;}
         buildUi();loadVideos();
@@ -43,7 +44,7 @@ public class ChannelHistoryActivity extends Activity {
     }
     private void addButtonFocus(Button button) {
         button.setFocusable(true);
-        button.setFocusableInTouchMode(true);
+        button.setFocusableInTouchMode(!getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN));
         final android.graphics.drawable.Drawable normalBackground = button.getBackground();
         button.setOnFocusChangeListener((view, focused) -> {
             if (focused) {
@@ -63,7 +64,10 @@ public class ChannelHistoryActivity extends Activity {
     }
     private void buildUi(){
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(30),dp(16),dp(30),dp(16));root.setBackgroundColor(Color.rgb(15,17,20));
+        boolean portrait = getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT;
+        int horizontalPadding = dp(portrait ? 14 : 30);
+        root.setPadding(horizontalPadding,dp(portrait ? 12 : 16),horizontalPadding,dp(portrait ? 12 : 16));
+        root.setBackgroundColor(Color.rgb(15,17,20));
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
         Button back=new Button(this);back.setText("VOLVER");back.setOnClickListener(v->finish());addButtonFocus(back);header.addView(back);
         header.addView(text("  VIDEOS ANTERIORES · "+channel,21,true),new LinearLayout.LayoutParams(0,-2,1));
@@ -87,8 +91,10 @@ public class ChannelHistoryActivity extends Activity {
                 TextView heading=text("VIDEOS ANTERIORES · "+videos.size(),13,true);
                 list.addView(heading);
                 for(KickVodResolver.Vod vod:videos)addVideo(vod);
-                if(list.getChildCount()>1)list.getChildAt(1).requestFocus();
-                else if(list.getChildCount()>0)list.getChildAt(0).requestFocus();
+                if(!getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)){
+                    if(list.getChildCount()>1)list.getChildAt(1).requestFocus();
+                    else if(list.getChildCount()>0)list.getChildAt(0).requestFocus();
+                }
             }
             @Override public void onError(String message){
                 if(isFinishing())return;
@@ -99,15 +105,23 @@ public class ChannelHistoryActivity extends Activity {
         });
     }
     private void addVideo(KickVodResolver.Vod vod){
-        LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);
+        boolean portrait = getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT;
+        LinearLayout row=new LinearLayout(this);row.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(7),dp(6),dp(7),dp(6));row.setBackgroundColor(Color.rgb(31,35,40));
         ImageView image=new ImageView(this);image.setBackgroundColor(Color.rgb(55,60,66));image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        row.addView(image,new LinearLayout.LayoutParams(dp(190),dp(106)));
+        row.addView(image, portrait
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(190))
+                : new LinearLayout.LayoutParams(dp(190),dp(106)));
         if(vod.thumbnail!=null && vod.thumbnail.startsWith("http"))loadImage(image,vod.thumbnail);
-        LinearLayout info=new LinearLayout(this);info.setOrientation(LinearLayout.VERTICAL);info.setPadding(dp(12),0,0,0);
+        LinearLayout info=new LinearLayout(this);info.setOrientation(LinearLayout.VERTICAL);
+        info.setPadding(portrait ? 0 : dp(12),portrait ? dp(8) : 0,0,0);
         info.addView(text(vod.title,16,true));info.addView(text(vod.date+"  ·  "+vod.duration+"  ·  "+vod.views+" vistas",12,false));
-        row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+        row.addView(info,portrait
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,-2)
+                : new LinearLayout.LayoutParams(0,-2,1));
         row.setFocusable(true);row.setClickable(true);
+        row.setFocusableInTouchMode(!getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN));
         row.setFocusableInTouchMode(false);
         final android.graphics.drawable.Drawable normalBackground=row.getBackground();
         row.setOnFocusChangeListener((view,focused)->{
@@ -125,7 +139,8 @@ public class ChannelHistoryActivity extends Activity {
                 view.setScaleY(1f);
             }
         });
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(120));p.topMargin=dp(7);list.addView(row,p);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,portrait ? -2 : dp(120));
+        p.topMargin=dp(7);list.addView(row,p);
         row.setOnClickListener(v->{
             Intent intent=new Intent(this,StreamPlayerActivity.class);
             intent.putExtra(StreamPlayerActivity.EXTRA_CHANNEL,channel);
