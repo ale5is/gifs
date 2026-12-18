@@ -166,9 +166,9 @@ jobs:
           touch ../mods/Levels/PS1_TrackROM/src/tracks/wumpaworld.lev
           touch ../mods/Levels/PS1_TrackROM/src/tracks/wumpaworld.vrm
           python3 ../../../tools/mod-builder/main.py 1 1
-          test -s output/modmainc.bin
-          test -s output/modGASMODSC.bin
-          test -s output/modbattle_runtimec.bin
+          test -s output/mainc.bin
+          test -s output/GASMODSC.bin
+          test -s output/battle_runtimec.bin
 
       - name: Show MIPS compiler diagnostics
         if: failure()

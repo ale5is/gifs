@@ -6,10 +6,10 @@ Los cuatro archivos descargados localmente coinciden con los SHA256 publicados p
 
 | Pista | Archivo | Tamaño | Verificación |
 |---|---|---:|---|
-| Hasty Hedges | `hastyhedges.lev` | 1,086,808 bytes | SHA256 coincide con Saphi; `model_reader` r14 termina con `EndOfStreamException` en `SceneHeader.Read`. |
-| Hasty Hedges | `hastyhedges.vrm` | 458,808 bytes | SHA256 coincide con Saphi. |
-| Wumpa World | `wumpaworld.lev` | 1,027,048 bytes | SHA256 coincide con Saphi; `model_reader` r14 termina con `Done!`. |
-| Wumpa World | `wumpaworld.vrm` | 458,808 bytes | SHA256 coincide con Saphi. |
+| Hasty Hedges | `hastyhedges.lev` | 1,086,808 bytes | `35604E3C299AD6DBB8E67EBA43A659646A3CEFC4FF80BA0005CD2074704EDC51`; coincide con Saphi. `model_reader` r14 termina con `EndOfStreamException` en `SceneHeader.Read`. |
+| Hasty Hedges | `hastyhedges.vrm` | 458,808 bytes | `D58A44CB6E32D7A924AB55767B65006954D87FE0A0264DCE2CBE7299C397AFB8`; coincide con Saphi. |
+| Wumpa World | `wumpaworld.lev` | 1,027,048 bytes | `BBAB52F2C65C9C1AD7B697E168013FD849D7FE6AE8F0911AE361999F7C37A132`; coincide con Saphi. `model_reader` r14 termina con `Done!`. |
+| Wumpa World | `wumpaworld.vrm` | 458,808 bytes | `27FE7959A7798C42EAD15015A78C9A38F3212507A154F66BEC9BC79B79C11CA9`; coincide con Saphi. |
 
 El error del parser de Hasty Hedges no demuestra por sí solo que el juego no pueda cargar el LEV, pero impide darlo por validado. Hace falta probarlo en DuckStation con una ROM construida o conseguir una exportación corregida del autor.
 
