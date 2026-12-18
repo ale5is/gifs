@@ -8,6 +8,8 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -38,6 +40,9 @@ public class ChannelClipsActivity extends Activity {
     private boolean loadingClips;
     private String loadError;
     private int restoreScrollY;
+    private final Handler filterHandler=new Handler(Looper.getMainLooper());
+    private Runnable pendingFilterLoad;
+    private long loadGeneration=0;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -146,7 +151,7 @@ public class ChannelClipsActivity extends Activity {
         menu.getMenu().add(0,0,0,"Más vistos");
         menu.getMenu().add(0,1,1,"Más recientes");
         menu.setOnMenuItemClickListener(item->{
-            sort=item.getItemId()==1?"date":"views";updateFilterLabels();load();return true;
+            sort=item.getItemId()==1?"date":"views";updateFilterLabels();scheduleLoad();return true;
         });menu.show();
     }
 
@@ -163,7 +168,7 @@ public class ChannelClipsActivity extends Activity {
                 case 2:range="month";break;
                 default:range="all";break;
             }
-            updateFilterLabels();load();return true;
+            updateFilterLabels();scheduleLoad();return true;
         });menu.show();
     }
 
@@ -181,18 +186,35 @@ public class ChannelClipsActivity extends Activity {
         }
     }
 
-    private void load(){
+    private void scheduleLoad(){
+        // Collapse rapid changes to both filters into one request.
+        if(pendingFilterLoad!=null)filterHandler.removeCallbacks(pendingFilterLoad);
+        final long generation=++loadGeneration;
         loadingClips=true;loadError=null;clips.clear();restoreScrollY=0;renderLoading();
-        KickClipsResolver.load(channel,sort,range,new KickClipsResolver.Callback(){
-            @Override public void onSuccess(List<KickClipsResolver.Clip> result){
-                if(isFinishing())return;
-                loadingClips=false;loadError=null;clips=new ArrayList<>(result);renderClips();
-            }
-            @Override public void onError(String message){
-                if(isFinishing())return;
-                loadingClips=false;loadError=message;renderError(message);
-            }
-        });
+        pendingFilterLoad=()->{
+            pendingFilterLoad=null;
+            final String requestedSort=sort;
+            final String requestedRange=range;
+            KickClipsResolver.load(channel,requestedSort,requestedRange,new KickClipsResolver.Callback(){
+                @Override public void onSuccess(List<KickClipsResolver.Clip> result){
+                    if(isFinishing() || generation!=loadGeneration)return;
+                    loadingClips=false;loadError=null;clips=new ArrayList<>(result);renderClips();
+                }
+                @Override public void onError(String message){
+                    if(isFinishing() || generation!=loadGeneration)return;
+                    loadingClips=false;loadError=message;renderError(message);
+                }
+            });
+        };
+        filterHandler.postDelayed(pendingFilterLoad,300);
+    }
+
+    private void load(){scheduleLoad();}
+
+    @Override protected void onDestroy(){
+        if(pendingFilterLoad!=null)filterHandler.removeCallbacks(pendingFilterLoad);
+        loadGeneration++;
+        super.onDestroy();
     }
 
     private void renderLoading(){
@@ -236,10 +258,13 @@ public class ChannelClipsActivity extends Activity {
         TextView title=text(clip.title,16,true);
         title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         info.addView(title);
-        String metadata=clip.date+"  ·  "+clip.duration+"  ·  "+clip.views+" vistas";
-        if(clip.likes.length()>0)metadata+="  ·  "+clip.likes+" me gusta";
-        TextView details=text(metadata,12,false);details.setMaxLines(2);
-        info.addView(details);
+        TextView date=text("Fecha: "+clip.date,12,false);
+        TextView time=text("Hora: "+clip.time,12,false);
+        TextView stats=text(clip.duration+"  ·  "+clip.views+" vistas"
+                +(clip.likes.length()>0?"  ·  "+clip.likes+" me gusta":""),12,false);
+        info.addView(date);
+        info.addView(time);
+        info.addView(stats);
         row.addView(info,portrait
                 ?new LinearLayout.LayoutParams(-1,-2)
                 :new LinearLayout.LayoutParams(0,-2,1));
