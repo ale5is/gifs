@@ -2,6 +2,7 @@ package com.ale5is.pavokicktv;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import java.util.HashMap;
 import java.util.Map;
 import android.graphics.Color;
