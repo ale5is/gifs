@@ -309,8 +309,8 @@ public class MainActivity extends Activity {
             return;
         }
         addRecent(channel);
-        Intent intent = new Intent(this, StreamPlayerActivity.class);
-        intent.putExtra(StreamPlayerActivity.EXTRA_CHANNEL, channel);
+        Intent intent = new Intent(this, ChannelHistoryActivity.class);
+        intent.putExtra(ChannelHistoryActivity.EXTRA_CHANNEL, channel);
         startActivity(intent);
     }
 
