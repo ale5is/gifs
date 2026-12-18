@@ -1,2 +1,2 @@
 package com.ale5is.pavotctrserver;
-final class NativeServer {static{System.loadLibrary("pavo_gasmox");}private NativeServer(){}static native void prepareStart();static native int runServer(int port,int idleTimeoutSeconds);static native void requestStop();static native int getActiveConnections();static native boolean isRunning();}
+final class NativeServer {static{System.loadLibrary("pavo_gasmox");}private NativeServer(){}static native void prepareStart();static native int runServer(int port,int idleTimeoutSeconds);static native void requestStop();static native int getActiveConnections();static native boolean isRunning();static native boolean isReady();}
