@@ -86,6 +86,7 @@ public class StreamPlayerActivity extends Activity {
         Button back=button("VOLVER");back.setOnClickListener(v->finish());topBar.addView(back);
         TextView name=new TextView(this);name.setText("  "+(vodTitle!=null?vodTitle:channel));
         name.setTextColor(Color.WHITE);name.setTextSize(14);
+        name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         topBar.addView(name,new LinearLayout.LayoutParams(0,-2,1));
         Button quality=button("HD");quality.setContentDescription("Calidad de video");quality.setTextSize(12);quality.setOnClickListener(this::showQualityMenu);topBar.addView(quality);
         Button speed=button("1x");speed.setContentDescription("Velocidad de reproducción");speed.setTextSize(12);speed.setOnClickListener(this::showSpeedMenu);topBar.addView(speed);
