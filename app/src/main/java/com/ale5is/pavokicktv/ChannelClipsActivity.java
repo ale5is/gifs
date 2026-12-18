@@ -32,12 +32,13 @@ public class ChannelClipsActivity extends Activity {
     private static final String STATE_SCROLL = "clips_scroll";
     private LinearLayout root, list;
     private ScrollView scroll;
-    private Button sortButton, rangeButton;
+    private Button sortButton, rangeButton, loadMoreButton;
     private String channel;
     private String sort = "views";
     private String range = "week";
     private List<KickClipsResolver.Clip> clips = new ArrayList<>();
     private boolean loadingClips;
+    private boolean loadingMore;
     private String loadError;
     private int restoreScrollY;
     private final Handler filterHandler=new Handler(Looper.getMainLooper());
@@ -190,7 +191,7 @@ public class ChannelClipsActivity extends Activity {
         // Collapse rapid changes to both filters into one request.
         if(pendingFilterLoad!=null)filterHandler.removeCallbacks(pendingFilterLoad);
         final long generation=++loadGeneration;
-        loadingClips=true;loadError=null;clips.clear();restoreScrollY=0;renderLoading();
+        loadingClips=true;loadingMore=false;loadError=null;clips.clear();restoreScrollY=0;renderLoading();
         pendingFilterLoad=()->{
             pendingFilterLoad=null;
             final String requestedSort=sort;
@@ -233,10 +234,43 @@ public class ChannelClipsActivity extends Activity {
         list.removeAllViews();
         list.addView(text(clips.size()+" clips encontrados · "+rangeLabel(range),13,false));
         for(KickClipsResolver.Clip clip:clips)addClip(clip);
+        if(KickClipsResolver.hasMore(channel,sort,range)) {
+            loadMoreButton=makeButton(loadingMore?"CARGANDO...":"CARGAR MÁS CLIPS");
+            loadMoreButton.setEnabled(!loadingMore);
+            loadMoreButton.setOnClickListener(v->loadMore());
+            LinearLayout.LayoutParams moreParams=new LinearLayout.LayoutParams(-1,dp(48));
+            moreParams.topMargin=dp(12);
+            list.addView(loadMoreButton,moreParams);
+        } else {
+            loadMoreButton=null;
+        }
         if(!hasTouch() && list.getChildCount()>1){
             View firstClip=list.getChildAt(1);firstClip.post(()->firstClip.requestFocus());
         }
         if(restoreScrollY>0)scroll.post(()->scroll.scrollTo(0,restoreScrollY));
+    }
+
+    private void loadMore(){
+        if(loadingMore)return;
+        loadingMore=true;
+        int previousScroll=scroll.getScrollY();
+        if(loadMoreButton!=null){loadMoreButton.setText("CARGANDO...");loadMoreButton.setEnabled(false);}
+        final long generation=loadGeneration;
+        KickClipsResolver.loadMore(channel,sort,range,new KickClipsResolver.Callback(){
+            @Override public void onSuccess(List<KickClipsResolver.Clip> result){
+                if(isFinishing() || generation!=loadGeneration)return;
+                loadingMore=false;
+                clips=new ArrayList<>(result);
+                restoreScrollY=previousScroll;
+                renderClips();
+            }
+            @Override public void onError(String message){
+                if(isFinishing() || generation!=loadGeneration)return;
+                loadingMore=false;
+                Toast.makeText(ChannelClipsActivity.this,message,Toast.LENGTH_LONG).show();
+                if(loadMoreButton!=null){loadMoreButton.setText("REINTENTAR CARGAR MÁS");loadMoreButton.setEnabled(true);}
+            }
+        });
     }
 
     private void addClip(KickClipsResolver.Clip clip){
