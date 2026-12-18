@@ -1,5 +1,7 @@
 GASMOXIAN LOCAL HOST - WINDOWS X64
 
+The bundled server and client are built with the static MSVC runtime.
+
 1. Start DuckStation and load your Gasmoxian-enabled CTR image first.
 2. Double-click Start-LocalHost.bat. Add a nickname if desired:
    Start-LocalHost.bat -Nickname Player
