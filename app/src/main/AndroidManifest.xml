@@ -8,15 +8,14 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
             android:name=".ChannelClipsActivity"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
-            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
         <activity
             android:name=".ChannelHistoryActivity"
             android:exported="false" />
         <activity
             android:name=".StreamPlayerActivity"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
         <activity
             android:name=".MainActivity"
