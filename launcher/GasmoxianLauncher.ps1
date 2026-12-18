@@ -292,7 +292,7 @@ function Start-GasmoxianPlay {
         throw "No se pudo configurar DuckStation: $($_.Exception.Message)"
     }
     $argLine = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "{0}" -Nickname "{1}" -DuckStationExe "{2}" -GameCue "{3}"' -f $startScript, $txtNickname.Text, $txtDuckStation.Text, $script:PatchedCue
-    Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argLine -WorkingDirectory $hostDir | Out-Null
+    Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argLine -WorkingDirectory $hostDir -WindowStyle Hidden | Out-Null
     Add-UiLog 'Orden de inicio: servidor UDP 64001 → DuckStation con CTR → detección de duckstation_PID → Gasmoxian Client.'
 }
 
