@@ -149,6 +149,14 @@ public final class KickClipsResolver {
         }, "KickClipsList").start();
     }
 
+    public static boolean hasMore(String channel,String sort,String range) {
+        String key=channel.toLowerCase(Locale.ROOT)+"|"+sort+"|"+range;
+        synchronized(CLIP_CACHE) {
+            CachedClips cached=CLIP_CACHE.get(key);
+            return cached!=null && cached.nextCursor!=null;
+        }
+    }
+
     public static void loadMore(String channel, String sort, String range, Callback callback) {
         new Thread(() -> {
             try {
