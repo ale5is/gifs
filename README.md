@@ -66,7 +66,7 @@ El estado técnico y las validaciones pendientes están en [`TRACK-VALIDATION.md
 
 `rebuild_PS1/buildList.txt` compila el módulo Gasmoxian como `GASMODSC.BIN` en `0x80700000`, la dirección desde la que `StateZero` lo carga. `rebuild_PS1/main.c` usa el cargador de pistas LGP, y el mismo build list incorpora los cuatro recursos LEV/VRM y los hooks de compatibilidad para los IDs `0x14` y `0x15`. El flag `USE_GASMOXIAN` se activa desde `config.json` para que los hooks del ejecutable y el módulo externo se compilen juntos.
 
-El job `compile-ps1` del workflow **Build Gasmoxian local host (Windows x64)** valida los segmentos MIPS sin necesitar incluir una copia del juego ni redistribuir los assets. Para construir la ISO final se necesita una copia propia NTSC-U en `build/ctr-u.bin` y los cuatro archivos LEV/VRM en `mods/Levels/PS1_TrackROM/src/tracks/`.
+El job `compile-ps1` del workflow **Build Gasmoxian local host (Windows x64)** ya compila y enlaza los segmentos MIPS, incluido `GASMODSC.bin`; no necesita incluir una copia del juego ni redistribuir los assets. Para construir la ISO final se necesita una copia propia NTSC-U en `build/ctr-u.bin` y los cuatro archivos LEV/VRM en `mods/Levels/PS1_TrackROM/src/tracks/`.
 
 El workflow **Build Gasmoxian local host (Windows x64)** genera el servidor y cliente de PC. Su prueba ENet se conecta al servidor y verifica la respuesta `SG_ROOMS` v3 con 16 salas. Tras extraer el paquete, abrí la ROM Gasmoxian en DuckStation y ejecutá `Start-LocalHost.bat`; inicia `GServer.exe` en UDP `64001`, configura `data/host/host.txt` a `127.0.0.1`, abre `GClient.exe` y detiene el servidor al cerrar el cliente. `Start-LocalHost.bat -ServerOnly` permite dejar solo el servidor activo para otros jugadores de la LAN.
 

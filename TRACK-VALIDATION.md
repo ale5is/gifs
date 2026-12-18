@@ -21,7 +21,7 @@ El formato `.sca` de Saphi no se usa en la carga de niveles de PS1: la guía de 
 
 ## Pendiente antes de declarar terminado
 
-- El módulo Gasmoxian ya está conectado al punto de carga del ejecutable: `Gasmods.c` se compila como el archivo externo `GASMODSC.BIN` en `0x80700000`, y el cargador LGP reemplaza `LOAD_A45_TenStages.c` en la build PS1. El job `compile-ps1` debe confirmar que todos los símbolos y secciones enlazan.
+- El módulo Gasmoxian ya está conectado al punto de carga del ejecutable: `Gasmods.c` se compila como el archivo externo `GASMODSC.BIN` en `0x80700000`, y el cargador LGP reemplaza `LOAD_A45_TenStages.c` en la build PS1. El job MIPS `compile-ps1` terminó correctamente en el run `50359725296`: produjo `mainc.bin`, `GASMODSC.bin`, `battle_runtimec.bin` y los demás segmentos, además de un ELF MIPS-I enlazado. Esta validación es de compilación/enlace; no es una ISO ejecutada.
 - Confirmar el LEV de Hasty Hedges con el juego o una herramienta/parser compatible; el parser CTR-tools r14 no lo puede leer por completo.
 - Compilar la ISO NTSC-U con una copia propia de `ctr-u.bin`, `psx-modding-toolchain` y los cuatro recursos de pista locales.
 - Probar ambas pistas dentro de DuckStation y confirmar salida, checkpoints, vueltas y fin de carrera.
@@ -29,4 +29,4 @@ El formato `.sca` de Saphi no se usa en la carga de niveles de PS1: la guía de 
 
 ## Servidor local de PC
 
-El workflow Windows x64 `Build Gasmoxian local host` compiló `GServer.exe`, `GClient.exe` y un cliente ENet de prueba. El smoke test confirmó que el servidor reserva UDP `64001`, acepta la conexión de prueba y responde `SG_ROOMS` con protocolo v3 y 16 salas. El artefacto incluye ambos ejecutables, `data/host/host.txt` y los scripts PowerShell/BAT de inicio y cierre. Esto valida el handshake ENet y la lista de salas, no todavía una sesión de carrera desde DuckStation entre dos clientes reales.
+El workflow Windows x64 `Build Gasmoxian local host` compiló `GServer.exe`, `GClient.exe` y un cliente ENet de prueba. El run `50359725296` confirmó que el servidor reserva UDP `64001`, acepta la conexión de prueba y responde `SG_ROOMS` con protocolo v3 y 16 salas. El artefacto incluye ambos ejecutables, `data/host/host.txt` y los scripts PowerShell/BAT de inicio y cierre. Esto valida el handshake ENet y la lista de salas, no todavía una sesión de carrera desde DuckStation entre dos clientes reales.
