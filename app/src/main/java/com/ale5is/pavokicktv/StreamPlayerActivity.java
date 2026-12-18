@@ -2,7 +2,8 @@ package com.ale5is.pavokicktv;
 
 import android.app.Activity;
 import android.content.Context;
-import android.content.pm.ActivityInfo;
+import java.util.HashMap;
+import java.util.Map;
 import android.graphics.Color;
 import android.media.AudioManager;
 import android.os.Bundle;
@@ -61,7 +62,7 @@ public class StreamPlayerActivity extends Activity {
         super.onCreate(state);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        // Keep the player's aspect ratio while allowing portrait phone layouts.
         channel=getIntent().getStringExtra(EXTRA_CHANNEL);
         vodUuid=getIntent().getStringExtra(EXTRA_VOD_UUID);
         vodTitle=getIntent().getStringExtra(EXTRA_VOD_TITLE);
@@ -129,6 +130,15 @@ public class StreamPlayerActivity extends Activity {
         DefaultHttpDataSource.Factory dataSourceFactory=new DefaultHttpDataSource.Factory()
                 .setUserAgent(KickStreamResolver.USER_AGENT).setConnectTimeoutMs(15000)
                 .setReadTimeoutMs(20000).setAllowCrossProtocolRedirects(true);
+        // The minted VOD manifest is served by Kick's web player. Keep these headers
+        // scoped to VOD playback so the existing live and clips paths remain unchanged.
+        if(vodUuid!=null && !vodUuid.trim().isEmpty()){
+            Map<String,String> vodHeaders=new HashMap<>();
+            vodHeaders.put("Accept","*/*");
+            vodHeaders.put("Origin","https://kick.com");
+            vodHeaders.put("Referer","https://kick.com/");
+            dataSourceFactory.setDefaultRequestProperties(vodHeaders);
+        }
         player=new ExoPlayer.Builder(this).setTrackSelector(trackSelector)
                 .setMediaSourceFactory(new com.google.android.exoplayer2.source.DefaultMediaSourceFactory(dataSourceFactory)).build();
         playerView.setPlayer(player);
