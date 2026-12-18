@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param()
 
 $ErrorActionPreference = 'Stop'
@@ -287,7 +287,9 @@ function Start-GasmoxianPlay {
     Add-UiLog "DuckStation listo: $($txtDuckStation.Text)"
     try {
         $settingsFile = Enable-DuckStationGasmoxianSettings -DuckStationExePath $txtDuckStation.Text
-        Add-UiLog "DuckStation configurado: RAM 8 MiB + memoria compartida habilitada ($settingsFile)."
+        $gameSettingsFile = Ensure-GasmoxianGameSettings -DataDirectory (Split-Path -Parent $settingsFile) -ProfilePath (Join-Path $script:LauncherDirectory 'SCUS-94426.ini')
+        Add-UiLog "DuckStation configurado: perfil oficial SCUS-94426 (8 MiB RAM, CPU 6x y memoria compartida) ($gameSettingsFile)."
+        Add-UiLog "Memoria compartida global habilitada ($settingsFile)."
     } catch {
         throw "No se pudo configurar DuckStation: $($_.Exception.Message)"
     }

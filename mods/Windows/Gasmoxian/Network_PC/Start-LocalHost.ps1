@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [ValidatePattern('^[A-Za-z0-9_-]{1,11}$')]
     [string]$Nickname = 'Player',
@@ -101,9 +101,12 @@ try {
         $duckProcess = Start-Process -FilePath $DuckStationExe -ArgumentList ('-- "{0}"' -f $GameCue) -PassThru
     }
 
-    # GClient enumerates DuckStation and opens the named shared-memory object
-    # duckstation_<PID>. Waiting only for the process is insufficient: the
-    # emulator must have created the shared mapping before GClient starts.
+    # GClient enumerates DuckStation and reads OnlineCTR at RAM offset 0xC000.
+    # Waiting only for the process/shared mapping is too early: DuckStation
+    # creates that mapping before the PS1 game has booted. StateZero loads
+    # GASMODSC.BIN and octr_entryHook sets OnlineCTR.IsBootedPS1 at 0xC00C.
+    # Start GClient only after that marker is visible, matching the official
+    # OnlineCTR sequence (boot to "ATTACH WINDOWS CLIENT TO CONTINUE" first).
     if (-not ('Gasmoxian.SharedMemory' -as [type])) {
         Add-Type -TypeDefinition @'
 using System;
@@ -113,35 +116,63 @@ namespace Gasmoxian {
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     public static extern IntPtr OpenFileMapping(uint access, bool inherit, string name);
     [DllImport("kernel32.dll", SetLastError=true)]
+    public static extern IntPtr MapViewOfFile(IntPtr mapping, uint access, uint offsetHigh, uint offsetLow, UIntPtr bytesToMap);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    public static extern bool UnmapViewOfFile(IntPtr address);
+    [DllImport("kernel32.dll", SetLastError=true)]
     public static extern bool CloseHandle(IntPtr handle);
   }
 }
 '@
     }
-    $mappingReady = $false
+    $gasmoxianReady = $false
+    $currState = -1
+    $isBootedPS1 = 0
+    $nextWaitLog = (Get-Date).AddSeconds(10)
     $deadline = (Get-Date).AddSeconds(180)
     do {
         $duckProcesses = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'duckstation*' })
         if ($duckProcesses.Count -gt 1) { throw 'Hay varias instancias de DuckStation. Cerrá las adicionales y volvé a pulsar PLAY.' }
         if ($duckProcesses.Count -eq 1) {
             $mappingName = "duckstation_$($duckProcesses[0].Id)"
-            $mapping = [Gasmoxian.SharedMemory]::OpenFileMapping(0x0006, $false, $mappingName)
+            $mapping = [Gasmoxian.SharedMemory]::OpenFileMapping(0x0004, $false, $mappingName)
             if ($mapping -ne [IntPtr]::Zero) {
-                [void][Gasmoxian.SharedMemory]::CloseHandle($mapping)
-                $mappingReady = $true
-                break
+                try {
+                    $view = [Gasmoxian.SharedMemory]::MapViewOfFile($mapping, 0x0004, 0, 0, [UIntPtr]::Zero)
+                    if ($view -ne [IntPtr]::Zero) {
+                        try {
+                            # Shared-memory base is 0x80000000. OnlineCTR is at
+                            # 0x8000C000; IsBootedPS1 is struct offset 0x0C.
+                            $currState = [Runtime.InteropServices.Marshal]::ReadInt32($view, 0xC000)
+                            $isBootedPS1 = [Runtime.InteropServices.Marshal]::ReadByte($view, 0xC00C)
+                            if ($isBootedPS1 -eq 1) {
+                                $gasmoxianReady = $true
+                            }
+                        } finally {
+                            [void][Gasmoxian.SharedMemory]::UnmapViewOfFile($view)
+                        }
+                    }
+                } finally {
+                    [void][Gasmoxian.SharedMemory]::CloseHandle($mapping)
+                }
             }
         }
         if ($duckProcess -and $duckProcess.HasExited) { throw "DuckStation se cerró durante el inicio (código $($duckProcess.ExitCode))." }
-        Start-Sleep -Milliseconds 500
-    } while ((Get-Date) -lt $deadline)
-    if (-not $mappingReady) {
-        throw 'DuckStation no creó la memoria compartida duckstation_PID en 180 segundos. Verificá Hacks.ExportSharedMemory=true y que el juego haya comenzado a ejecutarse.'
+        if (-not $gasmoxianReady -and (Get-Date) -ge $nextWaitLog) {
+            Write-Host "Esperando el arranque de Gasmoxian... IsBootedPS1=$isBootedPS1, CurrState=$currState" -ForegroundColor DarkYellow
+            $nextWaitLog = (Get-Date).AddSeconds(10)
+        }
+        if (-not $gasmoxianReady) { Start-Sleep -Milliseconds 500 }
+    } while ((Get-Date) -lt $deadline -and -not $gasmoxianReady)
+    if (-not $gasmoxianReady) {
+        throw 'DuckStation creó la memoria compartida, pero CTR no terminó de iniciar Gasmoxian en 180 segundos (IsBootedPS1 sigue en 0). Verificá el perfil SCUS-94426.ini, la RAM de 8 MiB y que la imagen NTSC-U esté parcheada.'
     }
 
-    Write-Host 'Memoria compartida de DuckStation detectada. Abriendo Gasmoxian Client...' -ForegroundColor Green
+    Write-Host "Gasmoxian PS1 inicializado (IsBootedPS1=1, CurrState=$currState). Abriendo Gasmoxian Client..." -ForegroundColor Green
     $clientProcess = Start-Process -FilePath $clientExe -ArgumentList @($Nickname) -WorkingDirectory $root -PassThru
     Wait-Process -Id $clientProcess.Id
+    $clientProcess.Refresh()
+    Write-Host "Gasmoxian Client terminó (código $($clientProcess.ExitCode))." -ForegroundColor Yellow
 }
 finally {
     if ($transcriptStarted) { try { Stop-Transcript | Out-Null } catch { } }

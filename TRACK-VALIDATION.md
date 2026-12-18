@@ -23,13 +23,20 @@ El formato `.sca` de Saphi no se usa en la carga de niveles de PS1: la guía de 
 
 - El módulo Gasmoxian ya está conectado al punto de carga del ejecutable: `Gasmods.c` se compila como el archivo externo `GASMODSC.BIN` en `0x80700000`, y el cargador LGP reemplaza `LOAD_A45_TenStages.c` en la build PS1. El job MIPS `compile-ps1` terminó correctamente en el run `50359725296`: produjo `mainc.bin`, `GASMODSC.bin`, `battle_runtimec.bin` y los demás segmentos, además de un ELF MIPS-I enlazado. Esta validación es de compilación/enlace; no es una ISO ejecutada.
 - Confirmar el LEV de Hasty Hedges con el juego o una herramienta/parser compatible; el parser CTR-tools r14 no lo puede leer por completo.
-- Ejecutar el launcher con una copia propia BIN/CUE NTSC-U y comprobar la creación de la imagen parcheada.
+- La imagen propia NTSC-U ya fue reconstruida: `CTR-Gasmoxian-LGP-20261218-183602.bin` (609,835,968 bytes, SHA256 `651770B11BC49C91E6A6E6AFC7DAC50629E4960AF72FBBF5C42DEEFF1E0A4A41`). El manifiesto local confirma que el BIN original quedó intacto (`originalPreserved=true`, SHA256 `F780BF2331476AABFC00772FA758B12DD95EBFBC907968132CBD3CDD4E2C07C0`).
 - Probar ambas pistas dentro de DuckStation y confirmar salida, checkpoints, vueltas y fin de carrera.
 - Probar al menos dos clientes contra el servidor local, incluido el host que también juega.
 
 ## Servidor local de PC
 
 El workflow Windows x64 `Build Gasmoxian local host` compiló `GServer.exe`, `GClient.exe` y un cliente ENet de prueba. El run `50359725296` confirmó que el servidor reserva UDP `64001`, acepta la conexión de prueba y responde `SG_ROOMS` con protocolo v3 y 16 salas. El artefacto incluye ambos ejecutables, `data/host/host.txt` y los scripts PowerShell/BAT de inicio y cierre. Esto valida el handshake ENet y la lista de salas, no todavía una sesión de carrera desde DuckStation entre dos clientes reales.
+
+## DuckStation y arranque Gasmoxian
+
+- DuckStation instalado desde el release oficial Windows x64 `9630c98`, versión de archivo `0.1.13282`. El ZIP se verificó con SHA256 `C6053AEB3070496333321BF512E25D9C1A75094625005F904182E20053C54D84`.
+- El perfil anterior escribía `CPU.RAMSize=8MB`, clave obsoleta para DuckStation actual. Se sustituyó por el perfil específico `gamesettings/SCUS-94426.ini` con `Console.Enable8MBRAM=true`, overclock CPU 6× y `Hacks.ExportSharedMemory=true`, basado en el perfil publicado por OnlineCTR. Las opciones se aplican solo a CTR; el perfil global conserva vídeo, audio y controles.
+- El host ya no inicia `GClient.exe` cuando solo aparece el mapa de memoria de DuckStation. Espera a que `StateZero` cargue `GASMODSC.BIN` y `octr_entryHook` escriba `OnlineCTR.IsBootedPS1=1` en el offset compartido `0xC00C`.
+- Prueba local con la imagen reconstruida: `IsBootedPS1=1`, `ver_psx=3`, `CurrState=1` (`LAUNCH_PICK_SERVER`); `GClient.exe` quedó abierto y `GServer.exe` reservó UDP `64001`. Esto confirma que el juego supera el logo, inicializa Gasmoxian y llega al selector de servidor. No confirma todavía que el usuario haya seleccionado `PRIVATE SERVER`, que el handshake de esa sesión se haya completado ni que una carrera o pista personalizada funcione.
 
 ## Launcher de usuario final
 

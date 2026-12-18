@@ -1,4 +1,4 @@
-﻿function Set-DuckStationIniValue {
+function Set-DuckStationIniValue {
     param(
         [Parameter(Mandatory = $true)][string]$Path,
         [Parameter(Mandatory = $true)][string]$Section,
@@ -44,6 +44,45 @@
     Move-Item -LiteralPath $temporary -Destination $Path -Force
 }
 
+function Remove-DuckStationIniValue {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Section,
+        [Parameter(Mandatory = $true)][string]$Key,
+        [string]$Value
+    )
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
+    $lines = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($line in [System.IO.File]::ReadAllLines($Path)) { $lines.Add($line) }
+    $sectionPattern = '^\s*\[' + [regex]::Escape($Section) + '\]\s*(?:[;#].*)?$'
+    $sectionIndex = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match $sectionPattern) { $sectionIndex = $i; break }
+    }
+    if ($sectionIndex -lt 0) { return }
+    $sectionEnd = $lines.Count
+    for ($i = $sectionIndex + 1; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match '^\s*\[[^\]]+\]') { $sectionEnd = $i; break }
+    }
+    $keyPattern = '^\s*' + [regex]::Escape($Key) + '\s*='
+    if ($PSBoundParameters.ContainsKey('Value')) {
+        $keyPattern += '\s*' + [regex]::Escape($Value) + '\s*$'
+    }
+    $changed = $false
+    for ($i = $sectionEnd - 1; $i -gt $sectionIndex; $i--) {
+        if ($lines[$i] -match $keyPattern) {
+            $lines.RemoveAt($i)
+            $changed = $true
+        }
+    }
+    if ($changed) {
+        $temporary = "$Path.gasmoxian.tmp"
+        [System.IO.File]::WriteAllLines($temporary, $lines.ToArray(), [System.Text.UTF8Encoding]::new($false))
+        Move-Item -LiteralPath $temporary -Destination $Path -Force
+    }
+}
+
 function Enable-DuckStationGasmoxianSettings {
     param([Parameter(Mandatory = $true)][string]$DuckStationExePath)
 
@@ -76,9 +115,48 @@ function Enable-DuckStationGasmoxianSettings {
         Copy-Item -LiteralPath $settingsPath -Destination "$settingsPath.gasmoxian-backup"
     }
 
-    Set-DuckStationIniValue -Path $settingsPath -Section 'CPU' -Key 'RAMSize' -Value '8MB'
+    # Current DuckStation configures expanded PS1 RAM under [Console] as
+    # Enable8MBRAM, not the obsolete CPU.RAMSize key used by older builds.
+    # Keep the expansion game-specific in SCUS-94426.ini instead of changing
+    # memory size for every other PS1 title in this user profile.
+    Remove-DuckStationIniValue -Path $settingsPath -Section 'CPU' -Key 'RAMSize' -Value '8MB'
     Set-DuckStationIniValue -Path $settingsPath -Section 'Hacks' -Key 'ExportSharedMemory' -Value 'true'
     return $settingsPath
+}
+
+function Ensure-GasmoxianGameSettings {
+    param(
+        [Parameter(Mandatory = $true)][string]$DataDirectory,
+        [Parameter(Mandatory = $true)][string]$ProfilePath
+    )
+
+    # Per-game profile based on the official OnlineCTR SCUS-94426 profile:
+    # Console.Enable8MBRAM=true, CPU overclock 6x, and shared memory enabled.
+    # Only compatibility-critical keys are included so user graphics, audio,
+    # display, and controller preferences remain untouched.
+    if (-not (Test-Path -LiteralPath $ProfilePath -PathType Leaf)) {
+        throw "No se encontró el perfil DuckStation para SCUS-94426: $ProfilePath"
+    }
+    $sourceHash = (Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($sourceHash -ne '0CEA56CAF95912A40D294918FDEA95269F62DFA06B6E34141BAB96CBE7B047CB') {
+        throw "El perfil DuckStation SCUS-94426 no superó SHA256: $sourceHash"
+    }
+
+    $gameSettingsDirectory = Join-Path $DataDirectory 'gamesettings'
+    New-Item -ItemType Directory -Path $gameSettingsDirectory -Force | Out-Null
+    $target = Join-Path $gameSettingsDirectory 'SCUS-94426.ini'
+    if ((Test-Path -LiteralPath $target -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToUpperInvariant() -eq $sourceHash) {
+        return $target
+    }
+    if ((Test-Path -LiteralPath $target -PathType Leaf) -and
+        -not (Test-Path -LiteralPath "$target.gasmoxian-backup")) {
+        Copy-Item -LiteralPath $target -Destination "$target.gasmoxian-backup"
+    }
+    Copy-Item -LiteralPath $ProfilePath -Destination $target -Force
+    $targetHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($targetHash -ne $sourceHash) { throw 'No se pudo instalar la configuración per-game de DuckStation para SCUS-94426.' }
+    return $target
 }
 
 function Ensure-GasmoxianDuckStation {
