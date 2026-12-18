@@ -1,4 +1,4 @@
-function Set-DuckStationIniValue {
+﻿function Set-DuckStationIniValue {
     param(
         [Parameter(Mandatory = $true)][string]$Path,
         [Parameter(Mandatory = $true)][string]$Section,
