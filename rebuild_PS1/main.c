@@ -2,6 +2,20 @@
 
 #include <common.h>
 
+// Resolve decomp aliases to the original NTSC-U routines already in the image.
+#define DECOMP_RB_Default_LInB RB_Default_LInB
+#define DECOMP_RB_Fruit_LInB RB_Fruit_LInB
+#define DECOMP_RB_Fruit_LInC RB_Fruit_LInC
+#define DECOMP_RB_CrateFruit_LInC RB_CrateFruit_LInC
+#define DECOMP_RB_CrateWeapon_LInC RB_CrateWeapon_LInC
+#define DECOMP_RB_CrateTime_LInC RB_CrateTime_LInC
+#define DECOMP_RB_FlameJet_LInB RB_FlameJet_LInB
+#define DECOMP_RB_CtrLetter_LInB RB_CtrLetter_LInB
+#define DECOMP_RB_CtrLetter_LInC RB_CtrLetter_LInC
+#define DECOMP_RB_Teeth_LInB RB_Teeth_LInB
+#define DECOMP_RB_Teeth_LInC RB_Teeth_LInC
+#define DECOMP_RB_Teeth_OpenDoor RB_Teeth_OpenDoor
+
 // not in OG game, does not fit byte budget,
 // random testing to learn more about the game 
 #include "TEST_226.c"
@@ -16,8 +30,7 @@
 #define ConvertRotToMatrix TEST_ConvertRotToMatrix
 #define ThTick_SetAndExec TEST_ThTickSetAndExec
 
-// replace custom ND version with regular library version
-#define SquareRoot0_stub SquareRoot0
+// Keep the in-image SquareRoot0_stub; this build does not link the PSYQ archive.
 
 // temporarily require manual including
 #include "../decompile/General/AltMods/Mods3.c"

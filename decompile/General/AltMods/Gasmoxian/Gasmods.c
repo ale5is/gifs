@@ -22,6 +22,24 @@
 #include "spectator_icons.c"
 #include "draw_mask_warning.c"
 
+// Helper used by decompiled crate/fruit routines. It has no retail symbol entry,
+// so keep it inside the loaded Gasmoxian overlay rather than leaving it unresolved.
+void RB_Fruit_GetScreenCoords(struct PushBuffer* pb, struct Instance* inst, short* output)
+{
+	MATRIX* m = &pb->matrix_ViewProj;
+	short posWorld[4];
+
+	gte_SetRotMatrix(m);
+	gte_SetTransMatrix(m);
+	posWorld[0] = (short)inst->matrix.t[0];
+	posWorld[1] = (short)inst->matrix.t[1];
+	posWorld[2] = (short)inst->matrix.t[2];
+	posWorld[3] = 0;
+	gte_ldv0(&posWorld[0]);
+	gte_rtps();
+	gte_stsxy(&output[0]);
+}
+
 #include "Class_stats_Box.c"
 
 // Unlimited Gamemodes //////////////////////////////////////////

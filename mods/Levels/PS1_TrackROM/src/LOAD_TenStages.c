@@ -22,7 +22,7 @@ void RaceFlag_BeginTransition(int param_1);
 // LOAD_TenStages
 // loadingStage is loading stage
 // bigfile is the Pointer to "cd position of bigfile"
-int LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigHeader* bigfile)
+int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigHeader* bigfile)
 {
 	u_char numPlyrNextGame;
 	short sVar4;

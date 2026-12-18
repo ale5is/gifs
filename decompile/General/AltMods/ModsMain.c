@@ -32,7 +32,7 @@ void ModsMain()
 	#endif
 
 // PC port has unlimited byte budget
-#ifndef REBUILD_PC
+#if !defined(REBUILD_PC) && !defined(REBUILD_PS1)
 	printf("\n\nMods:\n");
 
 	int modSizes[8] =

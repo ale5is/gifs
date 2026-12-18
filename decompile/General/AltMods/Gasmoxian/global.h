@@ -12,6 +12,7 @@
 
 #ifndef WINDOWS_INCLUDE
 #include <common.h>
+#define DECOMP_MainFreeze_ConfigDrawArrows MainFreeze_ConfigDrawArrows
 #endif
 
 #ifdef __GNUC__ // GCC and Clang
