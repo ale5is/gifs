@@ -21,7 +21,7 @@ El formato `.sca` de Saphi no se usa en la carga de niveles de PS1: la guía de 
 
 ## Pendiente antes de declarar terminado
 
-- El módulo Gasmoxian ya está conectado al punto de carga del ejecutable: `Gasmods.c` se compila como el archivo externo `GASMODSC.BIN` en `0x80700000`, y el cargador LGP reemplaza `LOAD_A45_TenStages.c` en la build PS1. El workflow de compilación MIPS debe confirmar que todos los símbolos y secciones enlazan.
+- El módulo Gasmoxian ya está conectado al punto de carga del ejecutable: `Gasmods.c` se compila como el archivo externo `GASMODSC.BIN` en `0x80700000`, y el cargador LGP reemplaza `LOAD_A45_TenStages.c` en la build PS1. El job `compile-ps1` debe confirmar que todos los símbolos y secciones enlazan.
 - Confirmar el LEV de Hasty Hedges con el juego o una herramienta/parser compatible; el parser CTR-tools r14 no lo puede leer por completo.
 - Compilar la ISO NTSC-U con una copia propia de `ctr-u.bin`, `psx-modding-toolchain` y los cuatro recursos de pista locales.
 - Probar ambas pistas dentro de DuckStation y confirmar salida, checkpoints, vueltas y fin de carrera.

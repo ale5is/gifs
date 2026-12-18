@@ -8,6 +8,11 @@ on:
     paths:
       - '.gitmodules'
       - '.github/workflows/build-gasmoxian-local-host.yml'
+      - 'config.json'
+      - 'rebuild_PS1/**'
+      - 'decompile/General/MAIN/**'
+      - 'decompile/General/LOAD/**'
+      - 'symbols/gcc-syms926.txt'
       - 'decompile/General/AltMods/Gasmoxian/**'
       - 'mods/Windows/Gasmoxian/Network_PC/**'
       - 'mods/Levels/PS1_TrackROM/**'
@@ -95,5 +100,69 @@ jobs:
         with:
           name: gasmoxian-local-host-windows-x64
           path: ${{ runner.temp }}\Gasmoxian-LocalHost-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  compile-ps1:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout PSX toolchain
+        uses: actions/checkout@v4
+        with:
+          repository: mateusfavarin/psx-modding-toolchain
+          ref: main
+          path: psx-modding-toolchain
+          submodules: recursive
+
+      - name: Checkout CTR project
+        uses: actions/checkout@v4
+        with:
+          path: psx-modding-toolchain/games/CrashTeamRacing
+          submodules: recursive
+
+      - name: Install MIPS compiler and Python dependencies
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y make gcc-mipsel-linux-gnu g++-mipsel-linux-gnu binutils-mipsel-linux-gnu python3-pip
+          python3 -m pip install --break-system-packages -r psx-modding-toolchain/requirements.txt
+
+      - name: Configure the toolchain game workspace
+        shell: bash
+        run: |
+          cat > psx-modding-toolchain/games/settings.json <<'EOF'
+          {
+            "redux": { "port": 8080, "path": "" },
+            "nops": { "comport": "COM5", "mode": "fast" }
+          }
+          EOF
+
+      - name: Compile PS1 executable and external Gasmoxian module
+        shell: bash
+        working-directory: psx-modding-toolchain/games/CrashTeamRacing/rebuild_PS1
+        env:
+          PREFIX: mipsel-linux-gnu
+        run: |
+          set -euo pipefail
+          mkdir -p ../mods/Levels/PS1_TrackROM/src/tracks
+          # Track binaries are not redistributed in the repository. Empty placeholders
+          # satisfy the compile-list parser; binary inputs are skipped during C/ASM compilation.
+          touch ../mods/Levels/PS1_TrackROM/src/tracks/hastyhedges.lev
+          touch ../mods/Levels/PS1_TrackROM/src/tracks/hastyhedges.vrm
+          touch ../mods/Levels/PS1_TrackROM/src/tracks/wumpaworld.lev
+          touch ../mods/Levels/PS1_TrackROM/src/tracks/wumpaworld.vrm
+          python3 ../../../tools/mod-builder/main.py 1 1
+          test -s output/modmainc.bin
+          test -s output/modGASMODSC.bin
+          test -s output/modbattle_runtimec.bin
+
+      - name: Upload compiled PS1 sections
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctr-gasmoxian-ps1-sections
+          path: |
+            psx-modding-toolchain/games/CrashTeamRacing/rebuild_PS1/output/*.bin
+            psx-modding-toolchain/games/CrashTeamRacing/rebuild_PS1/debug/mod.elf
+            psx-modding-toolchain/games/CrashTeamRacing/rebuild_PS1/debug/gcc_out.txt
           if-no-files-found: error
           retention-days: 14
