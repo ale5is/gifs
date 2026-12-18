@@ -4,12 +4,15 @@ import android.os.Handler;
 import android.os.Looper;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 public final class KickClipsResolver {
@@ -17,108 +20,160 @@ public final class KickClipsResolver {
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
             .followRedirects(true).build();
+    private static final String UA = KickVodResolver.VOD_USER_AGENT;
 
     public static final class Clip {
-        public final String id, title, thumbnail, playback, date, duration, views;
-        Clip(String id, String title, String thumbnail, String playback, String date, String duration, String views) {
+        public final String id, title, thumbnail, playback, date, duration, views, likes;
+        Clip(String id, String title, String thumbnail, String playback,
+             String date, String duration, String views, String likes) {
             this.id=id; this.title=title; this.thumbnail=thumbnail; this.playback=playback;
-            this.date=date; this.duration=duration; this.views=views;
+            this.date=date; this.duration=duration; this.views=views; this.likes=likes;
         }
     }
     public interface Callback { void onSuccess(List<Clip> clips); void onError(String message); }
+    public interface CallbackPlayback { void onSuccess(String url); void onError(String message); }
     private KickClipsResolver() {}
 
     public static void load(String channel, Callback callback) {
+        load(channel, "views", "week", callback);
+    }
+
+    public static void load(String channel, String sort, String range, Callback callback) {
         new Thread(() -> {
             try {
-                String url = "https://kick.com/api/v2/channels/" + channel + "/clips";
-                Request request = new Request.Builder().url(url)
-                        .header("User-Agent", KickStreamResolver.USER_AGENT)
-                        .header("Accept", "application/json, text/plain, */*")
-                        .header("Referer", "https://kick.com/" + channel + "/clips").build();
+                JSONObject channelData = getJson("https://kick.com/api/v2/channels/" + channel,
+                        "https://kick.com/" + channel + "/clips");
+                String creatorId = first(channelData, "id");
+                if (creatorId.length() == 0) creatorId = first(channelData.optJSONObject("user"), "id");
+                if (creatorId.length() == 0)
+                    throw new IOException("KICK no devolvió el identificador del canal.");
+
                 List<Clip> clips = new ArrayList<>();
-                try (Response response = CLIENT.newCall(request).execute()) {
-                    if (response.code()==404) throw new IOException("No se encontró el canal o no tiene clips públicos.");
-                    if (!response.isSuccessful()) throw new IOException("KICK rechazó los clips (HTTP " + response.code() + ").");
-                    if (response.body()==null) throw new IOException("KICK devolvió una respuesta vacía.");
-                    JSONObject root = new JSONObject(response.body().string());
-                    JSONArray array = root.optJSONArray("clips");
+                Set<String> seen = new HashSet<>();
+                String cursor = null;
+                // Kick uses cursor pagination. Bound the loop defensively in case the
+                // endpoint repeats a cursor or stops advancing.
+                for (int page=0; page<20; page++) {
+                    HttpUrl.Builder url = HttpUrl.parse("https://web.kick.com/api/v1/channels/"
+                            + creatorId + "/clips").newBuilder()
+                            .addQueryParameter("sort", "date".equals(sort) ? "date" : "views")
+                            .addQueryParameter("time", validRange(range));
+                    if (cursor != null) url.addQueryParameter("cursor", cursor);
+                    JSONObject root = getJson(url.build().toString(),
+                            "https://kick.com/" + channel + "/clips");
                     JSONObject data = root.optJSONObject("data");
-                    if (array==null && data!=null) array=data.optJSONArray("clips");
-                    if (array==null) array=root.optJSONArray("data");
-                    if (array==null) throw new IOException("KICK devolvió un formato de clips no reconocido.");
-                    for (int i=0;i<array.length();i++) {
-                        JSONObject item=array.optJSONObject(i);
-                        if(item==null) continue;
-                        String id=first(item,"id","slug");
-                        String title=first(item,"title","clip_title");
-                        String thumbnail=first(item,"thumbnail_url","thumbnail_src","thumbnailUrl");
-                        if(thumbnail.length()==0) {
-                            Object thumb=item.opt("thumbnail");
-                            if(thumb instanceof JSONObject) thumbnail=first((JSONObject)thumb,"src","url");
-                            else if(thumb instanceof String) thumbnail=String.valueOf(thumb).trim();
+                    JSONArray items = data == null ? null : data.optJSONArray("clips");
+                    if (items == null) items = root.optJSONArray("clips");
+                    if (items == null && root.opt("data") instanceof JSONArray)
+                        items = root.optJSONArray("data");
+                    if (items == null)
+                        throw new IOException("KICK devolvió un formato de clips que no reconocemos.");
+
+                    for (int i=0; i<items.length(); i++) {
+                        JSONObject item = items.optJSONObject(i);
+                        if (item == null) continue;
+                        String id = first(item, "id", "slug");
+                        if (id.length() == 0 || !seen.add(id)) continue;
+                        String title = first(item, "title", "clip_title");
+                        if (title.length() == 0) title = "Clip de " + channel;
+                        String thumb = first(item, "thumbnail_url", "thumbnail_src", "thumbnailUrl");
+                        if (thumb.length() == 0) {
+                            JSONObject thumbnail = item.optJSONObject("thumbnail");
+                            if (thumbnail != null) thumb = first(thumbnail, "src", "url");
+                            else thumb = first(item, "thumbnail");
                         }
-                        String playback=first(item,"video_url","playback_url","source");
-                        String date=first(item,"created_at","createdAt");
-                        String duration=first(item,"duration","duration_seconds","durationSeconds");
-                        String views=first(item,"view_count","views","views_count");
-                        if(title.length()==0) title="Clip de " + channel;
-                        clips.add(new Clip(id,title,thumbnail,playback,date,formatDuration(duration),views));
+                        String playback = first(item, "playback_url", "clip_url", "video_url", "source");
+                        String duration = first(item, "duration_seconds", "duration", "durationSeconds");
+                        String views = first(item, "view_count", "views", "views_count");
+                        String likes = first(item, "likes", "likes_count", "like_count");
+                        clips.add(new Clip(id, title, thumb, playback,
+                                first(item, "created_at", "createdAt"),
+                                formatDuration(duration),
+                                views.length()==0 ? "—" : views,
+                                likes.length()==0 ? "" : likes));
                     }
+
+                    String next = data == null ? "" : first(data, "cursor", "next_cursor");
+                    if (next.length() == 0 || next.equals(cursor)) break;
+                    cursor = next;
                 }
-                if(clips.isEmpty()) throw new IOException("Este canal todavía no tiene clips públicos.");
+
+                if (clips.isEmpty()) throw new IOException("Este canal no tiene clips públicos en el período seleccionado.");
                 MAIN.post(() -> callback.onSuccess(clips));
-            } catch(Exception e) {
-                String message=e.getMessage()==null ? "No se pudieron cargar los clips de KICK." : e.getMessage();
+            } catch (Exception e) {
+                String message = e.getMessage()==null ? "No se pudieron cargar los clips de KICK." : e.getMessage();
                 MAIN.post(() -> callback.onError(message));
             }
-        },"KickClipsList").start();
+        }, "KickClipsList").start();
     }
 
     public static void resolvePlayback(String id, CallbackPlayback callback) {
         new Thread(() -> {
-            String url = resolveClip(id);
-            if (url != null && url.startsWith("http") && url.contains(".m3u8")) {
-                MAIN.post(() -> callback.onSuccess(url));
-            } else {
-                MAIN.post(() -> callback.onError("KICK no entregó la URL reproducible de este clip."));
+            try {
+                if (id == null || !id.startsWith("clip_"))
+                    throw new IOException("El identificador del clip no es válido.");
+                JSONObject root = getJson("https://kick.com/api/v2/clips/" + id, "https://kick.com/");
+                JSONObject clip = root.optJSONObject("clip");
+                JSONObject data = root.optJSONObject("data");
+                if (clip == null && data != null) clip = data.optJSONObject("clip");
+                String url = first(clip, "playback_url", "clip_url", "video_url", "source");
+                if (url.length() == 0) url = first(root, "playback_url", "clip_url", "video_url", "source");
+                if (!isPlayableUrl(url))
+                    throw new IOException("KICK no entregó una URL reproducible para este clip.");
+                final String result = url;
+                MAIN.post(() -> callback.onSuccess(result));
+            } catch (Exception e) {
+                String message = e.getMessage()==null ? "No se pudo resolver el clip." : e.getMessage();
+                MAIN.post(() -> callback.onError(message));
             }
         }, "KickClipPlayback").start();
     }
-    public interface CallbackPlayback { void onSuccess(String url); void onError(String message); }
 
-    private static String resolveClip(String id) {
-        try {
-            Request request=new Request.Builder().url("https://kick.com/api/v2/clips/"+id)
-                    .header("User-Agent",KickStreamResolver.USER_AGENT)
-                    .header("Accept","application/json, text/plain, */*")
-                    .header("Referer","https://kick.com/").build();
-            try(Response response=CLIENT.newCall(request).execute()) {
-                if(!response.isSuccessful() || response.body()==null) return "";
-                JSONObject root=new JSONObject(response.body().string());
-                JSONObject data=root.optJSONObject("data");
-                JSONObject clip=root.optJSONObject("clip");
-                String value=first(root,"video_url","playback_url","source");
-                if(value.length()==0 && data!=null) value=first(data,"video_url","playback_url","source");
-                if(value.length()==0 && clip!=null) value=first(clip,"video_url","playback_url","source");
-                if(value.length()==0 && data!=null) { JSONObject nested=data.optJSONObject("clip"); if(nested!=null) value=first(nested,"video_url","playback_url","source"); }
-                return value;
-            }
-        } catch(Exception ignored) { return ""; }
+    private static JSONObject getJson(String url, String referer) throws Exception {
+        Request request = new Request.Builder().url(url)
+                .header("User-Agent", UA)
+                .header("Accept", "application/json, text/plain, */*")
+                .header("Origin", "https://kick.com")
+                .header("Referer", referer)
+                .build();
+        try (Response response = CLIENT.newCall(request).execute()) {
+            if (response.body()==null) throw new IOException("KICK devolvió una respuesta vacía.");
+            String body = response.body().string();
+            if (!response.isSuccessful())
+                throw new IOException("KICK rechazó los clips (HTTP " + response.code() + ").");
+            return new JSONObject(body);
+        }
     }
 
-    private static String first(JSONObject object,String... keys) {
-        if(object==null) return "";
-        for(String key:keys) {
-            Object value=object.opt(key);
-            if(value==null || value==JSONObject.NULL || value instanceof JSONObject || value instanceof JSONArray) continue;
-            String text=String.valueOf(value).trim();
-            if(text.length()>0 && !"0".equals(text)) return text;
+    public static boolean isPlayableUrl(String value) {
+        if (value == null) return false;
+        String url = value.trim().toLowerCase(java.util.Locale.ROOT);
+        return (url.startsWith("https://") || url.startsWith("http://"))
+                && (url.contains(".m3u8") || url.contains(".mp4"));
+    }
+
+    private static String validRange(String range) {
+        if ("day".equals(range) || "week".equals(range) || "month".equals(range) || "all".equals(range))
+            return range;
+        return "week";
+    }
+    private static String first(JSONObject object, String... keys) {
+        if (object == null) return "";
+        for (String key : keys) {
+            Object value = object.opt(key);
+            if (value == null || value == JSONObject.NULL || value instanceof JSONObject || value instanceof JSONArray)
+                continue;
+            String text = String.valueOf(value).trim();
+            if (text.length()>0 && !"0".equals(text)) return text;
         }
         return "";
     }
     private static String formatDuration(String raw) {
-        try { long s=Long.parseLong(raw); return String.format("%d:%02d",s/60,s%60); }
-        catch(Exception e) { return raw.length()==0 ? "Clip" : raw; }
+        try {
+            long seconds = Long.parseLong(raw);
+            return String.format(java.util.Locale.ROOT, "%d:%02d", seconds/60, seconds%60);
+        } catch (Exception e) {
+            return raw.length()==0 ? "Clip" : raw;
+        }
     }
 }
