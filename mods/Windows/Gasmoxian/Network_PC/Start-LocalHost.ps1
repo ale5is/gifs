@@ -144,7 +144,7 @@ namespace Gasmoxian {
     Wait-Process -Id $clientProcess.Id
 }
 finally {
-    if ($transcriptStarted) { Stop-Transcript | Out-Null }
+    if ($transcriptStarted) { try { Stop-Transcript | Out-Null } catch { } }
     if ($serverProcess -and -not $serverProcess.HasExited) {
         Write-Host 'Cerrando el servidor local...' -ForegroundColor Yellow
         Stop-Process -Id $serverProcess.Id -Force -ErrorAction SilentlyContinue
