@@ -19,6 +19,7 @@ $script:ResultPath = Join-Path $script:StateRoot 'last-build.json'
 $script:LogPath = Join-Path $script:StateRoot 'logs\patch.log'
 $script:BuildProcess = $null
 $script:PatchedCue = $null
+. (Join-Path $script:LauncherDirectory 'DuckStationConfig.ps1')
 
 New-Item -ItemType Directory -Path $script:StateRoot -Force | Out-Null
 New-Item -ItemType Directory -Path (Split-Path -Parent $script:LogPath) -Force | Out-Null
@@ -203,7 +204,7 @@ $btnConnect = Add-Button $tabPlay 'Conectar al servidor privado' 216 237 220
 $btnStop = Add-Button $tabPlay 'Detener servidor' 450 237 150
 
 $playNote = New-Object System.Windows.Forms.Label
-$playNote.Text = "Orden recomendado:`r`n1. Abrí CTR parcheado y esperá a que DuckStation muestre el juego.`r`n2. Hacé clic en 'Conectar al servidor privado'.`r`n3. En el menú de Gasmoxian de la PS1 elegí PRIVATE SERVER.`r`n`r`nDuckStation debe usar 8 MiB de RAM y exponer el mapeo de memoria compartida que necesita GClient. El cliente Gasmoxian se abre junto con el servidor local UDP 64001.`r`n`r`nPara jugar con otra PC de tu LAN, esa PC necesita su propio GClient y debe configurar la IPv4 LAN del host en data\host\host.txt."
+$playNote.Text = "Orden recomendado:`r`n1. Cerrá DuckStation si ya estaba abierto.`r`n2. Pulsá 'Abrir CTR parcheado'. El launcher activa 8 MiB de RAM y Export Shared Memory en settings.ini.`r`n3. Esperá a que el juego cargue y pulsá 'Conectar al servidor privado'.`r`n4. En el menú de Gasmoxian de la PS1 elegí PRIVATE SERVER.`r`n`r`nEl cliente Gasmoxian se abre junto con el servidor local UDP 64001. Se guarda una copia de seguridad de settings.ini antes de modificarlo.`r`n`r`nPara jugar con otra PC de tu LAN, esa PC necesita su propio GClient y debe configurar la IPv4 LAN del host en su propio data\host\host.txt."
 $playNote.Location = New-Object System.Drawing.Point(22, 294)
 $playNote.Size = New-Object System.Drawing.Size(750, 180)
 $playNote.BackColor = [System.Drawing.Color]::FromArgb(241, 245, 249)
@@ -243,6 +244,18 @@ $btnOpenGame.Add_Click({
     }
     if (-not (Test-Path -LiteralPath $txtDuckStation.Text -PathType Leaf)) {
         [System.Windows.Forms.MessageBox]::Show('Seleccioná el ejecutable de DuckStation.', 'Falta DuckStation', 'OK', 'Warning') | Out-Null
+        return
+    }
+    $existingDuck = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'duckstation*' })
+    if ($existingDuck.Count -gt 0) {
+        [System.Windows.Forms.MessageBox]::Show('Cerrá todas las instancias de DuckStation y volvé a pulsar este botón. Primero hay que aplicar la configuración de memoria compartida.', 'Cerrá DuckStation', 'OK', 'Warning') | Out-Null
+        return
+    }
+    try {
+        $settingsFile = Enable-DuckStationGasmoxianSettings -DuckStationExePath $txtDuckStation.Text
+        Add-UiLog "DuckStation configurado: CPU.RAMSize=8MB y Hacks.ExportSharedMemory=true ($settingsFile)."
+    } catch {
+        [System.Windows.Forms.MessageBox]::Show("No se pudo configurar DuckStation:`r`n$($_.Exception.Message)", 'Error de configuración', 'OK', 'Error') | Out-Null
         return
     }
     Start-Process -FilePath $txtDuckStation.Text -ArgumentList ('"{0}"' -f $script:PatchedCue) | Out-Null

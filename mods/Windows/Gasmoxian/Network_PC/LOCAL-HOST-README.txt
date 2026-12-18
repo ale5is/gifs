@@ -18,6 +18,16 @@ el firewall ni el router automáticamente.
 Modo solo servidor: Start-LocalHost.bat -ServerOnly. Luego abrí GClient.exe manualmente
 desde esta misma carpeta cuando DuckStation ya esté ejecutando la partida.
 
-GClient necesita el mapeo de memoria compartida de DuckStation (8 MiB) y detecta el
-proceso por su nombre. Si dice que DuckStation no está disponible, comprobá que el
-juego esté iniciado y que el emulador exponga la interfaz de memoria compartida esperada.
+GClient necesita que DuckStation exporte su memoria compartida y use 8 MiB de RAM.
+En settings.ini se requieren estos valores:
+
+[CPU]
+RAMSize=8MB
+
+[Hacks]
+ExportSharedMemory=true
+
+El launcher integrado configura estos valores automáticamente y guarda una copia de
+seguridad de settings.ini. Si usás solo este paquete de servidor, agregalos manualmente
+en el settings.ini de DuckStation. GClient busca el mapeo duckstation_<PID>; si no existe,
+no podrá leer la RAM del juego.

@@ -48,7 +48,7 @@ El workflow también genera el artefacto `ctr-gasmoxian-launcher-windows-x64`, u
 5. El resultado se guarda como `CTR-Gasmoxian-LGP.bin` y `CTR-Gasmoxian-LGP.cue`. El BIN original se copia al espacio de trabajo y nunca se modifica.
 6. En **Jugar online**, seleccioná `DuckStation.exe`, escribí tu nickname y pulsá **Abrir CTR parcheado**. Cuando el juego esté cargado, pulsá **Conectar al servidor privado** y elegí **PRIVATE SERVER** en el menú Gasmoxian de la PS1.
 
-DuckStation debe estar configurado con 8 MiB de RAM y el mapeo de memoria compartida que requiere `GClient.exe`. La primera preparación puede tardar varios minutos y necesita conexión a Internet. El registro se guarda en `%LOCALAPPDATA%\PavoGasmoxianLauncher\logs\patch.log`.
+Al pulsar **Abrir CTR parcheado**, el launcher configura DuckStation automáticamente con `CPU.RAMSize=8MB` y `Hacks.ExportSharedMemory=true`, guardando antes una copia de `settings.ini`. Cerrá DuckStation antes de pulsar ese botón para que los cambios se apliquen al iniciar. La primera preparación puede tardar varios minutos y necesita conexión a Internet. El registro se guarda en `%LOCALAPPDATA%\PavoGasmoxianLauncher\logs\patch.log`.
 
 El launcher valida el serial NTSC-U tras extraer la imagen y compara el SHA256 del respaldo antes y después. La creación de la imagen aún debe probarse con un respaldo real; la prueba ENet automatizada del servidor no equivale a una carrera real dentro de DuckStation.
 
