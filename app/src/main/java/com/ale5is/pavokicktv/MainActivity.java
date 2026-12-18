@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
     private FrameLayout fullScreenContainer;
+    private boolean refreshHomeOnResume;
 
     @Override
     public void onCreate(Bundle state) {
@@ -56,6 +57,16 @@ public class MainActivity extends Activity {
             String previous=state.getString(STATE_CHANNEL_INPUT,"");
             channelInput.setText(previous);
             channelInput.setSelection(channelInput.getText().length());
+        }
+    }
+
+    @Override protected void onResume(){
+        super.onResume();
+        if(refreshHomeOnResume){
+            refreshHomeOnResume=false;
+            String current=channelInput==null?"":channelInput.getText().toString();
+            showHome();
+            if(channelInput!=null){channelInput.setText(current);channelInput.setSelection(current.length());}
         }
     }
 
@@ -222,7 +233,10 @@ public class MainActivity extends Activity {
         addChannelSection("TUS FAVORITOS", FAVORITES);
         addChannelSection("VISTOS RECIENTEMENTE", RECENTS);
 
-        TextView footer = makeText("OK: abrir canal · Mantener OK: quitar de favoritos o historial · Android 5.1+", 12, false);
+        boolean touchDevice = getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
+        TextView footer = makeText(touchDevice
+                ? "Toca para abrir · Mantén presionado un canal para quitarlo · Android 5.1+"
+                : "OK: abrir canal · Mantén OK: quitarlo del historial o favoritos · Android 5.1+", 12, false);
         LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         footerParams.topMargin = dp(12);
@@ -267,10 +281,26 @@ public class MainActivity extends Activity {
                 itemParams.rightMargin = dp(8);
                 row.addView(item, itemParams);
                 item.setOnClickListener(v -> openChannel(channel));
-                item.setOnLongClickListener(v -> {
-                    removeChannel(key, channel);
-                    return true;
-                });
+                if (getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
+                    item.setOnLongClickListener(v -> {
+                        removeChannel(key, channel);
+                        return true;
+                    });
+                } else {
+                    // Android TV remotes send repeated DPAD_CENTER/ENTER key events
+                    // while OK is held; keep a separate, explicit TV interaction.
+                    item.setOnKeyListener((view, keyCode, event) -> {
+                        boolean confirmKey = keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                                || keyCode == KeyEvent.KEYCODE_ENTER
+                                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER;
+                        if (confirmKey && event.getAction() == KeyEvent.ACTION_DOWN
+                                && event.getRepeatCount() >= 1) {
+                            removeChannel(key, channel);
+                            return true;
+                        }
+                        return false;
+                    });
+                }
             }
         }
         scroller.addView(row);
@@ -316,6 +346,7 @@ public class MainActivity extends Activity {
             return;
         }
         addRecent(channel);
+        refreshHomeOnResume = true;
         Intent intent = new Intent(this, ChannelHistoryActivity.class);
         intent.putExtra(ChannelHistoryActivity.EXTRA_CHANNEL, channel);
         startActivity(intent);
@@ -328,6 +359,7 @@ public class MainActivity extends Activity {
             return;
         }
         addRecent(channel);
+        refreshHomeOnResume = true;
         Intent intent = new Intent(this, ChannelHistoryActivity.class);
         intent.putExtra(ChannelHistoryActivity.EXTRA_CHANNEL, channel);
         startActivity(intent);
