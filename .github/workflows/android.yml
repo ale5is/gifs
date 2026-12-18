@@ -35,7 +35,7 @@ jobs:
           gradle-version: '7.5.1'
 
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon :app:assembleDebug
 
       - name: Build Pavo CTR Server APK
         run: gradle --no-daemon :ctr-server:assembleDebug
