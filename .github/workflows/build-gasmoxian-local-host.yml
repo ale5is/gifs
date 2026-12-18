@@ -156,13 +156,22 @@ jobs:
           test -s output/modGASMODSC.bin
           test -s output/modbattle_runtimec.bin
 
+      - name: Show MIPS compiler diagnostics
+        if: failure()
+        shell: bash
+        working-directory: psx-modding-toolchain/games/CrashTeamRacing/rebuild_PS1
+        run: |
+          if [ -f debug/gcc_out.txt ]; then cat debug/gcc_out.txt; fi
+          if [ -f debug/mod.map ]; then tail -n 120 debug/mod.map; fi
+
       - name: Upload compiled PS1 sections
         uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: ctr-gasmoxian-ps1-sections
           path: |
             psx-modding-toolchain/games/CrashTeamRacing/rebuild_PS1/output/*.bin
             psx-modding-toolchain/games/CrashTeamRacing/rebuild_PS1/debug/mod.elf
             psx-modding-toolchain/games/CrashTeamRacing/rebuild_PS1/debug/gcc_out.txt
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
