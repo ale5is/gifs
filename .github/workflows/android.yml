@@ -37,6 +37,9 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
+      - name: Verify APK output
+        run: test -s app/build/outputs/apk/debug/app-debug.apk
+
       - name: Calculate APK SHA-256
         run: sha256sum app/build/outputs/apk/debug/app-debug.apk | tee app/build/outputs/apk/debug/app-debug.apk.sha256
 
