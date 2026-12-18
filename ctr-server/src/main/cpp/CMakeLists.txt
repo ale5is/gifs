@@ -21,6 +21,7 @@ set(GSERVER ${gasmoxian_SOURCE_DIR}/mods/Windows/Gasmoxian/Network_PC/GServer/GA
 set(GSERVER2 ${gasmoxian_SOURCE_DIR}/mods/Windows/Gasmoxian/Network_PC/GServer/GASMOX_SV2.c)
 file(READ "${GSERVER}" SERVER_SOURCE)
 file(READ "${GSERVER2}" SERVER2_SOURCE)
+string(PREPEND SERVER2_SOURCE "#include <enet/enet.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <time.h>\n")
 
 # Make the upstream server portable to Android's NDK.
 string(REPLACE "#include \"malloc.h\"" "#include <stdlib.h>\n#include <string.h>\n#include <sys/time.h>\n#include <time.h>\n#include <unistd.h>" SERVER_SOURCE "${SERVER_SOURCE}")
