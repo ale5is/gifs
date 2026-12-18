@@ -155,6 +155,7 @@ jobs:
         working-directory: psx-modding-toolchain/games/CrashTeamRacing/rebuild_PS1
         env:
           PREFIX: mipsel-linux-gnu
+          FORMAT: elf32-tradlittlemips
         run: |
           set -euo pipefail
           mkdir -p ../mods/Levels/PS1_TrackROM/src/tracks
