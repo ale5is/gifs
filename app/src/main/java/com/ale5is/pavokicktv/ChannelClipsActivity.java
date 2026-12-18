@@ -2,7 +2,9 @@ package com.ale5is.pavokicktv;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -13,138 +15,290 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.List;
 
 public class ChannelClipsActivity extends Activity {
-    private LinearLayout list;
+    private static final String STATE_SORT = "clips_sort";
+    private static final String STATE_RANGE = "clips_range";
+    private static final String STATE_SCROLL = "clips_scroll";
+    private LinearLayout root, list;
+    private ScrollView scroll;
+    private TextView loading;
     private String channel;
+    private String sort = "views";
+    private String range = "week";
+    private List<KickClipsResolver.Clip> clips = new ArrayList<>();
+    private boolean loadingClips;
+    private String loadError;
+    private int restoreScrollY;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         channel=getIntent().getStringExtra(ChannelHistoryActivity.EXTRA_CHANNEL);
         if(channel==null || channel.trim().length()==0){finish();return;}
+        if(state!=null){
+            sort=state.getString(STATE_SORT,"views");
+            range=state.getString(STATE_RANGE,"week");
+            restoreScrollY=state.getInt(STATE_SCROLL,0);
+        }
         buildUi();
-        load();
+        if(clips.isEmpty()) load();
     }
+
+    @Override public void onSaveInstanceState(Bundle out) {
+        if(scroll!=null)restoreScrollY=scroll.getScrollY();
+        out.putString(STATE_SORT,sort);
+        out.putString(STATE_RANGE,range);
+        out.putInt(STATE_SCROLL,restoreScrollY);
+        super.onSaveInstanceState(out);
+    }
+
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if(scroll!=null)restoreScrollY=scroll.getScrollY();
+        buildUi();
+        if(!clips.isEmpty())renderClips();
+        else if(loadError!=null)renderError(loadError);
+        else if(loadingClips)renderLoading();
+        else load();
+    }
+
     private int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+0.5f);}
+    private boolean isPortrait(){return getResources().getConfiguration().orientation==Configuration.ORIENTATION_PORTRAIT;}
+    private boolean hasTouch(){return getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);}
+
     private TextView text(String value,int size,boolean bold){
         TextView t=new TextView(this);t.setText(value);t.setTextColor(Color.WHITE);t.setTextSize(size);
         if(bold)t.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);
         return t;
     }
+
     private void addButtonFocus(Button button) {
         button.setFocusable(true);
-        button.setFocusableInTouchMode(true);
-        final android.graphics.drawable.Drawable normalBackground = button.getBackground();
-        button.setOnFocusChangeListener((view, focused) -> {
-            if (focused) {
-                android.graphics.drawable.GradientDrawable selected = new android.graphics.drawable.GradientDrawable();
-                selected.setColor(0xFF263D50);
-                selected.setCornerRadius(dp(6));
-                selected.setStroke(dp(3), 0xFF42B8F4);
-                view.setBackground(selected);
-                view.setScaleX(1.04f);
-                view.setScaleY(1.04f);
-            } else {
-                view.setBackground(normalBackground);
-                view.setScaleX(1f);
-                view.setScaleY(1f);
+        button.setFocusableInTouchMode(!hasTouch());
+        final android.graphics.drawable.Drawable normalBackground=button.getBackground();
+        button.setOnFocusChangeListener((view,focused)->{
+            if(focused){
+                android.graphics.drawable.GradientDrawable selected=new android.graphics.drawable.GradientDrawable();
+                selected.setColor(0xFF263D50);selected.setCornerRadius(dp(6));
+                selected.setStroke(dp(3),0xFF42B8F4);view.setBackground(selected);
+                view.setScaleX(1.03f);view.setScaleY(1.03f);
+            }else{
+                view.setBackground(normalBackground);view.setScaleX(1f);view.setScaleY(1f);
             }
         });
     }
-    private void buildUi(){
-        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(30),dp(16),dp(30),dp(16));root.setBackgroundColor(Color.rgb(15,17,20));
-        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
-        Button back=new Button(this);back.setText("VOLVER");back.setOnClickListener(v->finish());addButtonFocus(back);header.addView(back);
-        header.addView(text("  CLIPS · "+channel,22,true),new LinearLayout.LayoutParams(0,-2,1));root.addView(header);
-        ScrollView scroll=new ScrollView(this);list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);
-        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
+
+    private Button makeButton(String label){
+        Button button=new Button(this);button.setText(label);button.setTextSize(12);
+        addButtonFocus(button);return button;
     }
+
+    private void buildUi(){
+        boolean portrait=isPortrait();
+        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
+        int horizontal=dp(portrait?14:30);
+        root.setPadding(horizontal,dp(portrait?10:16),horizontal,dp(portrait?10:16));
+        root.setBackgroundColor(Color.rgb(15,17,20));
+
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
+        Button back=makeButton("VOLVER");back.setOnClickListener(v->finish());header.addView(back);
+        TextView heading=text("  CLIPS · "+channel,portrait?18:22,true);
+        heading.setSingleLine(true);heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        root.addView(header);
+
+        LinearLayout filters=new LinearLayout(this);
+        filters.setOrientation(portrait?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        filters.setGravity(Gravity.CENTER_VERTICAL);
+        Button sortButton=makeButton("ORDEN: "+("date".equals(sort)?"RECIENTES":"MÁS VISTOS"));
+        sortButton.setOnClickListener(this::showSortMenu);
+        Button rangeButton=makeButton("PERÍODO: "+rangeLabel(range));
+        rangeButton.setOnClickListener(this::showRangeMenu);
+        LinearLayout.LayoutParams filterParams=new LinearLayout.LayoutParams(
+                portrait?ViewGroup.LayoutParams.MATCH_PARENT:0,dp(42),portrait?0f:1f);
+        filters.addView(sortButton,filterParams);
+        LinearLayout.LayoutParams secondParams=new LinearLayout.LayoutParams(
+                portrait?ViewGroup.LayoutParams.MATCH_PARENT:0,dp(42),portrait?0f:1f);
+        if(portrait)secondParams.topMargin=dp(5);else secondParams.leftMargin=dp(8);
+        filters.addView(rangeButton,secondParams);
+        LinearLayout.LayoutParams filterRowParams=new LinearLayout.LayoutParams(-1,-2);
+        filterRowParams.topMargin=dp(8);root.addView(filters,filterRowParams);
+
+        scroll=new ScrollView(this);scroll.setFillViewport(false);
+        list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list,new ScrollView.LayoutParams(-1,-2));
+        LinearLayout.LayoutParams scrollParams=new LinearLayout.LayoutParams(-1,0,1);
+        scrollParams.topMargin=dp(10);root.addView(scroll,scrollParams);
+        setContentView(root);
+    }
+
+    private void showSortMenu(View anchor){
+        PopupMenu menu=new PopupMenu(this,anchor);
+        menu.getMenu().add(0,0,0,"Más vistos");
+        menu.getMenu().add(0,1,1,"Más recientes");
+        menu.setOnMenuItemClickListener(item->{
+            sort=item.getItemId()==1?"date":"views";load();return true;
+        });menu.show();
+    }
+
+    private void showRangeMenu(View anchor){
+        PopupMenu menu=new PopupMenu(this,anchor);
+        menu.getMenu().add(0,0,0,"Último día");
+        menu.getMenu().add(0,1,1,"Última semana");
+        menu.getMenu().add(0,2,2,"Último mes");
+        menu.getMenu().add(0,3,3,"Todo el tiempo");
+        menu.setOnMenuItemClickListener(item->{
+            switch(item.getItemId()){
+                case 0:range="day";break;
+                case 1:range="week";break;
+                case 2:range="month";break;
+                default:range="all";break;
+            }
+            load();return true;
+        });menu.show();
+    }
+
+    private String rangeLabel(String value){
+        switch(value){
+            case "day":return "HOY";
+            case "month":return "ÚLTIMO MES";
+            case "all":return "TODO";
+            default:return "ÚLTIMA SEMANA";
+        }
+    }
+
     private void load(){
-        list.removeAllViews();list.addView(text("Cargando clips de KICK...",17,false));
-        KickClipsResolver.load(channel,new KickClipsResolver.Callback(){
-            @Override public void onSuccess(List<KickClipsResolver.Clip> clips){
-                if(isFinishing())return;list.removeAllViews();list.addView(text(clips.size()+" clips encontrados",13,false));
-                for(KickClipsResolver.Clip clip:clips)addClip(clip);
-                if(list.getChildCount()>1){View firstClip=list.getChildAt(1);firstClip.setFocusableInTouchMode(true);firstClip.post(()->firstClip.requestFocus());}
+        loadingClips=true;loadError=null;clips.clear();restoreScrollY=0;renderLoading();
+        KickClipsResolver.load(channel,sort,range,new KickClipsResolver.Callback(){
+            @Override public void onSuccess(List<KickClipsResolver.Clip> result){
+                if(isFinishing())return;
+                loadingClips=false;loadError=null;clips=new ArrayList<>(result);renderClips();
             }
             @Override public void onError(String message){
-                if(isFinishing())return;list.removeAllViews();list.addView(text(message,17,false));
-                Button retry=new Button(ChannelClipsActivity.this);retry.setText("REINTENTAR");addButtonFocus(retry);retry.setOnClickListener(v->load());list.addView(retry);
+                if(isFinishing())return;
+                loadingClips=false;loadError=message;renderError(message);
             }
         });
     }
+
+    private void renderLoading(){
+        list.removeAllViews();list.addView(text("Cargando clips de KICK...",17,false));
+    }
+
+    private void renderError(String message){
+        list.removeAllViews();list.addView(text(message,16,false));
+        Button retry=makeButton("REINTENTAR");
+        retry.setOnClickListener(v->load());
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,dp(46));p.topMargin=dp(12);
+        list.addView(retry,p);
+    }
+
+    private void renderClips(){
+        list.removeAllViews();
+        list.addView(text(clips.size()+" clips encontrados · "+rangeLabel(range),13,false));
+        for(KickClipsResolver.Clip clip:clips)addClip(clip);
+        if(!hasTouch() && list.getChildCount()>1){
+            View firstClip=list.getChildAt(1);firstClip.post(()->firstClip.requestFocus());
+        }
+        if(restoreScrollY>0)scroll.post(()->scroll.scrollTo(0,restoreScrollY));
+    }
+
     private void addClip(KickClipsResolver.Clip clip){
-        LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(8),dp(6),dp(8),dp(6));
+        boolean portrait=isPortrait();
+        LinearLayout row=new LinearLayout(this);
+        row.setOrientation(portrait?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(8),dp(7),dp(8),dp(7));
         row.setBackgroundColor(Color.rgb(31,35,40));
+
         ImageView image=new ImageView(this);image.setBackgroundColor(Color.rgb(55,60,66));
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        row.addView(image,new LinearLayout.LayoutParams(dp(190),dp(106)));
+        row.addView(image,portrait
+                ?new LinearLayout.LayoutParams(-1,dp(190))
+                :new LinearLayout.LayoutParams(dp(190),dp(106)));
         if(clip.thumbnail!=null && clip.thumbnail.startsWith("http"))loadImage(image,clip.thumbnail);
-        LinearLayout info=new LinearLayout(this);info.setOrientation(LinearLayout.VERTICAL);info.setPadding(dp(12),0,0,0);
-        info.addView(text(clip.title,16,true));
-        info.addView(text(clip.date+"  ·  "+clip.duration+"  ·  "+clip.views+" vistas",12,false));
-        row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
-        row.setFocusable(true);row.setClickable(true);
-        row.setFocusableInTouchMode(true);
-        final android.graphics.drawable.Drawable normalBackground=row.getBackground();
+
+        LinearLayout info=new LinearLayout(this);info.setOrientation(LinearLayout.VERTICAL);
+        info.setPadding(portrait?0:dp(12),portrait?dp(8):0,0,0);
+        TextView title=text(clip.title,16,true);
+        title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        info.addView(title);
+        String metadata=clip.date+"  ·  "+clip.duration+"  ·  "+clip.views+" vistas";
+        if(clip.likes.length()>0)metadata+="  ·  "+clip.likes+" me gusta";
+        TextView details=text(metadata,12,false);details.setMaxLines(2);
+        info.addView(details);
+        row.addView(info,portrait
+                ?new LinearLayout.LayoutParams(-1,-2)
+                :new LinearLayout.LayoutParams(0,-2,1));
+
+        row.setFocusable(true);row.setClickable(true);row.setFocusableInTouchMode(!hasTouch());
+        final android.graphics.drawable.Drawable normal=row.getBackground();
         row.setOnFocusChangeListener((view,focused)->{
             if(focused){
                 android.graphics.drawable.GradientDrawable selected=new android.graphics.drawable.GradientDrawable();
-                selected.setColor(0xFF263D50);
-                selected.setCornerRadius(dp(7));
-                selected.setStroke(dp(3),0xFF42B8F4);
-                view.setBackground(selected);
-                view.setScaleX(1.015f);
-                view.setScaleY(1.015f);
+                selected.setColor(0xFF263D50);selected.setCornerRadius(dp(7));
+                selected.setStroke(dp(3),0xFF42B8F4);view.setBackground(selected);
+                view.setScaleX(1.01f);view.setScaleY(1.01f);
             }else{
-                view.setBackground(normalBackground);
-                view.setScaleX(1f);
-                view.setScaleY(1f);
+                view.setBackground(normal);view.setScaleX(1f);view.setScaleY(1f);
             }
         });
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(120));p.topMargin=dp(7);list.addView(row,p);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,portrait?-2:dp(120));
+        p.topMargin=dp(7);list.addView(row,p);
+
         row.setOnClickListener(v->{
-            if(clip.playback!=null && clip.playback.startsWith("http") && clip.playback.contains(".m3u8")){
-                openClip(clip.title,clip.playback);
-                return;
+            if(KickClipsResolver.isPlayableUrl(clip.playback)){
+                openClip(clip.title,clip.playback);return;
             }
-            if(clip.id==null || !clip.id.startsWith("clip_")){
-                android.widget.Toast.makeText(this,"KICK no entregó la URL reproducible de este clip.",android.widget.Toast.LENGTH_LONG).show();return;
-            }
-            android.widget.Toast.makeText(this,"Preparando clip...",android.widget.Toast.LENGTH_SHORT).show();
+            Toast.makeText(this,"Preparando clip...",Toast.LENGTH_SHORT).show();
             KickClipsResolver.resolvePlayback(clip.id,new KickClipsResolver.CallbackPlayback(){
-                @Override public void onSuccess(String url){if(!isFinishing())openClip(clip.title,url);}
-                @Override public void onError(String message){if(!isFinishing())android.widget.Toast.makeText(ChannelClipsActivity.this,message,android.widget.Toast.LENGTH_LONG).show();}
+                @Override public void onSuccess(String url){
+                    if(!isFinishing())openClip(clip.title,url);
+                }
+                @Override public void onError(String message){
+                    if(!isFinishing())Toast.makeText(ChannelClipsActivity.this,message,Toast.LENGTH_LONG).show();
+                }
             });
         });
     }
+
     private void openClip(String title,String url){
         Intent intent=new Intent(this,StreamPlayerActivity.class);
         intent.putExtra(StreamPlayerActivity.EXTRA_CHANNEL,channel);
         intent.putExtra(StreamPlayerActivity.EXTRA_VOD_TITLE,title);
         intent.putExtra(StreamPlayerActivity.EXTRA_MEDIA_URL,url);
+        intent.putExtra(StreamPlayerActivity.EXTRA_MEDIA_KIND,"clip");
         startActivity(intent);
     }
-    private void loadImage(ImageView target,String url){
-        target.setTag(url);
+
+    private void loadImage(ImageView target,String imageUrl){
+        target.setTag(imageUrl);
         new Thread(()->{
+            HttpURLConnection connection=null;
             try{
-                java.net.HttpURLConnection connection=(java.net.HttpURLConnection)new URL(url).openConnection();
+                connection=(HttpURLConnection)new URL(imageUrl).openConnection();
                 connection.setConnectTimeout(10000);connection.setReadTimeout(15000);
-                connection.setRequestProperty("User-Agent",KickStreamResolver.USER_AGENT);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("User-Agent",KickVodResolver.VOD_USER_AGENT);
+                connection.setRequestProperty("Referer","https://kick.com/");
                 connection.connect();
-                android.graphics.Bitmap bitmap=BitmapFactory.decodeStream(connection.getInputStream());
-                connection.disconnect();
-                if(bitmap!=null)runOnUiThread(()->{if(url.equals(target.getTag()))target.setImageBitmap(bitmap);});
-            }catch(Exception ignored){}
+                if(connection.getResponseCode()<200 || connection.getResponseCode()>=300)return;
+                Bitmap bitmap=BitmapFactory.decodeStream(connection.getInputStream());
+                if(bitmap!=null)runOnUiThread(()->{
+                    if(!isFinishing() && imageUrl.equals(target.getTag()))target.setImageBitmap(bitmap);
+                });
+            }catch(Exception ignored){
+            }finally{
+                if(connection!=null)connection.disconnect();
+            }
         },"KickClipThumbnail").start();
     }
 }
