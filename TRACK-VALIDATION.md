@@ -21,7 +21,12 @@ El formato `.sca` de Saphi no se usa en la carga de niveles de PS1: la guía de 
 
 ## Pendiente antes de declarar terminado
 
-- Confirmar el LEV de Hasty Hedges con el juego o una herramienta/parser compatible.
-- Compilar la ROM NTSC-U con una copia propia de `ctr-u.bin` y `psx-modding-toolchain`.
+- El módulo Gasmoxian ya está conectado al punto de carga del ejecutable: `Gasmods.c` se compila como el archivo externo `GASMODSC.BIN` en `0x80700000`, y el cargador LGP reemplaza `LOAD_A45_TenStages.c` en la build PS1. El workflow de compilación MIPS debe confirmar que todos los símbolos y secciones enlazan.
+- Confirmar el LEV de Hasty Hedges con el juego o una herramienta/parser compatible; el parser CTR-tools r14 no lo puede leer por completo.
+- Compilar la ISO NTSC-U con una copia propia de `ctr-u.bin`, `psx-modding-toolchain` y los cuatro recursos de pista locales.
 - Probar ambas pistas dentro de DuckStation y confirmar salida, checkpoints, vueltas y fin de carrera.
 - Probar al menos dos clientes contra el servidor local, incluido el host que también juega.
+
+## Servidor local de PC
+
+El workflow Windows x64 `Build Gasmoxian local host` terminó correctamente en el run `50356265373`: compilaron `GServer.exe` y `GClient.exe`, y el smoke test confirmó que el servidor reserva UDP `64001`. El artefacto incluye ambos ejecutables, `data/host/host.txt` y los scripts PowerShell/BAT de inicio y cierre. Esto valida compilación y apertura del socket, no todavía una sesión de carrera entre dos clientes.

@@ -62,6 +62,14 @@ El `.sca` de Saphi no se inyecta: la guía de CTR Custom Tracks usa el par LEV/V
 
 El estado técnico y las validaciones pendientes están en [`TRACK-VALIDATION.md`](TRACK-VALIDATION.md).
 
+## Gasmoxian PS1 y servidor local
+
+`rebuild_PS1/buildList.txt` compila el módulo Gasmoxian como `GASMODSC.BIN` en `0x80700000`, la dirección desde la que `StateZero` lo carga. `rebuild_PS1/main.c` usa el cargador de pistas LGP, y el mismo build list incorpora los cuatro recursos LEV/VRM y los hooks de compatibilidad para los IDs `0x14` y `0x15`. El flag `USE_GASMOXIAN` se activa desde `config.json` para que los hooks del ejecutable y el módulo externo se compilen juntos.
+
+El workflow **Compile CTR PS1 Gasmoxian + LGP module** valida los segmentos MIPS sin necesitar incluir una copia del juego ni redistribuir los assets. Para construir la ISO final se necesita una copia propia NTSC-U en `build/ctr-u.bin` y los cuatro archivos LEV/VRM en `mods/Levels/PS1_TrackROM/src/tracks/`.
+
+El workflow **Build Gasmoxian local host (Windows x64)** genera el servidor y cliente de PC. Tras extraer su artefacto, abrir la ROM Gasmoxian en DuckStation y ejecutar `Start-LocalHost.bat`; el script inicia `GServer.exe` en UDP `64001`, configura `data/host/host.txt` a `127.0.0.1`, abre `GClient.exe` y detiene el servidor al cerrar el cliente. `Start-LocalHost.bat -ServerOnly` permite dejar solo el servidor activo para otros jugadores de la LAN.
+
 El build final de la ROM requiere una copia propia de CTR NTSC-U (`ctr-u.bin`) en el directorio `build/` y el entorno `psx-modding-toolchain`. No se incluye ni se redistribuye una ROM comercial. Tampoco se publicarán los assets LGP hasta aclarar sus permisos de redistribución: Project Saphi muestra los permisos como no especificados.
 
 ## Separación de proyectos

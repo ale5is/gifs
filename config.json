@@ -8,7 +8,8 @@
 		"psyq": 0,
 		"mininoob": 0,
 		"8mb": 1,
-		"pch": "common.h"
+		"pch": "common.h",
+		"ccflags": "-DUSE_GASMOXIAN"
 	},
 	"versions":
 	[

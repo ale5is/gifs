@@ -310,7 +310,7 @@
 #include "../decompile/General/LOAD/LOAD_A42_OvrEndRace.c"
 #include "../decompile/General/LOAD/LOAD_A43_OvrThreads.c"
 #include "../decompile/General/LOAD/LOAD_A44_GetAdvPackIndex.c"
-#include "../decompile/General/LOAD/LOAD_A45_TenStages.c"
+#include "../mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c"
 #include "../decompile/General/LOAD/LOAD_A46_TalkingMask.c"
 #include "../decompile/General/LOAD/LOAD_A47_LevelFile.c"
 #include "../decompile/General/LOAD/LOAD_A48_IsOpen_RacingOrBattle.c"
