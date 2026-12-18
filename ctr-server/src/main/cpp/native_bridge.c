@@ -7,7 +7,7 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 int GasmoxServer_Start(int); void ServerState_Tick(void); int GasmoxServer_ActiveConnections(void); void GasmoxServer_Shutdown(void);
-static atomic_int stopRequested=0, running=0, activeConnections=0;
+static atomic_int stopRequested=0, running=0, ready=0, activeConnections=0;
 JNIEXPORT jint JNICALL Java_com_ale5is_pavotctrserver_NativeServer_runServer(JNIEnv*e,jclass c,jint port,jint idleSeconds){
  (void)e;(void)c;if(atomic_exchange(&running,1))return -1;atomic_store(&activeConnections,0);atomic_store(&ready,0);
  if(port<1||port>65535||idleSeconds<30){atomic_store(&running,0);return -2;}
