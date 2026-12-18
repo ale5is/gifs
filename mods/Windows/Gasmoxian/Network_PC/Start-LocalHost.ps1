@@ -27,8 +27,14 @@ if (-not $ServerOnly -and -not (Test-Path -LiteralPath $clientExe -PathType Leaf
     throw "No se encontró GClient.exe junto a este script. Descargá el artefacto Windows x64 y extraelo completo."
 }
 
-if (-not $ServerOnly -and -not (Get-Process -Name 'duckstation' -ErrorAction SilentlyContinue)) {
-    throw 'Primero abrí DuckStation y cargá la ROM con Gasmoxian. Después ejecutá este script.'
+if (-not $ServerOnly) {
+    $duckProcesses = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'duckstation*' })
+    if ($duckProcesses.Count -eq 0) {
+        throw 'Primero abrí DuckStation y cargá la ROM con Gasmoxian. Después ejecutá este script.'
+    }
+    if ($duckProcesses.Count -gt 1) {
+        throw 'Hay varias instancias de DuckStation abiertas. Cerrá las adicionales y volvé a iniciar Gasmoxian Client.'
+    }
 }
 
 if (Test-Path -LiteralPath $pidFile) {

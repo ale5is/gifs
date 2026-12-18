@@ -19,6 +19,8 @@ on:
       - 'decompile/General/AltMods/Gasmoxian/**'
       - 'mods/Windows/Gasmoxian/Network_PC/**'
       - 'mods/Levels/PS1_TrackROM/**'
+      - 'launcher/**'
+      - 'plugins/plugin.py'
 
 permissions:
   contents: read
@@ -126,7 +128,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: mateusfavarin/psx-modding-toolchain
-          ref: main
+          ref: 9332a8d43943c513502e92a7b8b03d9950fff5bb
           path: psx-modding-toolchain
           submodules: recursive
 
@@ -192,3 +194,114 @@ jobs:
             psx-modding-toolchain/games/CrashTeamRacing/rebuild_PS1/debug/gcc_out.txt
           if-no-files-found: warn
           retention-days: 14
+
+  package-launcher:
+    runs-on: windows-2022
+    needs:
+      - build
+      - compile-ps1
+    steps:
+      - name: Checkout CTR project
+        uses: actions/checkout@v4
+
+      - name: Checkout PSX Modding Toolchain runtime
+        uses: actions/checkout@v4
+        with:
+          repository: mateusfavarin/psx-modding-toolchain
+          ref: 9332a8d43943c513502e92a7b8b03d9950fff5bb
+          path: toolchain-source
+
+      - name: Download server and compiled PS1 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: gasmoxian-local-host-windows-x64
+          path: ${{ runner.temp }}\host-artifact
+
+      - name: Download compiled PS1 sections
+        uses: actions/download-artifact@v4
+        with:
+          name: ctr-gasmoxian-ps1-sections
+          path: ${{ runner.temp }}\sections-artifact
+
+      - name: Assemble end-user launcher package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = Join-Path $env:RUNNER_TEMP 'CTR-Gasmoxian-Launcher'
+          $project = Join-Path $package 'Project'
+          New-Item -ItemType Directory -Force -Path $project | Out-Null
+
+          # Archive only tracked project files; no original game image or LGP assets.
+          $sourceZip = Join-Path $env:RUNNER_TEMP 'ctr-project-source.zip'
+          git archive --format=zip --output="$sourceZip" HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Could not archive the CTR project source.' }
+          Expand-Archive -LiteralPath $sourceZip -DestinationPath $project -Force
+
+          # Include the compiled host programs and their local-host scripts.
+          $hostZip = Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'host-artifact') -Filter '*.zip' -File | Select-Object -First 1
+          if (-not $hostZip) { throw 'The Windows local-host artifact ZIP is missing.' }
+          $hostExtract = Join-Path $env:RUNNER_TEMP 'host-kit'
+          Expand-Archive -LiteralPath $hostZip.FullName -DestinationPath $hostExtract -Force
+          $network = Join-Path $project 'mods\Windows\Gasmoxian\Network_PC'
+          New-Item -ItemType Directory -Force -Path $network | Out-Null
+          Copy-Item -Path (Join-Path $hostExtract '*') -Destination $network -Recurse -Force
+
+          # Include every compiled section needed by buildList.txt.
+          $sections = Join-Path $env:RUNNER_TEMP 'sections-artifact\output'
+          $output = Join-Path $project 'rebuild_PS1\output'
+          if (-not (Test-Path -LiteralPath $sections)) { throw 'The compiled PS1 output folder is missing.' }
+          New-Item -ItemType Directory -Force -Path $output | Out-Null
+          $required = @('psyq_startc.bin','mainc.bin','GASMODSC.bin','return1c.bin','return3c.bin','disableQueueLevInstc.bin','battle_hookUpdates.bin','battle_hookInits.bin','battle_runtimec.bin','zGlobal_DATAc.bin','zGlobal_SDATAc.bin','R230c.bin','D230c.bin','R232c.bin','D232c.bin')
+          foreach ($name in $required) {
+            $file = Join-Path $sections $name
+            if (-not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -le 0) { throw "Missing or empty compiled section: $name" }
+            Copy-Item -LiteralPath $file -Destination $output -Force
+          }
+
+          # CTR-tools is downloaded at build time and pinned by SHA256 in the launcher.
+          $ctrToolsZip = Join-Path $env:RUNNER_TEMP 'ctr-tools-x64-r14.zip'
+          Invoke-WebRequest -Uri 'https://github.com/CTR-tools/CTR-tools/releases/download/r14/ctr-tools-x64-r14.zip' -OutFile $ctrToolsZip -UseBasicParsing
+          $ctrToolsHash = (Get-FileHash -LiteralPath $ctrToolsZip -Algorithm SHA256).Hash.ToUpperInvariant()
+          if ($ctrToolsHash -ne 'E4FA5DB31E61883823BEB55250BF2D59BA3EF7F70062977EC6C37CFA0158FAE9') { throw "Unexpected CTR-tools r14 SHA256: $ctrToolsHash" }
+          $ctrToolsExtract = Join-Path $env:RUNNER_TEMP 'ctr-tools-extract'
+          Expand-Archive -LiteralPath $ctrToolsZip -DestinationPath $ctrToolsExtract -Force
+          $ctrToolsTarget = Join-Path $project 'plugins\ctr-tools'
+          New-Item -ItemType Directory -Force -Path $ctrToolsTarget | Out-Null
+          Copy-Item -Path (Join-Path $ctrToolsExtract 'ctr-tools-x64-r14\*') -Destination $ctrToolsTarget -Recurse -Force
+          Set-Content -LiteralPath (Join-Path $ctrToolsTarget 'launcher-source-sha256.txt') -Value $ctrToolsHash -Encoding ASCII
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/CTR-tools/CTR-tools/master/LICENSE' -OutFile (Join-Path $package 'LICENSE-CTR-TOOLS.txt') -UseBasicParsing
+
+          # The launcher only needs the ISO builder modules and common make include.
+          $toolchain = Join-Path $package 'Toolchain'
+          New-Item -ItemType Directory -Force -Path (Join-Path $toolchain 'tools') | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $toolchain 'games') | Out-Null
+          Copy-Item -LiteralPath (Join-Path $PWD 'toolchain-source\tools\mod-builder') -Destination (Join-Path $toolchain 'tools\mod-builder') -Recurse -Force
+          Copy-Item -LiteralPath (Join-Path $PWD 'toolchain-source\games\common.mk') -Destination (Join-Path $toolchain 'games\common.mk') -Force
+          Copy-Item -LiteralPath (Join-Path $PWD 'toolchain-source\requirements.txt') -Destination (Join-Path $toolchain 'requirements.txt') -Force
+          Copy-Item -LiteralPath (Join-Path $PWD 'toolchain-source\LICENSE') -Destination (Join-Path $toolchain 'LICENSE') -Force
+
+          $launcherSource = Join-Path $PWD 'launcher'
+          Copy-Item -LiteralPath $launcherSource -Destination (Join-Path $package 'launcher') -Recurse -Force
+          @'
+          @echo off
+          call "%~dp0launcher\Start-GasmoxianLauncher.bat" %*
+          '@ | Set-Content -LiteralPath (Join-Path $package 'Start-GasmoxianLauncher.bat') -Encoding ASCII
+          Copy-Item -LiteralPath (Join-Path $launcherSource 'README.txt') -Destination (Join-Path $package 'LEEME.txt') -Force
+          @{
+            project_commit = '${{ github.sha }}'
+            workflow_run = '${{ github.run_id }}'
+            ctr_tools_version = 'r14'
+            required_sections = $required
+          } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $package 'build-info.json') -Encoding UTF8
+
+          $zipOut = Join-Path $env:RUNNER_TEMP 'CTR-Gasmoxian-Launcher-Windows-x64.zip'
+          Compress-Archive -Path (Join-Path $package '*') -DestinationPath $zipOut -CompressionLevel Optimal -Force
+          Write-Host "Launcher package ready: $zipOut"
+
+      - name: Upload CTR Gasmoxian Launcher
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctr-gasmoxian-launcher-windows-x64
+          path: ${{ runner.temp }}\CTR-Gasmoxian-Launcher-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 90

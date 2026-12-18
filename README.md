@@ -37,6 +37,21 @@ El modo `-ServerOnly` inicia el servidor sin abrir el cliente:
 powershell -ExecutionPolicy Bypass -File .\Start-LocalHost.ps1 -ServerOnly
 ```
 
+## Launcher de Windows: parchear y jugar
+
+El workflow también genera el artefacto `ctr-gasmoxian-launcher-windows-x64`, un paquete para usuarios finales que incluye el launcher gráfico, el cliente/servidor Gasmoxian, los segmentos PS1 ya compilados y las herramientas de reconstrucción. No incluye el juego comercial ni los archivos de las pistas.
+
+1. Descargá ese artefacto desde la ejecución exitosa de **Build Gasmoxian local host** y extraé el ZIP completo.
+2. Ejecutá `Start-GasmoxianLauncher.bat`.
+3. En **Parchear el juego**, seleccioná tu copia propia de CTR NTSC-U (`SCUS_944.26`) en BIN o CUE y elegí una carpeta de salida. Los CUE que contienen varios BIN no están admitidos.
+4. Pulsá **Preparar y parchear**. La primera ejecución descarga Python portable y sus dependencias; también verifica CTR-tools y descarga Hasty Hedges/Wumpa World localmente. El launcher usa los segmentos compilados incluidos en el ZIP, por lo que no compila código MIPS en tu PC.
+5. El resultado se guarda como `CTR-Gasmoxian-LGP.bin` y `CTR-Gasmoxian-LGP.cue`. El BIN original se copia al espacio de trabajo y nunca se modifica.
+6. En **Jugar online**, seleccioná `DuckStation.exe`, escribí tu nickname y pulsá **Abrir CTR parcheado**. Cuando el juego esté cargado, pulsá **Conectar al servidor privado** y elegí **PRIVATE SERVER** en el menú Gasmoxian de la PS1.
+
+DuckStation debe estar configurado con 8 MiB de RAM y el mapeo de memoria compartida que requiere `GClient.exe`. La primera preparación puede tardar varios minutos y necesita conexión a Internet. El registro se guarda en `%LOCALAPPDATA%\PavoGasmoxianLauncher\logs\patch.log`.
+
+El launcher valida el serial NTSC-U tras extraer la imagen y compara el SHA256 del respaldo antes y después. La creación de la imagen aún debe probarse con un respaldo real; la prueba ENet automatizada del servidor no equivale a una carrera real dentro de DuckStation.
+
 ## Compilación del cliente y servidor
 
 El workflow `build-gasmoxian-local-host.yml` compila `GServer.vcxproj` y `GClient.vcxproj` en Windows x64, comprueba que el servidor reserve UDP `64001` y publica un artefacto de CI (no una Release). No compila PavoKick.
@@ -70,7 +85,7 @@ El job `compile-ps1` del workflow **Build Gasmoxian local host (Windows x64)** y
 
 El workflow **Build Gasmoxian local host (Windows x64)** genera el servidor y cliente de PC. Su prueba ENet se conecta al servidor y verifica la respuesta `SG_ROOMS` v3 con 16 salas. Tras extraer el paquete, abrí la ROM Gasmoxian en DuckStation y ejecutá `Start-LocalHost.bat`; inicia `GServer.exe` en UDP `64001`, configura `data/host/host.txt` a `127.0.0.1`, abre `GClient.exe` y detiene el servidor al cerrar el cliente. `Start-LocalHost.bat -ServerOnly` permite dejar solo el servidor activo para otros jugadores de la LAN.
 
-El build final de la ROM requiere una copia propia de CTR NTSC-U (`ctr-u.bin`) en el directorio `build/` y el entorno `psx-modding-toolchain`. No se incluye ni se redistribuye una ROM comercial. Tampoco se publicarán los assets LGP hasta aclarar sus permisos de redistribución: Project Saphi muestra los permisos como no especificados.
+Para el flujo manual del toolchain, el build final requiere una copia propia de CTR NTSC-U (`ctr-u.bin`) en `build/`, los cuatro archivos LEV/VRM y el entorno `psx-modding-toolchain`. El launcher gráfico automatiza esa preparación usando los segmentos compilados del artefacto. No se incluye ni se redistribuye una ROM comercial. Tampoco se publican los assets LGP: Project Saphi muestra los permisos como no especificados.
 
 ## Separación de proyectos
 
