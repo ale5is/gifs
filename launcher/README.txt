@@ -7,7 +7,7 @@ INICIO
 4. En "2. Jugar online", escribí tu nombre y pulsá "PLAY — preparar y jugar". No hace falta seleccionar DuckStation.
 5. Si todavía no existe una copia parcheada, PLAY prepara automáticamente Python portable, sus módulos, PSX Modding Toolchain, CTR-tools r14 y las pistas Hasty Hedges/Wumpa World; después reconstruye CTR con los segmentos Gasmoxian.
 6. PLAY descarga DuckStation oficial Windows x64 release 9630c98, verifica el ZIP por SHA256 y lo instala en %LOCALAPPDATA%\PavoGasmoxianLauncher\Runtime. No usa instaladores de terceros.
-7. Instala el perfil por juego `SCUS-94426.ini`: `Console.Enable8MBRAM=true`, overclock CPU 6x y `Hacks.ExportSharedMemory=true`. La RAM extendida y el overclock solo se aplican a CTR; las preferencias globales de vídeo, audio y controles se conservan.
+7. Instala el perfil por juego `SCUS-94426.ini`: `Console.Enable8MBRAM=true`, overclock CPU 4x (400%, recomendado por OnlineCTR: 300–400%) y `Hacks.ExportSharedMemory=true`. La RAM extendida y el overclock solo se aplican a CTR; las preferencias globales de vídeo, audio y controles se conservan.
 8. El orden automático es: inicia GServer y comprueba UDP 64001; abre DuckStation con el CUE parcheado; espera a que el propio módulo Gasmoxian termine `StateZero` y marque `IsBootedPS1=1` en la memoria compartida; recién entonces inicia Gasmoxian Client. Ya no se confunde la creación temprana del mapa de DuckStation con el arranque real del juego.
 9. En el menú Gasmoxian de CTR, elegí PRIVATE SERVER. No hace falta confirmar ventanas entre pasos.
 
