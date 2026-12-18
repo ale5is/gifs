@@ -209,30 +209,23 @@ void DisableL2(bool disabled){
 
 int Get_MaxLNGSize()
 {
-	int higherSize;
-	u_char biggestLNGFile;
-	
-	
-	for (unsigned char i = 0; i < 8; i++)
-	{
-		    int currSize;
-			unsigned int* temp;
-			
-			DECOMP_LOAD_ReadFile(
-			sdata->ptrBigfileCdPos_2, 1, BI_LANGUAGEFILE + i, 
-			temp, &currSize, 0); //get the size of this language
-			
+	int higherSize = -1;
+	u_char biggestLNGFile = 0;
+	struct BigEntry* entries = (struct BigEntry*)BIG_GETENTRY(sdata->ptrBigfileCdPos_2);
 
-			
-			if (currSize > higherSize) //if the size is higher than previous ones then update
-			{
-				higherSize = currSize;
-				biggestLNGFile = i;
-			}
+	// Read sizes from the BIGFILE directory; do not load all language files into MEMPACK.
+	for (u_char i = 0; i < 8; i++)
+	{
+		int currSize = entries[BI_LANGUAGEFILE + i].size;
+		if (currSize > higherSize)
+		{
+			higherSize = currSize;
+			biggestLNGFile = i;
+		}
 	}
-	
-	return biggestLNGFile; //return the biggest language index so we can load it first to reserver memory
-};
+
+	return biggestLNGFile;
+}
 
 
 
