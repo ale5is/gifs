@@ -56,11 +56,16 @@ function Enable-DuckStationGasmoxianSettings {
         (Test-Path -LiteralPath (Join-Path $appDirectory 'settings.ini'))) {
         $dataDirectory = $appDirectory
     } else {
+        # Current DuckStation uses LocalAppData\DuckStation. Documents\DuckStation
+        # is retained only for older profiles which already have that data folder.
+        $localDataDirectory = Join-Path $env:LOCALAPPDATA 'DuckStation'
         $documentsDirectory = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'DuckStation'
-        if (Test-Path -LiteralPath $documentsDirectory -PathType Container) {
+        if (Test-Path -LiteralPath $localDataDirectory -PathType Container) {
+            $dataDirectory = $localDataDirectory
+        } elseif (Test-Path -LiteralPath $documentsDirectory -PathType Container) {
             $dataDirectory = $documentsDirectory
         } else {
-            $dataDirectory = Join-Path $env:APPDATA 'DuckStation'
+            $dataDirectory = $localDataDirectory
         }
     }
 
@@ -74,4 +79,47 @@ function Enable-DuckStationGasmoxianSettings {
     Set-DuckStationIniValue -Path $settingsPath -Section 'CPU' -Key 'RAMSize' -Value '8MB'
     Set-DuckStationIniValue -Path $settingsPath -Section 'Hacks' -Key 'ExportSharedMemory' -Value 'true'
     return $settingsPath
+}
+
+function Ensure-GasmoxianDuckStation {
+    param([Parameter(Mandatory = $true)][string]$StateRoot)
+
+    # Official stenzek DuckStation Windows x64 stable archive, release 9630c98.
+    $version = '9630c98'
+    $expectedSha256 = 'C6053AEB3070496333321BF512E25D9C1A75094625005F904182E20053C54D84'
+    $runtime = Join-Path $StateRoot "Runtime\DuckStation-$version"
+    $exe = Join-Path $runtime 'duckstation-qt-x64-ReleaseLTCG.exe'
+    $marker = Join-Path $runtime 'gasmoxian-duckstation-version.txt'
+    if ((Test-Path -LiteralPath $exe -PathType Leaf) -and
+        (Test-Path -LiteralPath $marker -PathType Leaf) -and
+        (Get-Content -LiteralPath $marker -Raw).Trim() -eq $version) {
+        return $exe
+    }
+
+    $downloads = Join-Path $StateRoot 'downloads'
+    New-Item -ItemType Directory -Path $downloads -Force | Out-Null
+    $zip = Join-Path $downloads "duckstation-windows-x64-$version.zip"
+    if (-not (Test-Path -LiteralPath $zip -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToUpperInvariant() -ne $expectedSha256) {
+        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri 'https://github.com/stenzek/duckstation/releases/download/latest/duckstation-windows-x64-release.zip' -OutFile $zip -UseBasicParsing -Headers @{ 'User-Agent' = 'CTR-Gasmoxian-Launcher' }
+    }
+    $actualHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($actualHash -ne $expectedSha256) {
+        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+        throw "DuckStation oficial no superó la verificación SHA256. Esperado $expectedSha256; recibido $actualHash."
+    }
+
+    $extract = Join-Path $downloads "duckstation-extract-$version"
+    if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
+    Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
+    $candidate = Join-Path $extract 'duckstation-qt-x64-ReleaseLTCG.exe'
+    if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+        throw 'El ZIP oficial de DuckStation no contiene el ejecutable x64 esperado.'
+    }
+    if (Test-Path -LiteralPath $runtime) { Remove-Item -LiteralPath $runtime -Recurse -Force }
+    Move-Item -LiteralPath $extract -Destination $runtime
+    Set-Content -LiteralPath $marker -Value $version -Encoding ASCII
+    return $exe
 }

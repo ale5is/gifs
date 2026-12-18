@@ -6,6 +6,10 @@ param(
     [ValidateRange(1, 65535)]
     [int]$Port = 64001,
 
+    [string]$DuckStationExe = '',
+
+    [string]$GameCue = '',
+
     [switch]$ServerOnly
 )
 
@@ -16,8 +20,11 @@ $clientExe = Join-Path $root 'GClient.exe'
 $hostDirectory = Join-Path $root 'data\host'
 $hostFile = Join-Path $hostDirectory 'host.txt'
 $pidFile = Join-Path $root 'local-server.pid'
+$logDirectory = Join-Path $env:LOCALAPPDATA 'PavoGasmoxianLauncher\logs'
+$logPath = Join-Path $logDirectory 'local-host.log'
 $serverProcess = $null
 $clientProcess = $null
+$transcriptStarted = $false
 
 if (-not (Test-Path -LiteralPath $serverExe -PathType Leaf)) {
     throw "No se encontró GServer.exe junto a este script. Descargá el artefacto Windows x64 y extraelo completo."
@@ -27,14 +34,8 @@ if (-not $ServerOnly -and -not (Test-Path -LiteralPath $clientExe -PathType Leaf
     throw "No se encontró GClient.exe junto a este script. Descargá el artefacto Windows x64 y extraelo completo."
 }
 
-if (-not $ServerOnly) {
-    $duckProcesses = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'duckstation*' })
-    if ($duckProcesses.Count -eq 0) {
-        throw 'Primero abrí DuckStation y cargá la ROM con Gasmoxian. Después ejecutá este script.'
-    }
-    if ($duckProcesses.Count -gt 1) {
-        throw 'Hay varias instancias de DuckStation abiertas. Cerrá las adicionales y volvé a iniciar Gasmoxian Client.'
-    }
+if (-not $ServerOnly -and (($DuckStationExe -and -not $GameCue) -or ($GameCue -and -not $DuckStationExe))) {
+    throw 'DuckStationExe y GameCue deben proporcionarse juntos.'
 }
 
 if (Test-Path -LiteralPath $pidFile) {
@@ -54,6 +55,9 @@ $serverProcess = Start-Process -FilePath $serverExe -ArgumentList @('-p', [strin
 Set-Content -LiteralPath $pidFile -Value ([string]$serverProcess.Id) -Encoding Ascii
 
 try {
+    New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+    Start-Transcript -LiteralPath $logPath -Append -Force | Out-Null
+    $transcriptStarted = $true
     $bound = $false
     for ($attempt = 0; $attempt -lt 40; $attempt++) {
         if ($serverProcess.HasExited) {
@@ -90,11 +94,57 @@ try {
         return
     }
 
-    Write-Host 'Abriendo Gasmoxian Client. En el selector de servidor elegí PRIVATE SERVER / SERVIDOR PRIVADO.' -ForegroundColor Cyan
+    if ($DuckStationExe) {
+        if (-not (Test-Path -LiteralPath $DuckStationExe -PathType Leaf)) { throw "No se encontró DuckStation: $DuckStationExe" }
+        if (-not (Test-Path -LiteralPath $GameCue -PathType Leaf)) { throw "No se encontró la imagen CUE parcheada: $GameCue" }
+        Write-Host 'Abriendo DuckStation con el CUE parcheado...' -ForegroundColor Cyan
+        $duckProcess = Start-Process -FilePath $DuckStationExe -ArgumentList ('-- "{0}"' -f $GameCue) -PassThru
+    }
+
+    # GClient enumerates DuckStation and opens the named shared-memory object
+    # duckstation_<PID>. Waiting only for the process is insufficient: the
+    # emulator must have created the shared mapping before GClient starts.
+    if (-not ('Gasmoxian.SharedMemory' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace Gasmoxian {
+  public static class SharedMemory {
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    public static extern IntPtr OpenFileMapping(uint access, bool inherit, string name);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    public static extern bool CloseHandle(IntPtr handle);
+  }
+}
+'@
+    }
+    $mappingReady = $false
+    $deadline = (Get-Date).AddSeconds(180)
+    do {
+        $duckProcesses = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'duckstation*' })
+        if ($duckProcesses.Count -gt 1) { throw 'Hay varias instancias de DuckStation. Cerrá las adicionales y volvé a pulsar PLAY.' }
+        if ($duckProcesses.Count -eq 1) {
+            $mappingName = "duckstation_$($duckProcesses[0].Id)"
+            $mapping = [Gasmoxian.SharedMemory]::OpenFileMapping(0x0006, $false, $mappingName)
+            if ($mapping -ne [IntPtr]::Zero) {
+                [void][Gasmoxian.SharedMemory]::CloseHandle($mapping)
+                $mappingReady = $true
+                break
+            }
+        }
+        if ($duckProcess -and $duckProcess.HasExited) { throw "DuckStation se cerró durante el inicio (código $($duckProcess.ExitCode))." }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    if (-not $mappingReady) {
+        throw 'DuckStation no creó la memoria compartida duckstation_PID en 180 segundos. Verificá Hacks.ExportSharedMemory=true y que el juego haya comenzado a ejecutarse.'
+    }
+
+    Write-Host 'Memoria compartida de DuckStation detectada. Abriendo Gasmoxian Client...' -ForegroundColor Green
     $clientProcess = Start-Process -FilePath $clientExe -ArgumentList @($Nickname) -WorkingDirectory $root -PassThru
     Wait-Process -Id $clientProcess.Id
 }
 finally {
+    if ($transcriptStarted) { Stop-Transcript | Out-Null }
     if ($serverProcess -and -not $serverProcess.HasExited) {
         Write-Host 'Cerrando el servidor local...' -ForegroundColor Yellow
         Stop-Process -Id $serverProcess.Id -Force -ErrorAction SilentlyContinue
