@@ -583,6 +583,24 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			
 			#endif
 
+			#ifdef REBUILD_PS1
+			// LEV_SWAP cutscenes (including the Gasmoxian Intro Oxide lobby)
+			// still need the retail PTR relocation table. The test-ROM path
+			// intentionally omits the multi-LEV hub subpacks, but must retain
+			// the original high-memory allocation used by LOAD_Callback_LEV_Adv.
+			if ((gGT->gameMode2 & LEV_SWAP) != 0)
+			{
+				MEMPACK_SwapPacks(0);
+				sdata->PatchMem_Size = MEMPACK_GetFreeBytes();
+				sdata->PatchMem_Ptr = MEMPACK_AllocHighMem(sdata->PatchMem_Size);
+				MEMPACK_SwapPacks(gGT->activeMempackIndex);
+				if (sdata->PatchMem_Ptr == 0)
+				{
+					return loadingStage;
+				}
+			}
+			#endif
+
 			// game is now loading
 			sdata->load_inProgress = 1;
 			

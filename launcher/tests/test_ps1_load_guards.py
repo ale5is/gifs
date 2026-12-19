@@ -253,6 +253,18 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("if (sdata->load_inProgress != 0)", stage_five)
         self.assertLess(stage_five.index("DECOMP_LOAD_NextQueuedFile();"), stage_five.index("DECOMP_Music_LoadBanks();"))
 
+    def test_lev_swap_allocates_ptr_map_before_queueing_the_lev(self):
+        source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
+        allocation_start = source.index("// LEV_SWAP cutscenes")
+        allocation = source.index("MEMPACK_AllocHighMem(sdata->PatchMem_Size)", allocation_start)
+        progress = source.index("sdata->load_inProgress = 1;", allocation_start)
+        queue = source.index("DECOMP_LOAD_AppendQueue((int)bigfile, LT_RAW", progress)
+        allocation_guard = source.index("if (sdata->PatchMem_Ptr == 0)", allocation_start)
+        self.assertIn("if ((gGT->gameMode2 & LEV_SWAP) != 0)", source[allocation_start:progress])
+        self.assertLess(allocation, progress)
+        self.assertLess(allocation_guard, progress)
+        self.assertLess(progress, queue)
+
     def test_ps1_gasmoxian_lobby_skips_pc_only_skybox_layout(self):
         source = (ROOT / "decompile/General/AltMods/Gasmoxian/Gasmods.c").read_text(encoding="utf-8")
         skybox_guard = source.split("#if !defined(REBUILD_PS1)", 1)[1].split("#endif", 1)[0]
