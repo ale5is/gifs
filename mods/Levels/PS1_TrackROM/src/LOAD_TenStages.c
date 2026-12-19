@@ -986,6 +986,20 @@ LAB_800346b0:
 			if (iVar9 - 0x2aU < 2) goto LAB_800346b0;
 			break;
 		case 9:
+			#ifdef REBUILD_PS1
+			if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)
+			{
+				// The Intro Oxide lobby has no retail checkered-flag transition.
+				// Finish loading directly instead of polling RaceFlag state that
+				// is never initialized for this network-only scene.
+				gGT->renderFlags = gGT->renderFlags & 0x1000 | 0x20;
+				gGT->hudFlags |= 8;
+				gGT->framesInThisLEV = 0;
+				gGT->msInThisLEV = 0;
+				ElimBG_Deactivate(gGT);
+				return -2;
+			}
+			#endif
 			if (sdata->XA_State != 2)
 			{
 

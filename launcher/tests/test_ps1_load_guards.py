@@ -281,6 +281,14 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)", stage_six)
         self.assertIn("return loadingStage + 1;", stage_six)
 
+    def test_intro_oxide_lobby_finishes_without_retail_raceflag_transition(self):
+        source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
+        stage_nine = source.split("case 9:", 1)[1].split("default:", 1)[0]
+        self.assertIn("if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)", stage_nine)
+        self.assertIn("ElimBG_Deactivate(gGT);", stage_nine)
+        self.assertIn("return -2;", stage_nine)
+        self.assertLess(stage_nine.index("return -2;"), stage_nine.index("RaceFlag_IsFullyOffScreen()"))
+
     def test_ps1_gasmoxian_lobby_skips_pc_only_skybox_layout(self):
         source = (ROOT / "decompile/General/AltMods/Gasmoxian/Gasmods.c").read_text(encoding="utf-8")
         skybox_guard = source.split("#if !defined(REBUILD_PS1)", 1)[1].split("#endif", 1)[0]
