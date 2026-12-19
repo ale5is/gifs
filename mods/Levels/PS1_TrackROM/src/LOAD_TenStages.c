@@ -406,6 +406,25 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		}
 		case 5:
 		{
+				#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+				// StateZero can enter this loader before the normal frame loop
+				// services NextQueuedFile. DriverMPK is larger than one 64-sector
+				// CD chunk, so finish its pending callback before stage 5 starts
+				// HOWL bank reads on the same CD drive.
+				int driverLoadAttempts = 0;
+				while ((sdata->load_inProgress != 0) && (driverLoadAttempts < 600))
+				{
+					DECOMP_CDSYS_XAPauseAtEnd();
+					DECOMP_LOAD_NextQueuedFile();
+					VSync(0);
+					driverLoadAttempts++;
+				}
+				if (sdata->load_inProgress != 0)
+				{
+					return loadingStage;
+				}
+				#endif
+
 			sdata->PLYROBJECTLIST = (unsigned int)sdata->ptrMPK + 4;
 			if (sdata->ptrMPK == 0) sdata->PLYROBJECTLIST = 0;
 			

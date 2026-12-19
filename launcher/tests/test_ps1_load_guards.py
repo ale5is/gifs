@@ -242,6 +242,14 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("DECOMP_CDSYS_XAPauseAtEnd();", parse_loop)
         self.assertLess(parse_loop.index("DECOMP_LOAD_NextQueuedFile();"), parse_loop.index("VSync(0);"))
 
+    def test_driver_mpk_queue_is_drained_before_howl_bank_loading(self):
+        source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
+        stage_five = source.split("case 5:", 1)[1].split("case 6:", 1)[0]
+        self.assertIn("while ((sdata->load_inProgress != 0) && (driverLoadAttempts < 600))", stage_five)
+        self.assertIn("DECOMP_LOAD_NextQueuedFile();", stage_five)
+        self.assertIn("if (sdata->load_inProgress != 0)", stage_five)
+        self.assertLess(stage_five.index("DECOMP_LOAD_NextQueuedFile();"), stage_five.index("DECOMP_Music_LoadBanks();"))
+
 
 if __name__ == "__main__":
     unittest.main()
