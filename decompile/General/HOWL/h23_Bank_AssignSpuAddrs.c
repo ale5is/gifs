@@ -1,9 +1,16 @@
 #include <common.h>
 
+#ifdef REBUILD_PS1
+#define BANK_ASSIGN_DEBUG_MARKER (*(volatile unsigned char*)0x8000C012)
+#endif
+
 int DECOMP_Bank_AssignSpuAddrs()
 {
 	int i;
 	int ret;
+	#ifdef REBUILD_PS1
+	BANK_ASSIGN_DEBUG_MARKER = 0xD0;
+	#endif
 	
 	// if Stage 4: Complete
 	if(sdata->bankLoadStage == 4)
@@ -14,6 +21,9 @@ int DECOMP_Bank_AssignSpuAddrs()
 	// Stage 0: Load to RAM (1/2)
 	if(sdata->bankLoadStage == 0)
 	{
+		#ifdef REBUILD_PS1
+		BANK_ASSIGN_DEBUG_MARKER = 0xD1;
+		#endif
 		ret = DECOMP_LOAD_HowlSectorChainStart
 				(
 					&sdata->KartHWL_CdLoc,  // CdLoc of HOWL
@@ -27,6 +37,9 @@ int DECOMP_Bank_AssignSpuAddrs()
 			// go to next stage
 			sdata->bankLoadStage++;
 		}
+			#ifdef REBUILD_PS1
+			BANK_ASSIGN_DEBUG_MARKER = 0xD2;
+			#endif
 		
 		return 0;
 	}
@@ -34,8 +47,14 @@ int DECOMP_Bank_AssignSpuAddrs()
 	// Stage 1: Load to RAM (2/2) and assign SPU Addrs
 	if(sdata->bankLoadStage == 1)
 	{
+		#ifdef REBUILD_PS1
+		BANK_ASSIGN_DEBUG_MARKER = 0xD3;
+		#endif
 		if(DECOMP_LOAD_HowlSectorChainEnd() == 0)
 			return 0;
+		#ifdef REBUILD_PS1
+		BANK_ASSIGN_DEBUG_MARKER = 0xD4;
+		#endif
 		
 		sdata->audioAllocSize = 0;
 		
@@ -125,8 +144,14 @@ int DECOMP_Bank_AssignSpuAddrs()
 	// Stage 2: Spu Transfer Start
 	if(sdata->bankLoadStage == 2)
 	{
+		#ifdef REBUILD_PS1
+		BANK_ASSIGN_DEBUG_MARKER = 0xD5;
+		#endif
 		if(DECOMP_LOAD_HowlSectorChainEnd() == 0)
 			return 0;
+		#ifdef REBUILD_PS1
+		BANK_ASSIGN_DEBUG_MARKER = 0xD6;
+		#endif
 		
 		int spuAddrStart = (unsigned int)sdata->ptrLastBank->min * 8;
 		
@@ -136,7 +161,13 @@ int DECOMP_Bank_AssignSpuAddrs()
 			// start transfer
 			SpuSetTransferStartAddr(spuAddrStart);
 			
-			SpuWrite((int)sdata->ptrSampleBlock2 + 0x800, sdata->audioAllocSize);
+				#ifdef REBUILD_PS1
+				BANK_ASSIGN_DEBUG_MARKER = 0xD7;
+				#endif
+				SpuWrite((int)sdata->ptrSampleBlock2 + 0x800, sdata->audioAllocSize);
+				#ifdef REBUILD_PS1
+				BANK_ASSIGN_DEBUG_MARKER = 0xD8;
+				#endif
 		}
 		
 		sdata->bankLoadStage++;
@@ -147,8 +178,14 @@ int DECOMP_Bank_AssignSpuAddrs()
 	// Stage 3: Spu Transfer End
 	if(sdata->bankLoadStage == 3)
 	{
+		#ifdef REBUILD_PS1
+		BANK_ASSIGN_DEBUG_MARKER = 0xD9;
+		#endif
 		if(SpuIsTransferCompleted(SPU_TRANSFER_PEEK) == 0)
 			return 0;
+		#ifdef REBUILD_PS1
+		BANK_ASSIGN_DEBUG_MARKER = 0xDA;
+		#endif
 		
 		// This is clearly in ghdira, but causes a
 		// Bug in Adventure->CrashCove, and in Arcade->DragonMines
