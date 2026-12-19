@@ -82,13 +82,21 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertNotIn("void* pvVar1 = 0x80600000", memory_block)
         self.assertNotIn("i*0x100000", memory_block)
 
-    # Stage 0 must leave JIT pool creation to the post-LEV stage-7 path.
     def test_jit_pools_are_not_initialized_before_level_load(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
         stage_zero = source[source.index("case 0:"):source.index("case 1:")]
         self.assertNotIn("MainInit_JitPoolsNew(gGT);", stage_zero)
         stage_seven = source[source.index("case 7:"):source.index("case 8:")]
         self.assertIn("MainInit_JitPoolsNew(gGT);", stage_seven)
+
+    def test_stage_zero_calls_decompiled_xa_pause_request(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        reference = REFERENCE_LOADER.read_text(encoding="utf-8")
+        stage_zero = source[source.index("case 0:"):source.index("case 1:")]
+        reference_stage_zero = reference[reference.index("case 0:"):reference.index("case 1:")]
+        self.assertIn("DECOMP_CDSYS_XAPauseRequest();", stage_zero)
+        self.assertIn("DECOMP_CDSYS_XAPauseRequest();", reference_stage_zero)
+        self.assertNotIn("CDSYS_XAPauseRequest();", stage_zero.replace("DECOMP_CDSYS_XAPauseRequest();", ""))
 
 
 if __name__ == "__main__":

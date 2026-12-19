@@ -7,7 +7,6 @@
 #define LOAD_STAGE0_DEBUG_MARKER (*(volatile unsigned char*)0x8000C012)
 #endif
 
-void CDSYS_XAPauseRequest();
 void MEMPACK_PopToState(int id);
 void LOAD_Callback_LEV_Adv(struct LoadQueueSlot * lqs);
 int MEMPACK_PushState();
@@ -89,7 +88,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				}
 #endif
 
-			CDSYS_XAPauseRequest();
+				DECOMP_CDSYS_XAPauseRequest();
 #ifdef REBUILD_PS1
 				LOAD_STAGE0_DEBUG_MARKER = 0x20;
 #endif
