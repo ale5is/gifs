@@ -2,6 +2,7 @@
 
 #ifdef USE_GASMOXIAN
 #include "../AltMods/Gasmoxian/global.h"
+#define GASMOXIAN_MAIN_DIAG(value) (*(volatile u_int*)0x8000C3F4 = (u_int)(value))
 #endif
 
 void StateZero();
@@ -54,6 +55,9 @@ u_int DECOMP_main()
 			case 1:
 
 				DECOMP_ElimBG_Deactivate(gGT);
+					#ifdef USE_GASMOXIAN
+					GASMOXIAN_MAIN_DIAG(0x10000001);
+					#endif
 
 #ifndef REBUILD_PS1
 				MainStats_RestartRaceCountLoss();
@@ -71,13 +75,25 @@ u_int DECOMP_main()
 
 				else
 				{
+						#ifdef USE_GASMOXIAN
+						if (gGT->levelID == LOBBY_LEVEL_ID) GASMOXIAN_MAIN_DIAG(0x10000002);
+						#endif
 					if (DECOMP_RaceFlag_IsFullyOnScreen() != 0)
 						DECOMP_RaceFlag_BeginTransition(2);
 				}
+					#ifdef USE_GASMOXIAN
+					GASMOXIAN_MAIN_DIAG(0x10000003);
+					#endif
 
 				DECOMP_DropRain_Reset(gGT);
 				DECOMP_GAMEPROG_GetPtrHighScoreTrack();
+					#ifdef USE_GASMOXIAN
+					GASMOXIAN_MAIN_DIAG(0x10000004);
+					#endif
 				DECOMP_MainInit_FinalizeInit(gGT);
+					#ifdef USE_GASMOXIAN
+					GASMOXIAN_MAIN_DIAG(0x10000005);
+					#endif
 				DECOMP_GAMEPAD_GetNumConnected(gGS);
 
 				sdata->boolSoundPaused = 0;
@@ -106,6 +122,9 @@ u_int DECOMP_main()
 					DECOMP_Audio_SetState_Safe(uVar12);
 				}
 				sdata->mainGameState = 3;
+					#ifdef USE_GASMOXIAN
+					GASMOXIAN_MAIN_DIAG(0x10000006);
+					#endif
 				gGT->clockEffectEnabled &= 0xfffe;
 				break;
 

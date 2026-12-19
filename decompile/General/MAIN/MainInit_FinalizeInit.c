@@ -1,7 +1,14 @@
 #include <common.h>
 
+#ifdef USE_GASMOXIAN
+#define GASMOXIAN_INIT_DIAG(value) (*(volatile u_int*)0x8000C3F8 = (u_int)(value))
+#endif
+
 void DECOMP_MainInit_FinalizeInit(struct GameTracker *gGT)
 {
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_INIT_DIAG(0x20000001);
+#endif
     int i;
     int numPlyr;
     u_char *puVar3;
@@ -176,6 +183,9 @@ void DECOMP_MainInit_FinalizeInit(struct GameTracker *gGT)
     }
 
     DECOMP_MainInit_JitPoolsReset(gGT);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_INIT_DIAG(0x20000002);
+#endif
 	
     lev1 = gGT->level1;
 
@@ -192,6 +202,9 @@ void DECOMP_MainInit_FinalizeInit(struct GameTracker *gGT)
 #else
 	void OnlineInit_Drivers(struct GameTracker* gGT);
 	OnlineInit_Drivers(gGT);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_INIT_DIAG(0x20000003);
+#endif
 #endif
 
     // assume 1P fov
@@ -213,6 +226,9 @@ void DECOMP_MainInit_FinalizeInit(struct GameTracker *gGT)
     
 	pb = &gGT->pushBuffer_UI;
     DECOMP_PushBuffer_Init(pb, 0, 1);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_INIT_DIAG(0x20000004);
+#endif
 	
     pb->rot[0] = 0x800;
     DECOMP_PushBuffer_SetPsyqGeom(pb);
@@ -323,6 +339,9 @@ void DECOMP_MainInit_FinalizeInit(struct GameTracker *gGT)
     if (lev1 != NULL)
 		if (lev1->ptr_mesh_info != NULL)
 			DECOMP_LevInstDef_UnPack(lev1->ptr_mesh_info);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_INIT_DIAG(0x20000005);
+#endif
 
 #ifndef REBUILD_PS1
     MainInit_VisMem(gGT);
@@ -366,7 +385,9 @@ void DECOMP_MainInit_FinalizeInit(struct GameTracker *gGT)
 
 #ifdef USE_GASMOXIAN
 	void octr_initHook();
+	GASMOXIAN_INIT_DIAG(0x20000006);
 	octr_initHook();
+	GASMOXIAN_INIT_DIAG(0x20000007);
 	
 	// quit, so confetti doesn't initialize
 	// when loading into Polar Credits LEV
