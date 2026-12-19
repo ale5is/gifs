@@ -119,6 +119,13 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("= 0x82;", callback)
         self.assertIn("= 0x83;", callback)
 
+    def test_driver_models_callback_clears_loading_gate(self):
+        callback = (ROOT / "decompile/General/LOAD/LOAD_A10_Callback_DriverModels.c").read_text(encoding="utf-8")
+        self.assertIn("sdata->load_inProgress = 0;", callback)
+        self.assertIn("sdata->ptrMPK = lqs->ptrDestination;", callback)
+        self.assertIn("= 0x95;", callback)
+        self.assertIn("= 0x96;", callback)
+
 
 if __name__ == "__main__":
     unittest.main()

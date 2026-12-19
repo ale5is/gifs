@@ -393,11 +393,17 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		}
 		case 4:
 		{
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x90;
+#endif
 			// if level is not AdvGarage or Naughty Dog Box Scene
 			if ((levelID != ADVENTURE_CHARACTER_SELECT) && (levelID != NAUGHTY_DOG_CRATE))
 			{
 				Music_Restart();
 			}
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x91;
+#endif
 
 			// If in main menu (character selection, track selection, any part of it)
 			if ((gGT->gameMode1 & MAIN_MENU) != 0)
@@ -413,6 +419,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 					case 5:	MM_JumpTo_Scrapbook();			break;
 				}
 			}
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x92;
+#endif
 			
 			sdata->ptrMPK = 0;
 			sdata->load_inProgress = 1;
@@ -421,7 +430,13 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			data.driverModel_lowLOD[1] = 0;
 			data.driverModel_lowLOD[2] = 0;
 			
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x93;
+#endif
 			LOAD_DriverMPK(bigfile, sdata->levelLOD, &LOAD_Callback_DriverModels);
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x94;
+#endif
 			break;
 		}
 		case 5:
