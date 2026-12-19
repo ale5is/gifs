@@ -66,6 +66,10 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 		// use that
 		buf = destination;
 	}
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+	// The high flag bits track completed CD chunks; preserve the two game flags.
+	data.currSlot.flags &= 0x0003;
+	#endif
 
 	while ((uVar5 == 0 || (!bVar1)))
 	{
@@ -100,7 +104,11 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 			LOAD_READFILE_DEBUG_MARKER = 0xD4;
 #endif
 
-		uVar2 = CdRead(*size + 0x7ffU >> 0xb,buf,0x80);
+		u_int sectorsToRead = (*size + 0x7ffU) >> 0xb;
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+		if ((callback != 0) && (sectorsToRead > 0x40)) sectorsToRead = 0x40;
+	#endif
+		uVar2 = CdRead(sectorsToRead,buf,0x80);
 		uVar5 = uVar5 & uVar2;
 #ifdef REBUILD_PS1
 			LOAD_READFILE_DEBUG_MARKER = (uVar2 != 0) ? 0xD5 : 0xD6;

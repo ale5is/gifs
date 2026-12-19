@@ -22,6 +22,50 @@ void DECOMP_LOAD_ReadFileASyncCallback(char result)
 #ifdef REBUILD_PS1
 		LOAD_READFILE_DEBUG_MARKER = 0xE2;
 #endif
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+		u_int totalSectors = (lqs->size + 0x7ffU) >> 0xb;
+		u_int sectorsDone = (lqs->flags >> 2) & 0x3fff;
+		u_int completedChunk = totalSectors - sectorsDone;
+		if (completedChunk > 0x40) completedChunk = 0x40;
+		sectorsDone += completedChunk;
+		if (sectorsDone < totalSectors)
+		{
+			u_int nextChunk = totalSectors - sectorsDone;
+			CdlLOC location[2];
+			u_char commandResult[8];
+			if (nextChunk > 0x40) nextChunk = 0x40;
+			lqs->flags = (lqs->flags & 0x0003) | (sectorsDone << 2);
+			CdIntToPos(
+				lqs->ptrBigfileCdPos->cdpos +
+				BIG_GETENTRY(lqs->ptrBigfileCdPos)[lqs->subfileIndex].offset +
+				sectorsDone,
+				location);
+			if (CdControl(CdlSetloc, (u_char *)location, commandResult) == 0)
+			{
+				lqs->flags &= 0x0003;
+				sdata->queueRetry = 1;
+				sdata->queueReady = 1;
+				LOAD_READFILE_DEBUG_MARKER = 0xEF;
+				return;
+			}
+			CdReadCallback((CdlCB)&DECOMP_LOAD_ReadFileASyncCallback);
+			if (CdRead(
+				nextChunk,
+				(u_long *)((char *)lqs->ptrDestination + (sectorsDone << 0xb)),
+				0x80) == 0)
+			{
+				CdReadCallback(0);
+				lqs->flags &= 0x0003;
+				sdata->queueRetry = 1;
+				sdata->queueReady = 1;
+				LOAD_READFILE_DEBUG_MARKER = 0xEF;
+				return;
+			}
+			LOAD_READFILE_DEBUG_MARKER = 0xE4;
+			return;
+		}
+		lqs->flags &= 0x0003;
+	#endif
 		if(flags)
 		{
 			// undo sector-align alloc,
@@ -45,11 +89,17 @@ void DECOMP_LOAD_ReadFileASyncCallback(char result)
 #ifdef REBUILD_PS1
 		LOAD_READFILE_DEBUG_MARKER = 0xEF;
 #endif
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+		lqs->flags &= 0x0003;
+	#endif
 		if(flags)
 		{
 			DECOMP_MEMPACK_PopState();
 		}
 		
 		sdata->queueRetry = 1;
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+		sdata->queueReady = 1;
+	#endif
 	}
 }
