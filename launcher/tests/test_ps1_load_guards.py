@@ -291,8 +291,11 @@ class Ps1LoadGuardTests(unittest.TestCase):
     def test_intro_oxide_lobby_finishes_without_retail_raceflag_transition(self):
         source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
         stage_nine = source.split("case 9:", 1)[1].split("default:", 1)[0]
+        lobby_branch = stage_nine.split("#endif", 1)[0]
         self.assertIn("if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)", stage_nine)
         self.assertIn("ElimBG_Deactivate(gGT);", stage_nine)
+        self.assertIn("gGT->renderFlags = gGT->renderFlags | 0xffffefff;", lobby_branch)
+        self.assertNotIn("gGT->renderFlags = gGT->renderFlags & 0x1000 | 0x20;", lobby_branch)
         self.assertIn("return -2;", stage_nine)
         self.assertLess(stage_nine.index("return -2;"), stage_nine.index("RaceFlag_IsFullyOffScreen()"))
 

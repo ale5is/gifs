@@ -992,7 +992,9 @@ LAB_800346b0:
 				// The Intro Oxide lobby has no retail checkered-flag transition.
 				// Finish loading directly instead of polling RaceFlag state that
 				// is never initialized for this network-only scene.
-				gGT->renderFlags = gGT->renderFlags & 0x1000 | 0x20;
+				// It is not the retail 2D main-menu path: enable scene/render
+				// buckets and clear the loading-screen bit before the lobby draws.
+				gGT->renderFlags = gGT->renderFlags | 0xffffefff;
 				gGT->hudFlags |= 8;
 				gGT->framesInThisLEV = 0;
 				gGT->msInThisLEV = 0;
