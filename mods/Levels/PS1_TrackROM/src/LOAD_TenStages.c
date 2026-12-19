@@ -1,3 +1,6 @@
+#ifndef REBUILD_PS1
+#define REBUILD_PS1
+#endif
 #include <common.h>
 #include "../../../../decompile/General/AltMods/Gasmoxian/custom_tracks.h"
 
