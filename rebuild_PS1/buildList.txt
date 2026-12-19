@@ -8,6 +8,8 @@ common, exe, 0x800123e0, 0x0, main.c
 common, GASMODSC.BIN, 0x80700000, 0x0, ../decompile/General/AltMods/Gasmoxian/Gasmods.c, GASMODSC
 
 // Custom-level compatibility fixes.
+// Replace the retail ten-stage loader with the Gasmoxian/custom-track-aware PS1 path.
+common, exe, LOAD_TenStages, 0x0, ../mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c
 common, exe, LevInstDef_UnPack, 0x0, ../mods/Levels/PS1_TrackROM/src/return1.c
 common, exe, UI_Map_DrawRawIcon, 0x0, ../mods/Levels/PS1_TrackROM/src/return3.c
 common, exe, RenderBucket_QueueLevInstances, 0x0, ../mods/Levels/PS1_TrackROM/src/disableQueueLevInst.c

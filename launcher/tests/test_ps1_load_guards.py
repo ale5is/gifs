@@ -16,6 +16,8 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("-DREBUILD_PS1", flags)
         source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
         self.assertIn("#ifndef REBUILD_PS1\n#define REBUILD_PS1\n#endif\n#include <common.h>", source)
+        build_list = (ROOT / "rebuild_PS1/buildList.txt").read_text(encoding="utf-8")
+        self.assertIn("common, exe, LOAD_TenStages, 0x0, ../mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c", build_list)
 
     def test_ps1_build_skips_cutscene_audio_backup(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
