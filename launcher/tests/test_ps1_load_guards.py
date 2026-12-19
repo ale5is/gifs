@@ -265,6 +265,12 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertLess(allocation_guard, progress)
         self.assertLess(progress, queue)
 
+    def test_gasmoxian_intro_oxide_lobby_skips_nonexistent_level_song(self):
+        source = (ROOT / "decompile/General/HOWL/h109_Music_AsyncParseBanks.c").read_text(encoding="utf-8")
+        self.assertIn('#include "../AltMods/Gasmoxian/custom_tracks.h"', source)
+        self.assertIn("if (level == GASMOXIAN_LOBBY_LEVEL_ID) break;", source)
+        self.assertLess(source.index("if (level == GASMOXIAN_LOBBY_LEVEL_ID) break;"), source.index("DECOMP_howl_LoadSong()"))
+
     def test_ps1_gasmoxian_lobby_skips_pc_only_skybox_layout(self):
         source = (ROOT / "decompile/General/AltMods/Gasmoxian/Gasmods.c").read_text(encoding="utf-8")
         skybox_guard = source.split("#if !defined(REBUILD_PS1)", 1)[1].split("#endif", 1)[0]

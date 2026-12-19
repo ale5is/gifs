@@ -1,4 +1,5 @@
 #include <common.h>
+#include "../AltMods/Gasmoxian/custom_tracks.h"
 
 u_int DECOMP_Music_AsyncParseBanks(void)
 {
@@ -262,6 +263,10 @@ u_int DECOMP_Music_AsyncParseBanks(void)
 
 	// Finish Level Song Bank
     case 4:
+		// Intro Oxide is reused as the Gasmoxian server lobby. It has no
+		// retail level-song bank, so waiting for howl_LoadSong() here never
+		// completes and leaves LOAD_TenStages stuck on stage 6.
+		if (level == GASMOXIAN_LOBBY_LEVEL_ID) break;
 
         if (DECOMP_howl_LoadSong() == 0)
             goto PARSE_FINISH;

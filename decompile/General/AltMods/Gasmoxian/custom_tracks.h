@@ -2,6 +2,7 @@
 #define GASMOXIAN_CUSTOM_TRACKS_H
 
 // Custom LGP tracks occupy two otherwise-unused battle-map IDs.
+#define GASMOXIAN_LOBBY_LEVEL_ID 38
 #define GASMOXIAN_TRACK_HASTY_HEDGES 0x14
 #define GASMOXIAN_TRACK_WUMPA_WORLD  0x15
 #define GASMOXIAN_IS_CUSTOM_TRACK(id) \
