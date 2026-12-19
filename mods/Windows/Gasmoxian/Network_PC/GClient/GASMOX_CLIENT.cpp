@@ -1982,9 +1982,19 @@ void usleep(__int64 usec)
 int gGT_timer = 0;
 void FrameStall()
 {
-	// wait for next frame
+	// Wait for the next PS1 frame, but do not deadlock if GClient was
+	// attached as soon as DuckStation created its mapping. That mapping can
+	// exist before the Gasmoxian PS1 module has finished booting.
 	while (octr->readyToSend == 0)
 	{
+		if (
+			(octr->CurrState == LAUNCH_ENTER_PID) &&
+			(octr->IsBootedPS1 != 0) &&
+			(octr->ver_psx == GASMOXIAN_VER)
+		)
+		{
+			break;
+		}
 		usleep(1);
 	}
 
