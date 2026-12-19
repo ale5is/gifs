@@ -5,6 +5,7 @@
 // selector, and GClient is deliberately not started during this test.
 #ifdef REBUILD_PS1
 #define LOAD_STAGE0_DEBUG_MARKER (*(volatile unsigned char*)0x8000C012)
+#define LOAD_STAGE6_CALL_COUNTER (*(volatile unsigned char*)0x8000C02D)
 #endif
 
 void LOAD_Callback_LEV_Adv(struct LoadQueueSlot * lqs);
@@ -519,6 +520,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		case 6:
 		{
 #ifdef REBUILD_PS1
+					LOAD_STAGE6_CALL_COUNTER++;
 				LOAD_STAGE0_DEBUG_MARKER = 0xB0;
 #endif
 			// if level is not AdvGarage or Naughty Dog Box Scene

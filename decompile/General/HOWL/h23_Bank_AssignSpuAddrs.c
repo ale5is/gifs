@@ -4,6 +4,7 @@
 // OnlineCTR padding byte after windowsClientSync; unlike C012, stage-6's
 // outer loader marker does not overwrite this byte on return.
 #define BANK_ASSIGN_DEBUG_MARKER (*(volatile unsigned char*)0x8000C02F)
+#define BANK_ASSIGN_CALL_COUNTER (*(volatile unsigned char*)0x8000C02A)
 #endif
 
 int DECOMP_Bank_AssignSpuAddrs()
@@ -11,6 +12,7 @@ int DECOMP_Bank_AssignSpuAddrs()
 	int i;
 	int ret;
 	#ifdef REBUILD_PS1
+	BANK_ASSIGN_CALL_COUNTER++;
 	BANK_ASSIGN_DEBUG_MARKER = 0xD0;
 	#endif
 	

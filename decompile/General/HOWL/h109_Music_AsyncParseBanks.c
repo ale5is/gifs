@@ -3,6 +3,8 @@
 #ifdef REBUILD_PS1
 // Separate OnlineCTR padding byte from the nested Bank_AssignSpuAddrs marker.
 #define HOWL_PARSE_DEBUG_MARKER (*(volatile unsigned char*)0x8000C02E)
+#define HOWL_PARSE_CALL_COUNTER (*(volatile unsigned char*)0x8000C02C)
+#define HOWL_PARSE_STATE_MARKER (*(volatile unsigned char*)0x8000C02B)
 #endif
 
 u_int DECOMP_Music_AsyncParseBanks(void)
@@ -15,6 +17,8 @@ u_int DECOMP_Music_AsyncParseBanks(void)
     int level = gGT->levelID;
 	char* arr = &sdata->audioDefaults[7];
 	#ifdef REBUILD_PS1
+	HOWL_PARSE_CALL_COUNTER++;
+	HOWL_PARSE_STATE_MARKER = (unsigned char)arr[1];
 	HOWL_PARSE_DEBUG_MARKER = 0xA0 | ((unsigned char)arr[1] & 0x0f);
 	#endif
 
