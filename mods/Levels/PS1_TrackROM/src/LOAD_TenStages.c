@@ -248,30 +248,21 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				}
 #endif
 			
-				// Reserve both 1 MiB primitive buffers inside MEMPACK. StateZero
-				// loads GASMODSC.BIN at MEMPACK_SIZE (0x80700000), so the old fixed
-				// second buffer at 0x80700000 overwrote the external module.
+					// Reserve the two 20 KiB primitive buffers below the module
+					// boundary, leaving the same 0x4400 HighMem gap as the reference.
 				DECOMP_MainInit_OTMem(gGT);
 #ifndef REBUILD_PC
 				int backup = sdata->mempack[0].firstFreeByte;
 				sdata->mempack[0].firstFreeByte =
-					(int)sdata->mempack[0].lastFreeByte - 0x200000 - (0x2200 * 2);
-				DECOMP_MainInit_PrimMem(gGT, 0x200000);
+						(int)sdata->mempack[0].lastFreeByte - 0xA000 - (0x2200 * 2);
+					DECOMP_MainInit_PrimMem(gGT, 0xA000);
 				sdata->mempack[0].firstFreeByte = backup;
 #else
-				DECOMP_MainInit_PrimMem(gGT, 0x200000);
+					DECOMP_MainInit_PrimMem(gGT, 0xA000);
 #endif
 
-			// if cutscene, adventure arena, or credits
-			if
-			(
-				((gGT->gameMode1 & (GAME_CUTSCENE | ADVENTURE_ARENA)) != 0) ||
-				((gGT->gameMode2 & CREDITS) != 0)
-			)
-			{
-				// (now, at beginning of mempack)
-				MainInit_JitPoolsNew(gGT);
-			}
+				// JIT pools are initialized after the LEV is loaded (stage 7).
+				// The reference loader deliberately does not initialize them here.
 			break;
 		}
 		case 1:
