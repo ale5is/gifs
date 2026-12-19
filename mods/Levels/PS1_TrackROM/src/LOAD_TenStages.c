@@ -441,15 +441,27 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		}
 		case 5:
 		{
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0xA0;
+#endif
 			sdata->PLYROBJECTLIST = (unsigned int)sdata->ptrMPK + 4;
 			if (sdata->ptrMPK == 0) sdata->PLYROBJECTLIST = 0;
 			
 			// clear and reset
-			LibraryOfModels_Clear(gGT);
-			LOAD_GlobalModelPtrs_MPK();
+				DECOMP_LibraryOfModels_Clear(gGT);
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0xA1;
+#endif
+				DECOMP_LOAD_GlobalModelPtrs_MPK();
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0xA2;
+#endif
 
 			// clear and reset
-			DecalGlobal_Clear(gGT);
+				DECOMP_DecalGlobal_Clear(gGT);
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0xA3;
+#endif
 
 			if ((sdata->ptrMPK == 0) || (*(int*)sdata->ptrMPK == 0))
 			{
@@ -457,16 +469,28 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			}
 			else 
 			{
-				DecalGlobal_Store(gGT, *(int*)sdata->ptrMPK);
+					DECOMP_DecalGlobal_Store(gGT, *(int*)sdata->ptrMPK);
 				gGT->mpkIcons = *(int*)sdata->ptrMPK;
 			}
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0xA4;
+#endif
 
 			// if level is not AdvGarage or Naughty Dog Box Scene
 			if ((levelID != ADVENTURE_CHARACTER_SELECT) && (levelID != NAUGHTY_DOG_CRATE))
 			{
-				Music_Stop();
-				CseqMusic_StopAll();
-				Music_LoadBanks();
+					DECOMP_Music_Stop();
+#ifdef REBUILD_PS1
+					LOAD_STAGE0_DEBUG_MARKER = 0xA5;
+#endif
+					DECOMP_CseqMusic_StopAll();
+#ifdef REBUILD_PS1
+					LOAD_STAGE0_DEBUG_MARKER = 0xA6;
+#endif
+					DECOMP_Music_LoadBanks();
+#ifdef REBUILD_PS1
+					LOAD_STAGE0_DEBUG_MARKER = 0xA7;
+#endif
 			}
 			
 			break;

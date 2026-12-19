@@ -142,6 +142,22 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("DECOMP_LOAD_DriverMPK(bigfile, sdata->levelLOD, &DECOMP_LOAD_Callback_DriverModels);", stage_four)
         self.assertNotIn("LOAD_DriverMPK(bigfile, sdata->levelLOD, &LOAD_Callback_DriverModels);", stage_four)
 
+    def test_stage_five_uses_decompiled_model_and_music_routines(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        stage_five_start = source.index("case 5:", source.index("case 4:"))
+        stage_five_end = source.index("\n\t\tcase 6:", stage_five_start)
+        stage_five = source[stage_five_start:stage_five_end]
+        for call in (
+            "DECOMP_LibraryOfModels_Clear(gGT);",
+            "DECOMP_LOAD_GlobalModelPtrs_MPK();",
+            "DECOMP_DecalGlobal_Clear(gGT);",
+            "DECOMP_DecalGlobal_Store(gGT, *(int*)sdata->ptrMPK);",
+            "DECOMP_Music_Stop();",
+            "DECOMP_CseqMusic_StopAll();",
+            "DECOMP_Music_LoadBanks();",
+        ):
+            self.assertIn(call, stage_five)
+
 
 if __name__ == "__main__":
     unittest.main()
