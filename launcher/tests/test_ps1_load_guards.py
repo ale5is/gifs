@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 
@@ -8,6 +9,12 @@ REFERENCE_LOADER = ROOT / "decompile" / "General" / "LOAD" / "LOAD_A45_TenStages
 
 
 class Ps1LoadGuardTests(unittest.TestCase):
+    def test_ntsc_u_build_enables_ps1_rebuild_paths(self):
+        config = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+        flags = config["compiler"]["ccflags"].split()
+        self.assertIn("-DUSE_GASMOXIAN", flags)
+        self.assertIn("-DREBUILD_PS1", flags)
+
     def test_ps1_build_skips_cutscene_audio_backup(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
         guard = source.index("#ifndef REBUILD_PS1", source.index("case 0:"))

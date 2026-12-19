@@ -9,7 +9,7 @@
 		"mininoob": 0,
 		"8mb": 1,
 		"pch": "common.h",
-		"ccflags": "-DUSE_GASMOXIAN"
+		"ccflags": "-DUSE_GASMOXIAN -DREBUILD_PS1"
 	},
 	"versions":
 	[
