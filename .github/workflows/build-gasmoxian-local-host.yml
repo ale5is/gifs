@@ -12,6 +12,7 @@ on:
       - 'rebuild_PS1/**'
       - 'decompile/General/MAIN/**'
       - 'decompile/General/LOAD/**'
+      - 'decompile/General/HOWL/**'
       - 'decompile/General/AltMods/ModsMain.c'
       - 'decompile/General/zGlobal_DATA.c'
       - 'include/**'
