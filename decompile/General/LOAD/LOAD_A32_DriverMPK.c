@@ -89,6 +89,9 @@ void DECOMP_LOAD_DriverMPK(unsigned int param_1,int levelLOD,unsigned int param_
 {
 	int i;
 	int gameMode1;
+#ifdef REBUILD_PS1
+	(*(volatile unsigned char*)0x8000C012) = 0xD7;
+#endif
 		
 #ifdef USE_GASMOXIAN
 	goto ForceOnlineLoad8;
@@ -238,7 +241,13 @@ void DECOMP_LOAD_DriverMPK(unsigned int param_1,int levelLOD,unsigned int param_
 	else if(levelLOD == 1)
 	{
 ForceOnlineLoad8:
+#ifdef REBUILD_PS1
+			(*(volatile unsigned char*)0x8000C012) = 0xD8;
+#endif
 		DECOMP_LOAD_Robots1P(data.characterIDs[0]);
+#ifdef REBUILD_PS1
+			(*(volatile unsigned char*)0x8000C012) = 0xD9;
+#endif
 
 		// arcade mpk
 		lastFileIndexMPK = BI_1PARCADEPACK + data.characterIDs[0];
@@ -280,10 +289,16 @@ ForceOnlineLoad8:
 		return;
 	}
 
-	DECOMP_LOAD_AppendQueue(
+#ifdef REBUILD_PS1
+		(*(volatile unsigned char*)0x8000C012) = 0xDA;
+#endif
+		DECOMP_LOAD_AppendQueue(
 		param_1,LT_DRAM,
 		lastFileIndexMPK,
 		0,param_3);
+#ifdef REBUILD_PS1
+		(*(volatile unsigned char*)0x8000C012) = 0xDB;
+#endif
 
 	return;
 }

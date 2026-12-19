@@ -5,7 +5,13 @@ void Oxide_HookAppendLoadingQueue()
 	int loop;
 	struct LoadQueueSlot* lqs_next;
 	struct LoadQueueSlot* lqs_curr;
+#ifdef REBUILD_PS1
+	(*(volatile unsigned char*)0x8000C012) = 0xC4;
+#endif
 	int packIndex = DECOMP_LOAD_GetAdvPackIndex();
+#ifdef REBUILD_PS1
+	(*(volatile unsigned char*)0x8000C012) = 0xC5;
+#endif
 
 	// set pointers
 	lqs_curr = &sdata->queueSlots[sdata->queueLength-1];
@@ -13,6 +19,9 @@ void Oxide_HookAppendLoadingQueue()
 
 	// only continue if you tried to load oxide in 1st place
 	if(sdata->gGT->podium_modelIndex_First != 0x8D) return;
+#ifdef REBUILD_PS1
+	(*(volatile unsigned char*)0x8000C012) = 0xC6;
+#endif
 
 	// quit if not this condition
 	if(lqs_curr->callback.funcPtr != DECOMP_LOAD_Callback_Podiums) return;

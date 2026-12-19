@@ -1,5 +1,9 @@
 #include <common.h>
 
+#ifdef REBUILD_PS1
+#define LOAD_READFILE_DEBUG_MARKER (*(volatile unsigned char*)0x8000C012)
+#endif
+
 void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfileIndex, void *destination, int *size, void * callback)
 {
 	// param1 is the Pointer to CD position of BIGFILE
@@ -18,6 +22,9 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 	pcVar4 = (CdlCB)0x0;
 
 	DECOMP_CDSYS_SetMode_StreamData();
+#ifdef REBUILD_PS1
+	LOAD_READFILE_DEBUG_MARKER = 0xD0;
+#endif
 
 	uVar5 = 0;
 
@@ -25,6 +32,9 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 
 	// get size of file from bigfile header
 	*size = entry[subfileIndex].size;
+#ifdef REBUILD_PS1
+	LOAD_READFILE_DEBUG_MARKER = 0xD1;
+#endif
 
 	// bigfile cdpos + subfileOffset
 	CdIntToPos(bigfile->cdpos + entry[subfileIndex].offset, aCStack56);
@@ -60,6 +70,9 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 	while ((uVar5 == 0 || (!bVar1)))
 	{
 		uVar5 = CdControl(CdlSetloc, (u_char *)aCStack56, auStack48);
+#ifdef REBUILD_PS1
+			LOAD_READFILE_DEBUG_MARKER = (uVar5 != 0) ? 0xD2 : 0xD3;
+#endif
 #ifdef REBUILD_PC
 		uVar5 = 1;
 #endif
@@ -83,9 +96,15 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 		// Save this function as a callback,
 		// which does not execute the function pointer
 		CdReadCallback(pcVar4);
+#ifdef REBUILD_PS1
+			LOAD_READFILE_DEBUG_MARKER = 0xD4;
+#endif
 
 		uVar2 = CdRead(*size + 0x7ffU >> 0xb,buf,0x80);
 		uVar5 = uVar5 & uVar2;
+#ifdef REBUILD_PS1
+			LOAD_READFILE_DEBUG_MARKER = (uVar2 != 0) ? 0xD5 : 0xD6;
+#endif
 
 #ifndef REBUILD_PC
 		if (callback == 0)
