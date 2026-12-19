@@ -20,6 +20,16 @@ int DECOMP_LOAD_HowlSectorChainStart(CdlFILE* cdlFileHWL, void* ptrDestination, 
 	// If reading out of file bounds, quit
 	if (sizeOver >= 0x800 )
 		return 0;
+
+	#if defined(USE_GASMOXIAN)
+	// The CD drive is shared with the queued bigfile reader. Defer this chain
+	// until that reader has fully released the drive.
+	if ((sdata->ReadFileAsyncCallbackFuncPtr != 0) || (sdata->queueReady == 2) || (sdata->queueReady == 3))
+	{
+		sdata->howlChainState = -1;
+		return 0;
+	}
+	#endif
 	
 	CdIntToPos(CdPosToInt(&cdlFileHWL->pos) + firstSector, &loc);
 		
@@ -28,27 +38,16 @@ int DECOMP_LOAD_HowlSectorChainStart(CdlFILE* cdlFileHWL, void* ptrDestination, 
 	
 	sdata->howlChainState = 1;
 	
-	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-		// Gasmoxian's boot path can leave the HOWL sector-chain callback pending
-		// in DuckStation. Use the same synchronous read path as the PC build and
-		// dispatch the existing callback explicitly after the CD read completes.
-		CdReadCallback(0);
-		if(CdRead(numSector, ptrDestination, 0x80) == 0)
-		{
-			DECOMP_LOAD_HowlCallback(CdlDiskError);
-			return 0;
-		}
-		if(CdReadSync(0, 0) != 0)
-		{
-			DECOMP_LOAD_HowlCallback(CdlDiskError);
-			return 0;
-		}
-		DECOMP_LOAD_HowlCallback(CdlComplete);
-		return 1;
-	#elif !defined(REBUILD_PC)
+	#if !defined(REBUILD_PC)
 
 	CdReadCallback(DECOMP_LOAD_HowlCallback);
-	return (CdRead(numSector, ptrDestination, 0x80) != 0);
+	if(CdRead(numSector, ptrDestination, 0x80) == 0)
+	{
+		CdReadCallback(0);
+		DECOMP_LOAD_HowlCallback(CdlDiskError);
+		return 0;
+	}
+	return 1;
 	
 	#else
 	

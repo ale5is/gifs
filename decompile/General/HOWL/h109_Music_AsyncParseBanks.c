@@ -1,12 +1,5 @@
 #include <common.h>
 
-#ifdef REBUILD_PS1
-// Separate OnlineCTR padding byte from the nested Bank_AssignSpuAddrs marker.
-#define HOWL_PARSE_DEBUG_MARKER (*(volatile unsigned char*)0x8000C02E)
-#define HOWL_PARSE_CALL_COUNTER (*(volatile unsigned char*)0x8000C02C)
-#define HOWL_PARSE_STATE_MARKER (*(volatile unsigned char*)0x8000C02B)
-#endif
-
 u_int DECOMP_Music_AsyncParseBanks(void)
 {
     unsigned char bVar1;
@@ -16,11 +9,6 @@ u_int DECOMP_Music_AsyncParseBanks(void)
     struct Bank thisBank;
     int level = gGT->levelID;
 	char* arr = &sdata->audioDefaults[7];
-	#ifdef REBUILD_PS1
-	HOWL_PARSE_CALL_COUNTER++;
-	HOWL_PARSE_STATE_MARKER = (unsigned char)arr[1];
-	HOWL_PARSE_DEBUG_MARKER = 0xA0 | ((unsigned char)arr[1] & 0x0f);
-	#endif
 
     // loading state of song (one byte)
     switch (arr[1])
@@ -28,14 +16,8 @@ u_int DECOMP_Music_AsyncParseBanks(void)
 
 	// Load Level FX Bank
     case 0:
-		#ifdef REBUILD_PS1
-		HOWL_PARSE_DEBUG_MARKER = 0xA1;
-		#endif
         // unsuccessful
         uVar4 = DECOMP_Bank_AssignSpuAddrs();
-		#ifdef REBUILD_PS1
-		HOWL_PARSE_DEBUG_MARKER = (uVar4 == 0) ? 0xA2 : 0xA3;
-		#endif
 		if (uVar4 == 0)
             goto PARSE_FINISH;
 

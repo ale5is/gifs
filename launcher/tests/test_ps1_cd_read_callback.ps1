@@ -59,6 +59,29 @@ if ($queueCode -notmatch 'sdata->queueReady\s*==\s*1') {
 if ($queueCode -notmatch 'DECOMP_LOAD_ReadFileASyncCallback\(CdlComplete\)') {
     throw 'The queue pump must dispatch a completed CD callback when DuckStation leaves it pending.'
 }
+if ($queueCode -notmatch 'sdata->howlChainState != 1') {
+    throw 'The file queue must not start a new CD read while a HOWL sector chain owns the drive.'
+}
+if ($queueCode -notmatch 'ReadFileAsyncCallbackFuncPtr != 0\)\s*&&\s*\(sdata->queueReady == 0\)') {
+    throw 'An already-started file read must keep being polled while a HOWL request waits for the CD drive.'
+}
+
+$howlStartCode = Get-Content (Join-Path $projectRoot 'decompile/General/LOAD/LOAD_A27_HowlSectorChainStart.c') -Raw
+$ps1HowlStartCode = ($howlStartCode -split '#else', 2)[0]
+if ($ps1HowlStartCode -notmatch 'CdReadCallback\(DECOMP_LOAD_HowlCallback\)' -or $ps1HowlStartCode -match 'CdReadSync\(0') {
+    throw 'The PS1 HOWL path must start asynchronously instead of blocking the main game loop.'
+}
+if ($ps1HowlStartCode -notmatch 'sdata->ReadFileAsyncCallbackFuncPtr != 0' -or $ps1HowlStartCode -notmatch 'sdata->queueReady == 2' -or $ps1HowlStartCode -notmatch 'sdata->queueReady == 3') {
+    throw 'A HOWL sector chain must defer its CD start until the queued file reader releases the drive.'
+}
+
+$howlEndCode = Get-Content (Join-Path $projectRoot 'decompile/General/LOAD/LOAD_A28_HowlSectorChainEnd.c') -Raw
+if ($howlEndCode -notmatch 'CdReadSync\(1' -or $howlEndCode -notmatch 'DECOMP_LOAD_HowlCallback\(CdlComplete\)' -or $howlEndCode -notmatch 'sdata->ReadFileAsyncCallbackFuncPtr == 0') {
+    throw 'HOWL completion must be polled non-blockingly and must not compete with a file read callback.'
+}
+if ($howlEndCode -notmatch 'sdata->ReadFileAsyncCallbackFuncPtr != 0' -or $howlEndCode -notmatch 'sdata->queueReady == 2' -or $howlEndCode -notmatch 'sdata->queueReady == 3' -or $howlEndCode -notmatch 'sdata->queueReady != 2' -or $howlEndCode -notmatch 'sdata->queueReady != 3') {
+    throw 'A HOWL retry must wait until the queued file reader has released the CD drive.'
+}
 if ($queueCode -notmatch 'queueLength\s*!=\s*0.*queueRetry\s*!=\s*0') {
     throw 'The queue pump must allow retrying the current file even when no queued files remain.'
 }
@@ -69,7 +92,7 @@ if ($callbackCode -notmatch 'lqs->ptrDestination\s*=\s*0') {
     throw 'A failed MEMPACK-backed read must clear its freed destination before retrying.'
 }
 $sharedStateReferences = Get-ChildItem (Join-Path $projectRoot 'decompile') -Recurse -File -Include *.c,*.h |
-    Select-String -Pattern '0x8000C012|0x8000C013|0x8000C014|0x8000C015|LOAD_READFILE_DEBUG_'
+    Select-String -Pattern '0x8000C012|0x8000C013|0x8000C014|0x8000C015|0x8000C02[9A-F]|0x8000C401|LOAD_READFILE_DEBUG_|LOAD_TEST_DIAG_|HOWL_CHAIN_END_DEBUG_MARKER|HOWL_PARSE_DEBUG_MARKER|HOWL_PARSE_CALL_COUNTER|HOWL_PARSE_STATE_MARKER|BANK_ASSIGN_DEBUG_MARKER|BANK_ASSIGN_CALL_COUNTER'
 if ($sharedStateReferences) {
     throw 'CD diagnostics must never borrow OnlineCTR server-lock-in or client-state bytes.'
 }

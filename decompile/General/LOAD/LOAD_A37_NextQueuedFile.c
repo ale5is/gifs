@@ -28,7 +28,7 @@ void DECOMP_LOAD_NextQueuedFile()
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 	// A completed chunk schedules its successor. Start the next CdRead from
 	// the main loop, after the previous interrupt callback has returned.
-	if ((sdata->queueReady == 2) && (sdata->XA_State == 0))
+	if ((sdata->queueReady == 2) && (sdata->XA_State == 0) && (sdata->howlChainState != 1))
 	{
 		struct LoadQueueSlot* curr = &data.currSlot;
 		u_int sectorsDone = (curr->flags >> 2) & 0x3fff;
@@ -59,6 +59,7 @@ void DECOMP_LOAD_NextQueuedFile()
 	if(
 		(sdata->queueReady == 1) &&
 		(sdata->XA_State == 0) &&
+		(sdata->howlChainState != 1) &&
 		((sdata->queueLength != 0) || (sdata->queueRetry != 0))
 	)
 	{
