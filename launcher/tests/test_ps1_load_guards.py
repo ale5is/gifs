@@ -73,14 +73,21 @@ class Ps1LoadGuardTests(unittest.TestCase):
         scan = source.index("struct Icon* firstIcon = piVar15;", ps1_icon_branch)
         self.assertLess(ps1_icon_branch, scan)
 
-    def test_prim_memory_keeps_one_megabyte_per_buffer_below_gasmoxian_module(self):
+    def test_prim_memory_matches_reference_stage_zero_reservation(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
-        memory_setup = source.index("// Reserve both 1 MiB primitive buffers inside MEMPACK.")
-        self.assertIn("sdata->mempack[0].lastFreeByte - 0x200000 - (0x2200 * 2)", source[memory_setup:])
-        self.assertIn("DECOMP_MainInit_PrimMem(gGT, 0x200000);", source[memory_setup:])
+        memory_setup = source.index("// Reserve the two 20 KiB primitive buffers below the module")
+        self.assertIn("sdata->mempack[0].lastFreeByte - 0xA000 - (0x2200 * 2)", source[memory_setup:])
+        self.assertIn("DECOMP_MainInit_PrimMem(gGT, 0xA000);", source[memory_setup:])
         memory_block = source[memory_setup:source.index("case 1:", memory_setup)]
         self.assertNotIn("void* pvVar1 = 0x80600000", memory_block)
         self.assertNotIn("i*0x100000", memory_block)
+
+    def test_jit_pools_are_not_initialized_before_level_load(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        stage_zero = source[source.index("case 0:"):source.index("case 1:")]
+        self.assertNotIn("MainInit_JitPoolsNew(gGT);", stage_zero)
+        stage_seven = source[source.index("case 7:"):source.index("case 8:")]
+        self.assertIn("MainInit_JitPoolsNew(gGT);", stage_seven)
 
 
 if __name__ == "__main__":
