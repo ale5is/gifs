@@ -100,6 +100,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
         for call in ("DECOMP_MEMPACK_SwapPacks(0);", "DECOMP_MEMPACK_PopToState(sdata->bookmarkID);", "DECOMP_MEMPACK_PushState();"):
             self.assertIn(call, stage_zero)
 
+    # Keep the overlay-loader symbol bound to the rebuilt executable, not the retail address.
     def test_stage_two_uses_decompiled_lod_overlay_loader(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
         stage_two = source[source.index("case 2:"):source.index("case 3:")]
