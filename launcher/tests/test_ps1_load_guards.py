@@ -180,6 +180,13 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("sdata->queueLength++;", helper)
         self.assertNotIn("Oxide_HookAppendLoadingQueue", helper)
 
+    def test_gasmoxian_ps1_reads_complete_cd_callback_synchronously(self):
+        source = (ROOT / "decompile/General/LOAD/LOAD_A22_ReadFile.c").read_text(encoding="utf-8")
+        self.assertIn("#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)", source)
+        self.assertIn("pcVar4 = (CdlCB)0x0;", source)
+        self.assertIn("iVar3 = CdReadSync(0,(u_char *)0x0);", source)
+        self.assertIn("DECOMP_LOAD_ReadFileASyncCallback(CdlComplete);", source)
+
 
 if __name__ == "__main__":
     unittest.main()

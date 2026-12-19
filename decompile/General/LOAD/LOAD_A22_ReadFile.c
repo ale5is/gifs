@@ -90,7 +90,14 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 		{
 			// Save the function pointer address
 			sdata->ReadFileAsyncCallbackFuncPtr = callback;
+				#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+				// DuckStation accepts this boot-time read but does not deliver its
+				// asynchronous CD callback. Complete Gasmoxian PS1 reads synchronously
+				// and dispatch the normal callback once CdReadSync succeeds.
+				pcVar4 = (CdlCB)0x0;
+				#else
 			pcVar4 = (CdlCB)&DECOMP_LOAD_ReadFileASyncCallback;
+				#endif
 		}
 
 		// Save this function as a callback,
@@ -106,14 +113,28 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 			LOAD_READFILE_DEBUG_MARKER = (uVar2 != 0) ? 0xD5 : 0xD6;
 #endif
 
-#ifndef REBUILD_PC
-		if (callback == 0)
-#endif
-		{
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 			iVar3 = CdReadSync(0,(u_char *)0x0);
 			bVar1 = iVar3 == 0;
-		}
+			LOAD_READFILE_DEBUG_MARKER = bVar1 ? 0xDA : 0xDB;
+	#else
+		#ifndef REBUILD_PC
+			if (callback == 0)
+		#endif
+			{
+				iVar3 = CdReadSync(0,(u_char *)0x0);
+				bVar1 = iVar3 == 0;
+			}
+	#endif
 	}
+
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+	if (callback != 0)
+	{
+		LOAD_READFILE_DEBUG_MARKER = 0xDC;
+		DECOMP_LOAD_ReadFileASyncCallback(CdlComplete);
+	}
+	#endif
 
 	if ((callback == 0) && (destination == (void *)0x0))
 	{
