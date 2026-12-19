@@ -337,7 +337,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				#ifdef USE_GASMOXIAN
 				// The Gasmoxian lobby uses the planet/thread overlay, not the
 				// Adventure Hub overlay selected by its numeric level ID.
-				if(gGT->levelID == LOBBY_LEVEL_ID)
+				if(gGT->levelID == GASMOXIAN_LOBBY_LEVEL_ID)
 					ovrRegion3 = 3;
 				else
 				#endif

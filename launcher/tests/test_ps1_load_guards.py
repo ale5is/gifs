@@ -56,7 +56,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
     def test_gasmoxian_lobby_selects_planet_overlay(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
         guard = source.index("#ifdef USE_GASMOXIAN", source.index("case 3:"))
-        lobby_check = source.index("if(gGT->levelID == LOBBY_LEVEL_ID)", guard)
+        lobby_check = source.index("if(gGT->levelID == GASMOXIAN_LOBBY_LEVEL_ID)", guard)
         planet_region = source.index("ovrRegion3 = 3;", lobby_check)
         fallback = source.index("// main menu + scrapbook, 230", planet_region)
         self.assertLess(guard, lobby_check)
@@ -285,6 +285,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
     def test_intro_oxide_lobby_does_not_start_retail_howl_bank_loading(self):
         source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
         self.assertIn("if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)", source)
+        self.assertNotIn("== LOBBY_LEVEL_ID", source)
         stage_five = source.split("case 5:", 1)[1].split("case 6:", 1)[0]
         self.assertIn("DECOMP_Bank_DestroyAll();", stage_five)
         self.assertLess(stage_five.index("DECOMP_Bank_DestroyAll();"), stage_five.index("DECOMP_Music_LoadBanks();"))
