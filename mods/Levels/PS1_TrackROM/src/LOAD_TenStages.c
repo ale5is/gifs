@@ -714,10 +714,10 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 
 #ifdef REBUILD_PS1
 				// The startup path can reach this loader before the regular frame
-				// loop begins. Drain the just-enqueued custom-track files here,
+				// loop begins. Drain the just-enqueued level files here,
 				// using the same queue pump as Hub_SwapNow, so the LEV callback
 				// publishes ptrLEV_DuringLoading before stage 7 dereferences it.
-				if (GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID))
+				if (sdata->queueLength != 0 || sdata->load_inProgress != 0)
 				{
 					LOAD_STAGE0_DEBUG_MARKER = 0xB8;
 					while ((sdata->queueLength != 0 || sdata->load_inProgress != 0) && queueAttempts < 600)
