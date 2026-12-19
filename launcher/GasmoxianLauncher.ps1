@@ -55,7 +55,10 @@ function Get-VerifiedBuildResult {
     }
     if ($result.moduleSize -le 0 -or $result.moduleSize -gt 0xA0000 -or
         $result.moduleFileSize -le 0 -or $result.moduleBssAndPaddingSize -lt 0 -or
-        $result.moduleSize -ne ($result.moduleFileSize + $result.moduleBssAndPaddingSize) -or
+        $result.moduleFileOverhangSize -lt 0 -or
+        $result.moduleSize -ne ([Math]::Max($result.moduleFileSize, $result.moduleLinkedSize)) -or
+        $result.moduleBssAndPaddingSize -ne ([Math]::Max(0, $result.moduleLinkedSize - $result.moduleFileSize)) -or
+        $result.moduleFileOverhangSize -ne ([Math]::Max(0, $result.moduleFileSize - $result.moduleLinkedSize)) -or
         $result.originalBigfileEntriesPreserved -ne 606 -or @($result.rebuiltOverlayEntries).Count -ne 2 -or
         $result.rebuiltOverlayEntries[0] -ne 230 -or $result.rebuiltOverlayEntries[1] -ne 232 -or
         $result.appendedBigfileEntries -ne 4) {
@@ -63,11 +66,15 @@ function Get-VerifiedBuildResult {
     }
     $moduleMemory = $result.moduleMemory
     $moduleEnd = [Convert]::ToInt64(([string]$moduleMemory.module_end).Substring(2), 16)
+    $moduleReservedEnd = [Convert]::ToInt64(([string]$moduleMemory.module_reserved_end).Substring(2), 16)
     if ($moduleMemory.module_base -ne '0x80700000' -or
         $moduleMemory.module_memory_size -ne $result.moduleSize -or
+        $moduleMemory.module_linked_memory_size -ne $result.moduleLinkedSize -or
         $moduleMemory.module_file_size -ne $result.moduleFileSize -or
         $moduleMemory.module_bss_and_padding_size -ne $result.moduleBssAndPaddingSize -or
-        $moduleEnd -ne (0x80700000 + $result.moduleSize) -or $moduleEnd -gt 0x807A0000) {
+        $moduleMemory.module_file_overhang_size -ne $result.moduleFileOverhangSize -or
+        $moduleEnd -ne (0x80700000 + $result.moduleLinkedSize) -or
+        $moduleReservedEnd -ne (0x80700000 + $result.moduleSize) -or $moduleReservedEnd -gt 0x807A0000) {
         throw 'El linker footprint registrado para GASMODSC no coincide con el resultado.'
     }
     if ($result.lgpPatchSha256 -ne 'A26B20D8A93518A2A32112B5B8120DCBE3AE19B97F4D29E94111402D5617448D' -or
@@ -424,7 +431,7 @@ $timer.Add_Tick({
                 Add-UiLog ('Imagen lista: ' + $result.outputBin)
                 Add-UiLog ('SHA256: ' + $result.outputSha256)
                 Add-UiLog ('CI commit/run: ' + $result.projectCommit + ' / ' + $result.workflowRun)
-                Add-UiLog ('GASMODSC: memoria ' + $result.moduleSize + ' bytes (BIN ' + $result.moduleFileSize + ', BSS/padding ' + $result.moduleBssAndPaddingSize + '); BIGFILE: 606 intactos + overlays 230/232 + 4 LGP.')
+                Add-UiLog ('GASMODSC: reserva ' + $result.moduleSize + ' bytes (linker ' + $result.moduleLinkedSize + ', BIN ' + $result.moduleFileSize + ', BSS ' + $result.moduleBssAndPaddingSize + ', cola BIN ' + $result.moduleFileOverhangSize + '); BIGFILE: 606 intactos + overlays 230/232 + 4 LGP.')
                 Add-UiLog ('LGP patch SHA256: ' + $result.lgpPatchSha256)
                 if ($script:LaunchAfterBuild) {
                     $script:LaunchAfterBuild = $false

@@ -203,18 +203,29 @@ jobs:
           test -n "$module_end"
           module_end_addr=$((0x$module_end))
           module_base_addr=$((0x80700000))
-          module_memory_size=$((module_end_addr - module_base_addr))
+          module_linked_memory_size=$((module_end_addr - module_base_addr))
           module_file_size=$(stat -c%s output/GASMODSC.bin)
-          test "$module_memory_size" -ge "$module_file_size"
+          module_memory_size=$module_linked_memory_size
+          module_bss_and_padding_size=0
+          module_file_overhang_size=0
+          if [ "$module_file_size" -gt "$module_linked_memory_size" ]; then
+            module_memory_size=$module_file_size
+            module_file_overhang_size=$((module_file_size - module_linked_memory_size))
+          else
+            module_bss_and_padding_size=$((module_linked_memory_size - module_file_size))
+          fi
           test "$module_memory_size" -le $((0xA0000))
-          module_bss_and_padding_size=$((module_memory_size - module_file_size))
+          module_reserved_end=$((module_base_addr + module_memory_size))
           cat > output/module-memory.json <<EOF
           {
             "module_base": "0x80700000",
             "module_end": "0x$module_end",
+            "module_linked_memory_size": $module_linked_memory_size,
             "module_memory_size": $module_memory_size,
+            "module_reserved_end": "$(printf '0x%08X' "$module_reserved_end")",
             "module_file_size": $module_file_size,
-            "module_bss_and_padding_size": $module_bss_and_padding_size
+            "module_bss_and_padding_size": $module_bss_and_padding_size,
+            "module_file_overhang_size": $module_file_overhang_size
           }
           EOF
 

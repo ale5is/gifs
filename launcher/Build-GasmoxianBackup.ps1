@@ -56,7 +56,7 @@ function Ensure-GasmoxianXdelta([string]$AppRoot) {
         throw 'El parche oficial octr_gasmoxian.xdelta no coincide con el SHA256 publicado por Gasmoxian.'
     }
 
-    $xdeltaDirectory = Join-Path $StateRoot 'Runtime\Tools\xdelta3-3.0.12'
+    $xdeltaDirectory = Join-Path $StateRoot 'Runtime\Tools\xdelta3-3.0.11.1'
     $xdelta = Join-Path $xdeltaDirectory 'xdelta3.exe'
     $xdeltaHash = '00DD3399D8D7B16F2D1670733285F4C1BBA2C9B1A143FCA9C538C6BB9F01C279'
     if (-not (Test-Path -LiteralPath $xdelta -PathType Leaf) -or
@@ -204,7 +204,7 @@ function Ensure-Python {
     $sitePackages = Join-Path $pythonRoot 'Lib\site-packages'
     $readyMarker = Join-Path $pythonRoot '.gasmoxian-dependencies-ready'
     if ((Test-Path -LiteralPath $pythonExe) -and (Test-Path -LiteralPath $readyMarker)) {
-        & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pymkpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+        & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
         if ($LASTEXITCODE -eq 0) {
             Write-Log 'Python portable y todas sus dependencias superaron la verificación.'
             return $pythonExe
@@ -240,7 +240,7 @@ function Ensure-Python {
     }
 
     $env:PYTHONPATH = $sitePackages
-    & $pythonExe -m pip install --upgrade --disable-pip-version-check --no-warn-script-location --target $sitePackages setuptools wheel requests opencv-python==4.12.0.88 pillow pymkpsxiso==0.3.0 pyxdelta==0.3.0 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+    & $pythonExe -m pip install --upgrade --disable-pip-version-check --no-warn-script-location --target $sitePackages setuptools wheel requests opencv-python==4.12.0.88 pillow pyxdelta==0.3.0 2>&1 | ForEach-Object { Write-Log ([string]$_) }
     if ($LASTEXITCODE -ne 0) { throw "No se pudieron instalar las dependencias Python (código $LASTEXITCODE)." }
     & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
     if ($LASTEXITCODE -ne 0) { throw 'Las dependencias Python no pasaron la prueba de importación.' }
@@ -419,13 +419,21 @@ try {
     $moduleFileSize = (Get-Item -LiteralPath $modulePath).Length
     $moduleMemory = $buildInfo.module_memory
     $moduleSize = [long]$moduleMemory.module_memory_size
+    $moduleLinkedSize = [long]$moduleMemory.module_linked_memory_size
     $moduleEnd = [Convert]::ToInt64(([string]$moduleMemory.module_end).Substring(2), 16)
+    $moduleReservedEnd = [Convert]::ToInt64(([string]$moduleMemory.module_reserved_end).Substring(2), 16)
+    $expectedModuleSize = [Math]::Max($moduleLinkedSize, $moduleFileSize)
+    $expectedBssSize = [Math]::Max(0, $moduleLinkedSize - $moduleFileSize)
+    $expectedFileOverhang = [Math]::Max(0, $moduleFileSize - $moduleLinkedSize)
     if ($moduleMemory.module_base -ne '0x80700000' -or
         [long]$moduleMemory.module_file_size -ne $moduleFileSize -or
-        $moduleSize -lt $moduleFileSize -or $moduleSize -gt 0xA0000 -or
-        [long]$moduleMemory.module_bss_and_padding_size -ne ($moduleSize - $moduleFileSize) -or
-        $moduleEnd -ne (0x80700000 + $moduleSize) -or
-        (0x80700000 + $moduleSize) -gt 0x807A0000) {
+        $moduleLinkedSize -le 0 -or
+        $moduleSize -ne $expectedModuleSize -or $moduleSize -gt 0xA0000 -or
+        [long]$moduleMemory.module_bss_and_padding_size -ne $expectedBssSize -or
+        [long]$moduleMemory.module_file_overhang_size -ne $expectedFileOverhang -or
+        $moduleEnd -ne (0x80700000 + $moduleLinkedSize) -or
+        $moduleReservedEnd -ne (0x80700000 + $moduleSize) -or
+        $moduleReservedEnd -gt 0x807A0000) {
         throw "GASMODSC.BIN file/memory footprint ($moduleFileSize/$moduleSize bytes) no coincide con el linker map o invade PrimMem."
     }
     $primEnd = 0x807A0000 + (2 * 0x1E000)
@@ -627,8 +635,10 @@ try {
         outputCue = $destinationCue
         outputSha256 = $outputHash
         moduleSize = $moduleSize
+        moduleLinkedSize = $moduleLinkedSize
         moduleFileSize = $moduleFileSize
         moduleBssAndPaddingSize = [long]$moduleMemory.module_bss_and_padding_size
+        moduleFileOverhangSize = [long]$moduleMemory.module_file_overhang_size
         moduleMemory = $moduleMemory
         memoryLayout = $memory
         sectionManifest = $sectionManifest
