@@ -248,18 +248,18 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				}
 #endif
 			
-				// Reserve primitive memory inside MEMPACK. StateZero places
-				// GASMODSC.BIN at 0x80700000, immediately after the 7 MiB pack;
-				// fixed 1 MiB buffers at 0x80600000/0x80700000 overwrite that module.
+				// Reserve both 1 MiB primitive buffers inside MEMPACK. StateZero
+				// loads GASMODSC.BIN at MEMPACK_SIZE (0x80700000), so the old fixed
+				// second buffer at 0x80700000 overwrote the external module.
 				DECOMP_MainInit_OTMem(gGT);
 #ifndef REBUILD_PC
 				int backup = sdata->mempack[0].firstFreeByte;
 				sdata->mempack[0].firstFreeByte =
-					(int)sdata->mempack[0].lastFreeByte - 0xA000 - (0x2200 * 2);
-				DECOMP_MainInit_PrimMem(gGT, 0xA000);
+					(int)sdata->mempack[0].lastFreeByte - 0x200000 - (0x2200 * 2);
+				DECOMP_MainInit_PrimMem(gGT, 0x200000);
 				sdata->mempack[0].firstFreeByte = backup;
 #else
-				DECOMP_MainInit_PrimMem(gGT, 0xA000);
+				DECOMP_MainInit_PrimMem(gGT, 0x200000);
 #endif
 
 			// if cutscene, adventure arena, or credits
