@@ -187,6 +187,14 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("iVar3 = CdReadSync(0,(u_char *)0x0);", source)
         self.assertIn("DECOMP_LOAD_ReadFileASyncCallback(CdlComplete);", source)
 
+    def test_gasmoxian_ps1_howl_sector_chains_complete_synchronously(self):
+        source = (ROOT / "decompile/General/LOAD/LOAD_A27_HowlSectorChainStart.c").read_text(encoding="utf-8")
+        self.assertIn("#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)", source)
+        self.assertIn("CdReadCallback(0);", source)
+        self.assertIn("if(CdReadSync(0, 0) != 0)", source)
+        self.assertIn("DECOMP_LOAD_HowlCallback(CdlComplete);", source)
+        self.assertIn("DECOMP_LOAD_HowlCallback(CdlDiskError);", source)
+
 
 if __name__ == "__main__":
     unittest.main()
