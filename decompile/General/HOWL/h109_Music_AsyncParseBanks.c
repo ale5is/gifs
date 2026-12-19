@@ -1,5 +1,10 @@
 #include <common.h>
 
+#ifdef REBUILD_PS1
+// Separate OnlineCTR padding byte from the nested Bank_AssignSpuAddrs marker.
+#define HOWL_PARSE_DEBUG_MARKER (*(volatile unsigned char*)0x8000C02E)
+#endif
+
 u_int DECOMP_Music_AsyncParseBanks(void)
 {
     unsigned char bVar1;
@@ -9,6 +14,9 @@ u_int DECOMP_Music_AsyncParseBanks(void)
     struct Bank thisBank;
     int level = gGT->levelID;
 	char* arr = &sdata->audioDefaults[7];
+	#ifdef REBUILD_PS1
+	HOWL_PARSE_DEBUG_MARKER = 0xA0 | ((unsigned char)arr[1] & 0x0f);
+	#endif
 
     // loading state of song (one byte)
     switch (arr[1])
@@ -16,8 +24,15 @@ u_int DECOMP_Music_AsyncParseBanks(void)
 
 	// Load Level FX Bank
     case 0:
+		#ifdef REBUILD_PS1
+		HOWL_PARSE_DEBUG_MARKER = 0xA1;
+		#endif
         // unsuccessful
-        if (DECOMP_Bank_AssignSpuAddrs() == 0)
+        uVar4 = DECOMP_Bank_AssignSpuAddrs();
+		#ifdef REBUILD_PS1
+		HOWL_PARSE_DEBUG_MARKER = (uVar4 == 0) ? 0xA2 : 0xA3;
+		#endif
+		if (uVar4 == 0)
             goto PARSE_FINISH;
 
         // If you're in a Boss Race
@@ -280,4 +295,3 @@ PARSE_FINISH:
     // if false, function failed.
     return (arr[1] == 5);
 }
- 
