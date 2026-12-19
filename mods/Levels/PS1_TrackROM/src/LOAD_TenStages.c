@@ -433,7 +433,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 #ifdef REBUILD_PS1
 				LOAD_STAGE0_DEBUG_MARKER = 0x93;
 #endif
-			LOAD_DriverMPK(bigfile, sdata->levelLOD, &LOAD_Callback_DriverModels);
+				DECOMP_LOAD_DriverMPK(bigfile, sdata->levelLOD, &DECOMP_LOAD_Callback_DriverModels);
 #ifdef REBUILD_PS1
 				LOAD_STAGE0_DEBUG_MARKER = 0x94;
 #endif

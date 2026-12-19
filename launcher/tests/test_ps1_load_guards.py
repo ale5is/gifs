@@ -128,9 +128,19 @@ class Ps1LoadGuardTests(unittest.TestCase):
 
     def test_stage_four_uses_decompiled_music_restart(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
-        stage_four = source[source.index("case 4:"):source.index("case 5:")]
+        stage_four_start = source.index("case 4:")
+        stage_four_end = source.index("\n\t\tcase 5:", stage_four_start)
+        stage_four = source[stage_four_start:stage_four_end]
         self.assertIn("DECOMP_Music_Restart();", stage_four)
         self.assertNotIn("\n\t\t\t\t\tMusic_Restart();", stage_four)
+
+    def test_stage_four_uses_decompiled_driver_mpk_loader(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        stage_four_start = source.index("case 4:")
+        stage_four_end = source.index("\n\t\tcase 5:", stage_four_start)
+        stage_four = source[stage_four_start:stage_four_end]
+        self.assertIn("DECOMP_LOAD_DriverMPK(bigfile, sdata->levelLOD, &DECOMP_LOAD_Callback_DriverModels);", stage_four)
+        self.assertNotIn("LOAD_DriverMPK(bigfile, sdata->levelLOD, &LOAD_Callback_DriverModels);", stage_four)
 
 
 if __name__ == "__main__":
