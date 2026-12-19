@@ -126,6 +126,12 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("= 0x95;", callback)
         self.assertIn("= 0x96;", callback)
 
+    def test_stage_four_uses_decompiled_music_restart(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        stage_four = source[source.index("case 4:"):source.index("case 5:")]
+        self.assertIn("DECOMP_Music_Restart();", stage_four)
+        self.assertNotIn("\n\t\t\t\t\tMusic_Restart();", stage_four)
+
 
 if __name__ == "__main__":
     unittest.main()

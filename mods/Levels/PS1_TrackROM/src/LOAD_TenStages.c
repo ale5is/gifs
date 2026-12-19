@@ -399,7 +399,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			// if level is not AdvGarage or Naughty Dog Box Scene
 			if ((levelID != ADVENTURE_CHARACTER_SELECT) && (levelID != NAUGHTY_DOG_CRATE))
 			{
-				Music_Restart();
+					DECOMP_Music_Restart();
 			}
 #ifdef REBUILD_PS1
 				LOAD_STAGE0_DEBUG_MARKER = 0x91;
