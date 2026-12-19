@@ -22,6 +22,9 @@ if ($executableSource -match 'IsBootedPS1|0xC00C|0xC108|expectedGasmoxianVersion
 if ($source -notmatch 'duckstation_\$\(\$duckProcess\.Id\)') {
     throw 'The host must wait for the shared mapping belonging to the DuckStation process it launched.'
 }
+if (-not $source.Contains("-fastboot -- `"{0}`"")) {
+    throw 'DuckStation must receive -fastboot so the PS1 BIOS splash does not delay each test boot.'
+}
 if ($source -notmatch '-WindowStyle Hidden.*-RedirectStandardOutput.*-RedirectStandardError') {
     throw 'GClient must run hidden and write stdout/stderr to logs so it cannot steal DuckStation focus.'
 }

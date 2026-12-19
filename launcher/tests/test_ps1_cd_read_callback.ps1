@@ -32,20 +32,29 @@ if ($code -notmatch 'allocationSize\s*\+=\s*0x20000') {
 if ($callbackCode -notmatch 'lqs->flags\s*>>\s*2') {
     throw 'The asynchronous callback must persist chunk progress in unused LoadQueueSlot flag bits.'
 }
-if ($callbackCode -notmatch 'CdReadCallback\(\(CdlCB\)&DECOMP_LOAD_ReadFileASyncCallback\)') {
-    throw 'The asynchronous callback must re-register itself for the next CD chunk.'
+if ($callbackCode -notmatch 'sdata->queueReady\s*=\s*2' -or $callbackCode -match 'CdRead\(') {
+    throw 'A completed chunk must schedule its successor instead of issuing a re-entrant CdRead from the interrupt callback.'
 }
-if ($callbackCode -notmatch 'CdRead\(\s*nextChunk') {
-    throw 'The asynchronous callback must issue the next sector chunk before notifying the file callback.'
+if ($callbackCode -notmatch 'sdata->queueReady\s*=\s*1') {
+    throw 'A fully completed file must release the main queue pump after its callback finishes.'
 }
-if ($callbackCode -notmatch 'u_int nextChunk\s*=\s*0x40') {
-    throw 'The final asynchronous CD chunk must be padded to 64 sectors.'
+if ($callbackCode -notmatch 'if\s*\(sdata->queueReady\s*!=\s*0\)\s*return') {
+    throw 'Late duplicate CD callbacks must not process a chunk after the queue pump has claimed it.'
+}
+if ($callbackCode -notmatch 'if\s*\(sdata->queueReady\s*!=\s*0\)\s*return' -or $callbackCode -notmatch 'sdata->queueReady\s*=\s*3') {
+    throw 'The CD callback must guard against duplicate dispatch while a completion is being handled.'
 }
 if ($queueCode -notmatch 'ReadFileAsyncCallbackFuncPtr\s*!=\s*0') {
     throw 'The queue pump must only poll while an asynchronous file callback is pending.'
 }
 if ($queueCode -notmatch 'CdReadSync\(1') {
     throw 'The queue pump must poll asynchronous CD progress once per game frame.'
+}
+if ($queueCode -notmatch 'sdata->queueReady\s*==\s*2' -or $queueCode -notmatch 'CdRead\(0x40') {
+    throw 'The main queue pump must start each 64-sector continuation after the previous callback returns.'
+}
+if ($queueCode -notmatch 'sdata->queueReady\s*==\s*1') {
+    throw 'Only a fully completed file may advance the pending queue.'
 }
 if ($queueCode -notmatch 'LOAD_READFILE_DEBUG_POLL_ENTER\+\+' -or $queueCode -notmatch 'LOAD_READFILE_DEBUG_POLL_EXIT\+\+') {
     throw 'The CD poll must expose enter/exit counters so a blocked poll can be distinguished from a stalled drive.'

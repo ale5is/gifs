@@ -38,8 +38,40 @@ void DECOMP_LOAD_NextQueuedFile()
 	}
 	#endif
 
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+	// A completed chunk schedules its successor. Start the next CdRead from
+	// the main loop, after the previous interrupt callback has returned.
+	if ((sdata->queueReady == 2) && (sdata->XA_State == 0))
+	{
+		struct LoadQueueSlot* curr = &data.currSlot;
+		u_int sectorsDone = (curr->flags >> 2) & 0x3fff;
+		CdlLOC location[2];
+		u_char commandResult[8];
+		CdIntToPos(
+			curr->ptrBigfileCdPos->cdpos +
+			((struct BigEntry *)BIG_GETENTRY(curr->ptrBigfileCdPos))[curr->subfileIndex].offset +
+			sectorsDone,
+			location);
+		sdata->queueReady = 0;
+		if (CdControl(CdlSetloc, (u_char *)location, commandResult) == 0)
+		{
+			DECOMP_LOAD_ReadFileASyncCallback(CdlDiskError);
+			return;
+		}
+		CdReadCallback((CdlCB)&DECOMP_LOAD_ReadFileASyncCallback);
+		if (CdRead(0x40, (u_long *)((char *)curr->ptrDestination + (sectorsDone << 0xb)), 0x80) == 0)
+		{
+			CdReadCallback(0);
+			DECOMP_LOAD_ReadFileASyncCallback(CdlDiskError);
+			return;
+		}
+		LOAD_READFILE_DEBUG_MARKER = 0xE4;
+		return;
+	}
+	#endif
+
 	if(
-		(sdata->queueReady != 0) &&
+		(sdata->queueReady == 1) &&
 		(sdata->XA_State == 0) &&
 		((sdata->queueLength != 0) || (sdata->queueRetry != 0))
 	)

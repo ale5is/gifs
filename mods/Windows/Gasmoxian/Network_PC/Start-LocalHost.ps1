@@ -98,7 +98,9 @@ try {
         if (-not (Test-Path -LiteralPath $DuckStationExe -PathType Leaf)) { throw "No se encontró DuckStation: $DuckStationExe" }
         if (-not (Test-Path -LiteralPath $GameCue -PathType Leaf)) { throw "No se encontró la imagen CUE parcheada: $GameCue" }
         Write-Host 'Abriendo DuckStation con el CUE parcheado...' -ForegroundColor Cyan
-        $duckProcess = Start-Process -FilePath $DuckStationExe -ArgumentList ('-- "{0}"' -f $GameCue) -PassThru
+        # Skip the PS1 BIOS splash on every test boot; the PS1 test build also
+        # skips CTR's later title animation without changing retail behavior.
+        $duckProcess = Start-Process -FilePath $DuckStationExe -ArgumentList ('-fastboot -- "{0}"' -f $GameCue) -PassThru
     }
 
     # Match the official Gasmoxian launcher: wait for DuckStation's shared

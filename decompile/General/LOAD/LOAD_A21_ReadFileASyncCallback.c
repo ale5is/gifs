@@ -6,6 +6,12 @@
 
 void DECOMP_LOAD_ReadFileASyncCallback(char result)
 {
+#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+	// Prevent a late CD interrupt from dispatching the same completed chunk
+	// twice after the main-loop poll has already handled it.
+	if (sdata->queueReady != 0) return;
+	sdata->queueReady = 3;
+#endif
 #ifdef REBUILD_PS1
 	LOAD_READFILE_DEBUG_MARKER = 0xE0;
 #endif
@@ -30,36 +36,10 @@ void DECOMP_LOAD_ReadFileASyncCallback(char result)
 		sectorsDone += completedChunk;
 		if (sectorsDone < totalSectors)
 		{
-			u_int nextChunk = 0x40;
-			CdlLOC location[2];
-			u_char commandResult[8];
 			lqs->flags = (lqs->flags & 0x0003) | (sectorsDone << 2);
-			CdIntToPos(
-				lqs->ptrBigfileCdPos->cdpos +
-				((struct BigEntry *)BIG_GETENTRY(lqs->ptrBigfileCdPos))[lqs->subfileIndex].offset +
-				sectorsDone,
-				location);
-			if (CdControl(CdlSetloc, (u_char *)location, commandResult) == 0)
-			{
-				lqs->flags &= 0x0003;
-				sdata->queueRetry = 1;
-				sdata->queueReady = 1;
-				LOAD_READFILE_DEBUG_MARKER = 0xEF;
-				return;
-			}
-			CdReadCallback((CdlCB)&DECOMP_LOAD_ReadFileASyncCallback);
-			if (CdRead(
-				nextChunk,
-				(u_long *)((char *)lqs->ptrDestination + (sectorsDone << 0xb)),
-				0x80) == 0)
-			{
-				CdReadCallback(0);
-				lqs->flags &= 0x0003;
-				sdata->queueRetry = 1;
-				sdata->queueReady = 1;
-				LOAD_READFILE_DEBUG_MARKER = 0xEF;
-				return;
-			}
+			// Start the next CD command from the main queue pump, not from
+			// inside the CD interrupt callback (re-entrant CdRead can stall).
+			sdata->queueReady = 2;
 			LOAD_READFILE_DEBUG_MARKER = 0xE4;
 			return;
 		}
@@ -87,6 +67,9 @@ void DECOMP_LOAD_ReadFileASyncCallback(char result)
 		*(volatile unsigned char *)0x8000C013 = 0;
 		*(volatile unsigned char *)0x8000C014 = 0;
 		*(volatile unsigned char *)0x8000C015 = 0;
+			// The queue pump advances only after a complete file, not after an
+			// intermediate 64-sector chunk. Release it now that the callback ran.
+			sdata->queueReady = 1;
 	#endif
 	}
 	

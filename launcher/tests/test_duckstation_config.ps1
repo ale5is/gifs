@@ -25,7 +25,7 @@ try {
     $gameSettingsPath = Ensure-GasmoxianGameSettings -DataDirectory $testRoot -ProfilePath $profilePath
     if ($gameSettingsPath -ne (Join-Path $testRoot 'gamesettings\SCUS-94426.ini')) { throw 'SCUS-94426 per-game profile was not installed in gamesettings.' }
     $gameLines = @(Get-Content -LiteralPath $gameSettingsPath)
-    foreach ($requiredLine in @('Enable8MBRAM = true','OverclockEnable = true','OverclockNumerator = 4','OverclockDenominator = 1','ExportSharedMemory = true')) {
+    foreach ($requiredLine in @('Enable8MBRAM = true','OverclockEnable = true','OverclockNumerator = 4','OverclockDenominator = 1','ExportSharedMemory = true','PauseOnFocusLoss = false','ReadaheadSectors = 8','ReadSpeedup = 10','SeekSpeedup = 0')) {
         if ($gameLines -notcontains $requiredLine) { throw "Per-game profile is missing $requiredLine." }
     }
 
