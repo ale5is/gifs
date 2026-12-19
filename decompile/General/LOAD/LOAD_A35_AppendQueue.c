@@ -3,6 +3,9 @@
 void DECOMP_LOAD_AppendQueue(int bigfile, int type, int fileIndex, void* destinationPtr, void* callback)
 {
 	struct LoadQueueSlot* lqs;
+#ifdef REBUILD_PS1
+	(*(volatile unsigned char*)0x8000C012) = 0xC0;
+#endif
 	
 	#ifdef USE_BIGQUEUE
 	if(sdata->queueLength >= 8)
@@ -19,9 +22,15 @@ void DECOMP_LOAD_AppendQueue(int bigfile, int type, int fileIndex, void* destina
 	lqs->callback.funcPtr = callback;
 	
 	sdata->queueLength++;
+#ifdef REBUILD_PS1
+		(*(volatile unsigned char*)0x8000C012) = 0xC1;
+#endif
 	
 	#ifdef USE_OXIDE
 	void Oxide_HookAppendLoadingQueue();
 	Oxide_HookAppendLoadingQueue();
+#ifdef REBUILD_PS1
+		(*(volatile unsigned char*)0x8000C012) = 0xC2;
+#endif
 	#endif
 }

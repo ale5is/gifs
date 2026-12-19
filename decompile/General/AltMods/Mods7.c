@@ -5,7 +5,13 @@ void Oxide_HookAppendLoadingQueue()
 	int loop;
 	struct LoadQueueSlot* lqs_next;
 	struct LoadQueueSlot* lqs_curr;
+#ifdef REBUILD_PS1
+	(*(volatile unsigned char*)0x8000C012) = 0xC3;
+#endif
 	int packIndex = DECOMP_LOAD_GetAdvPackIndex();
+#ifdef REBUILD_PS1
+	(*(volatile unsigned char*)0x8000C012) = 0xC4;
+#endif
 
 	// set pointers
 	lqs_curr = &sdata->queueSlots[sdata->queueLength-1];
