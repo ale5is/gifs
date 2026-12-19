@@ -7,63 +7,6 @@
 #if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 #define LOAD_READFILE_DEBUG_REMAINING (*(volatile unsigned char*)0x8000C013)
 #define LOAD_READFILE_DEBUG_CHUNK (*(volatile unsigned char*)0x8000C014)
-
-static int GASMOX_READ_CdFileChunk(int sector, u_long *buffer, int sectors)
-{
-	CdlLOC location;
-	u_char result[8];
-	int attempts = 0;
-
-	while (attempts < 3)
-	{
-		CdIntToPos(sector, &location);
-		if (CdControl(CdlSetloc, (u_char *)&location, result) == 0)
-		{
-			attempts++;
-			VSync(0);
-			continue;
-		}
-
-		CdReadCallback((CdlCB)0x0);
-		LOAD_READFILE_DEBUG_MARKER = 0xD7;
-		LOAD_READFILE_DEBUG_CHUNK = (u_char)sectors;
-		if (CdRead(sectors, buffer, 0x80) == 0)
-		{
-			LOAD_READFILE_DEBUG_MARKER = 0xD6;
-			attempts++;
-			VSync(0);
-			continue;
-		}
-
-		int remaining;
-		int waitFrames = 0;
-		do
-		{
-			remaining = CdReadSync(1, (u_char *)0x0);
-			LOAD_READFILE_DEBUG_REMAINING = (u_char)remaining;
-			if (remaining > 0) VSync(0);
-			waitFrames++;
-			if (waitFrames >= 900)
-			{
-				LOAD_READFILE_DEBUG_MARKER = 0xDF;
-				return 0;
-			}
-		} while (remaining > 0);
-
-		if (remaining == 0)
-		{
-			LOAD_READFILE_DEBUG_MARKER = 0xD8;
-			LOAD_READFILE_DEBUG_REMAINING = 0;
-			return 1;
-		}
-
-		attempts++;
-		VSync(0);
-	}
-
-	LOAD_READFILE_DEBUG_MARKER = 0xDE;
-	return 0;
-}
 #endif
 
 void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfileIndex, void *destination, int *size, void * callback)
@@ -138,12 +81,45 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 		{
 			u_int chunkSectors = totalSectors - sectorsDone;
 			if (chunkSectors > 0x40) chunkSectors = 0x40;
-			u_int sector = bigfile->cdpos + entry[subfileIndex].offset + sectorsDone;
 			u_long *chunkBuffer = (u_long *)((char *)buf + (sectorsDone << 0xb));
-			if (GASMOX_READ_CdFileChunk(sector, chunkBuffer, chunkSectors) == 0)
+			int attempts = 0;
+			int remaining = -1;
+			while (attempts < 3)
 			{
-				return (void *)0;
+				CdIntToPos(bigfile->cdpos + entry[subfileIndex].offset + sectorsDone, aCStack56);
+				if (CdControl(CdlSetloc, (u_char *)aCStack56, auStack48) == 0)
+				{
+					attempts++;
+					VSync(0);
+					continue;
+				}
+				CdReadCallback((CdlCB)0x0);
+				LOAD_READFILE_DEBUG_MARKER = 0xD7;
+				LOAD_READFILE_DEBUG_CHUNK = (u_char)chunkSectors;
+				if (CdRead(chunkSectors, chunkBuffer, 0x80) == 0)
+				{
+					attempts++;
+					VSync(0);
+					continue;
+				}
+				int waitFrames = 0;
+				do
+				{
+					remaining = CdReadSync(1, (u_char *)0x0);
+					LOAD_READFILE_DEBUG_REMAINING = (u_char)remaining;
+					if (remaining > 0) VSync(0);
+					waitFrames++;
+					if (waitFrames >= 900)
+					{
+						LOAD_READFILE_DEBUG_MARKER = 0xDF;
+						return (void *)0;
+					}
+				} while (remaining > 0);
+				if (remaining == 0) break;
+				attempts++;
+				VSync(0);
 			}
+			if (remaining != 0) return (void *)0;
 			sectorsDone += chunkSectors;
 			LOAD_READFILE_DEBUG_CHUNK = (u_char)sectorsDone;
 		}

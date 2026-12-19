@@ -21,6 +21,12 @@ if ($gasReadBranch -match 'CdReadSync\(0,\s*\(u_char \*\)0x0\)') {
 if ($gasReadBranch -notmatch 'chunkSectors\s*>\s*0x40') {
     throw 'Gasmoxian PS1 CD reads must be split into chunks of at most 64 sectors.'
 }
+if ($gasReadBranch -notmatch 'CdRead\(chunkSectors') {
+    throw 'The chunked read path must issue CdRead with the current chunk size.'
+}
+if ($code -match 'static int GASMOX_READ_CdFileChunk') {
+    throw 'Do not add a new unaddressed helper function to the fixed-layout PS1 main section.'
+}
 if ($code -notmatch 'waitFrames\s*>=\s*900') {
     throw 'Gasmoxian PS1 CD read polling must have a bounded timeout.'
 }
