@@ -1,21 +1,52 @@
 #include <common.h>
 
 void DECOMP_LOAD_CDRequestCallback();
+void DECOMP_LOAD_ReadFileASyncCallback(char result);
+
+#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+#define LOAD_READFILE_DEBUG_MARKER (*(volatile unsigned char*)0x8000C012)
+#define LOAD_READFILE_DEBUG_REMAINING (*(volatile unsigned char*)0x8000C013)
+#endif
 
 void DECOMP_LOAD_NextQueuedFile()
 {
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+	// DuckStation may leave the PSYQ completion callback pending until the
+	// main loop polls CdReadSync. Poll once per frame instead of blocking the
+	// loader inside LOAD_ReadFile.
+	if ((sdata->ReadFileAsyncCallbackFuncPtr != 0) && (sdata->queueReady == 0))
+	{
+		LOAD_READFILE_DEBUG_MARKER = 0xF0;
+		int remaining = CdReadSync(1, (u_char *)0x0);
+		LOAD_READFILE_DEBUG_REMAINING = (u_char)remaining;
+		if ((remaining == 0) && (LOAD_READFILE_DEBUG_MARKER == 0xF0) && (sdata->queueReady == 0))
+		{
+			DECOMP_LOAD_ReadFileASyncCallback(CdlComplete);
+		}
+		else if ((remaining < 0) && (LOAD_READFILE_DEBUG_MARKER == 0xF0) && (sdata->queueReady == 0))
+		{
+			DECOMP_LOAD_ReadFileASyncCallback(CdlDiskError);
+		}
+		else if ((remaining > 0) && (LOAD_READFILE_DEBUG_MARKER == 0xF0))
+		{
+			LOAD_READFILE_DEBUG_MARKER = 0xE4;
+		}
+	}
+	#endif
+
 	if(
 		(sdata->queueReady != 0) &&
 		(sdata->XA_State == 0) &&
-		(sdata->queueLength != 0)
+		((sdata->queueLength != 0) || (sdata->queueRetry != 0))
 	)
 	{
 		sdata->queueReady = 0;
 		
 		struct LoadQueueSlot* curr = &data.currSlot;
+		int retry = sdata->queueRetry != 0;
 		
 		// retry previously-failed load
-		if(sdata->queueRetry != 0)
+		if(retry)
 		{
 			sdata->queueRetry = 0;
 		}
@@ -66,7 +97,7 @@ void DECOMP_LOAD_NextQueuedFile()
 					curr->callback.funcPtr);
 		}
 		
-		sdata->queueLength--;
+		if (!retry) sdata->queueLength--;
 
 #ifndef REBUILD_PC
 	}

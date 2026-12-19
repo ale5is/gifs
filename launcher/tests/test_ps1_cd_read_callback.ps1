@@ -7,6 +7,9 @@ $code = $source -replace '(?m)^\s*//.*$', ''
 $callbackPath = Join-Path $projectRoot 'decompile\General\LOAD\LOAD_A21_ReadFileASyncCallback.c'
 $callbackSource = Get-Content -LiteralPath $callbackPath -Raw
 $callbackCode = $callbackSource -replace '(?m)^\s*//.*$', ''
+$queuePath = Join-Path $projectRoot 'decompile\General\LOAD\LOAD_A37_NextQueuedFile.c'
+$queueSource = Get-Content -LiteralPath $queuePath -Raw
+$queueCode = $queueSource -replace '(?m)^\s*//.*$', ''
 
 if ($code -notmatch 'pcVar4\s*=\s*\(CdlCB\)&DECOMP_LOAD_ReadFileASyncCallback') {
     throw 'PS1 queued file reads must retain the original asynchronous completion callback.'
@@ -37,6 +40,24 @@ if ($callbackCode -notmatch 'CdRead\(\s*nextChunk') {
 }
 if ($callbackCode -notmatch 'u_int nextChunk\s*=\s*0x40') {
     throw 'The final asynchronous CD chunk must be padded to 64 sectors.'
+}
+if ($queueCode -notmatch 'ReadFileAsyncCallbackFuncPtr\s*!=\s*0') {
+    throw 'The queue pump must only poll while an asynchronous file callback is pending.'
+}
+if ($queueCode -notmatch 'CdReadSync\(1') {
+    throw 'The queue pump must poll asynchronous CD progress once per game frame.'
+}
+if ($queueCode -notmatch 'DECOMP_LOAD_ReadFileASyncCallback\(CdlComplete\)') {
+    throw 'The queue pump must dispatch a completed CD callback when DuckStation leaves it pending.'
+}
+if ($queueCode -notmatch 'queueLength\s*!=\s*0.*queueRetry\s*!=\s*0') {
+    throw 'The queue pump must allow retrying the current file even when no queued files remain.'
+}
+if ($queueCode -notmatch 'if\s*\(!retry\)\s*sdata->queueLength--') {
+    throw 'Retrying the current file must not decrement the pending queue length a second time.'
+}
+if ($callbackCode -notmatch 'lqs->ptrDestination\s*=\s*0') {
+    throw 'A failed MEMPACK-backed read must clear its freed destination before retrying.'
 }
 
 Write-Host 'PS1 asynchronous CD callback tests passed.'

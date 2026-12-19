@@ -94,6 +94,7 @@ void DECOMP_LOAD_ReadFileASyncCallback(char result)
 		if(flags)
 		{
 			DECOMP_MEMPACK_PopState();
+				lqs->ptrDestination = 0;
 		}
 		
 		sdata->queueRetry = 1;
