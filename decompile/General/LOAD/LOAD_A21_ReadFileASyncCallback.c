@@ -80,6 +80,14 @@ void DECOMP_LOAD_ReadFileASyncCallback(char result)
 #ifdef REBUILD_PS1
 		LOAD_READFILE_DEBUG_MARKER = 0xE3;
 #endif
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+		// These bytes overlap OnlineCTR server-lock-in fields. Clear the
+		// temporary CD diagnostics before GClient uses those fields.
+		*(volatile unsigned char *)0x8000C012 = 0;
+		*(volatile unsigned char *)0x8000C013 = 0;
+		*(volatile unsigned char *)0x8000C014 = 0;
+		*(volatile unsigned char *)0x8000C015 = 0;
+	#endif
 	}
 	
 	// CdlDiskError

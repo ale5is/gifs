@@ -6,6 +6,8 @@ void DECOMP_LOAD_ReadFileASyncCallback(char result);
 #if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 #define LOAD_READFILE_DEBUG_MARKER (*(volatile unsigned char*)0x8000C012)
 #define LOAD_READFILE_DEBUG_REMAINING (*(volatile unsigned char*)0x8000C013)
+#define LOAD_READFILE_DEBUG_POLL_ENTER (*(volatile unsigned char*)0x8000C014)
+#define LOAD_READFILE_DEBUG_POLL_EXIT (*(volatile unsigned char*)0x8000C015)
 #endif
 
 void DECOMP_LOAD_NextQueuedFile()
@@ -17,7 +19,9 @@ void DECOMP_LOAD_NextQueuedFile()
 	if ((sdata->ReadFileAsyncCallbackFuncPtr != 0) && (sdata->queueReady == 0))
 	{
 		LOAD_READFILE_DEBUG_MARKER = 0xF0;
+		LOAD_READFILE_DEBUG_POLL_ENTER++;
 		int remaining = CdReadSync(1, (u_char *)0x0);
+		LOAD_READFILE_DEBUG_POLL_EXIT++;
 		LOAD_READFILE_DEBUG_REMAINING = (u_char)remaining;
 		if ((remaining == 0) && (LOAD_READFILE_DEBUG_MARKER == 0xF0) && (sdata->queueReady == 0))
 		{

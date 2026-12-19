@@ -47,6 +47,9 @@ if ($queueCode -notmatch 'ReadFileAsyncCallbackFuncPtr\s*!=\s*0') {
 if ($queueCode -notmatch 'CdReadSync\(1') {
     throw 'The queue pump must poll asynchronous CD progress once per game frame.'
 }
+if ($queueCode -notmatch 'LOAD_READFILE_DEBUG_POLL_ENTER\+\+' -or $queueCode -notmatch 'LOAD_READFILE_DEBUG_POLL_EXIT\+\+') {
+    throw 'The CD poll must expose enter/exit counters so a blocked poll can be distinguished from a stalled drive.'
+}
 if ($queueCode -notmatch 'DECOMP_LOAD_ReadFileASyncCallback\(CdlComplete\)') {
     throw 'The queue pump must dispatch a completed CD callback when DuckStation leaves it pending.'
 }
@@ -58,6 +61,9 @@ if ($queueCode -notmatch 'if\s*\(!retry\)\s*sdata->queueLength--') {
 }
 if ($callbackCode -notmatch 'lqs->ptrDestination\s*=\s*0') {
     throw 'A failed MEMPACK-backed read must clear its freed destination before retrying.'
+}
+if ($callbackCode -notmatch '0x8000C015') {
+    throw 'Temporary CD diagnostics must be cleared from OnlineCTR lock-in fields after a successful read.'
 }
 
 Write-Host 'PS1 asynchronous CD callback tests passed.'
