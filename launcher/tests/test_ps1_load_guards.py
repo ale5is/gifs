@@ -1,5 +1,6 @@
 import json
 import unittest
+import re
 from pathlib import Path
 
 
@@ -267,11 +268,12 @@ class Ps1LoadGuardTests(unittest.TestCase):
     def test_lev_swap_allocates_ptr_map_before_queueing_the_lev(self):
         source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
         allocation_start = source.index("// LEV_SWAP cutscenes")
-        allocation = source.index("MEMPACK_AllocHighMem(sdata->PatchMem_Size)", allocation_start)
+        allocation = source.index("DECOMP_MEMPACK_AllocMem(sdata->PatchMem_Size)", allocation_start)
         progress = source.index("sdata->load_inProgress = 1;", allocation_start)
         queue = source.index("DECOMP_LOAD_AppendQueue((int)bigfile, LT_RAW", progress)
         allocation_guard = source.index("if (sdata->PatchMem_Ptr == 0)", allocation_start)
         self.assertIn("if ((gGT->gameMode2 & LEV_SWAP) != 0)", source[allocation_start:progress])
+        self.assertIn("sdata->PatchMem_Size = 0xC000;", source[allocation_start:progress])
         self.assertLess(allocation, progress)
         self.assertLess(allocation_guard, progress)
         self.assertLess(progress, queue)
@@ -297,6 +299,13 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("DECOMP_LOAD_GetBigfileIndex", stage_six)
         self.assertIn("DECOMP_LOAD_AppendQueue((int)bigfile, LT_DRAM", stage_six)
         self.assertIn("DECOMP_LOAD_AppendQueue((int)bigfile, LT_RAW", stage_six)
+        allocation = stage_six.split("// HighMem is reserved for PrimMem", 1)[1].split("#endif", 1)[0]
+        self.assertIn("DECOMP_MEMPACK_SwapPacks(0);", allocation)
+        self.assertIn("sdata->PatchMem_Size = 0xC000;", allocation)
+        self.assertIn("DECOMP_MEMPACK_AllocMem(sdata->PatchMem_Size);", allocation)
+        self.assertIn("DECOMP_MEMPACK_SwapPacks(gGT->activeMempackIndex);", allocation)
+        self.assertNotIn("MEMPACK_GetFreeBytes", allocation)
+        self.assertNotIn("MEMPACK_AllocHighMem", allocation)
         self.assertIn("sdata->ptrLEV_DuringLoading == 0", stage_six)
         queue_if = stage_six.index("if (sdata->queueLength != 0 || sdata->load_inProgress != 0)")
         queue_open = stage_six.index("{", queue_if)

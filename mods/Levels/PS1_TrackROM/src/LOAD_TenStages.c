@@ -22,8 +22,6 @@ void MM_JumpTo_Scrapbook();
 
 void CseqMusic_StopAll();
 void MEMPACK_NewPack_StartEnd(void* start, int size);
-u_int MEMPACK_GetFreeBytes();
-void* MEMPACK_AllocHighMem(int allocSize);
 u_int RaceFlag_IsFullyOffScreen();
 void RaceFlag_BeginTransition(int param_1);
 
@@ -610,18 +608,20 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 
 			#ifdef REBUILD_PS1
 				GASMOXIAN_LOAD_DIAG(0x30000000 | (gGT->gameMode2 & 0x00FFFFFF));
-				// LEV_SWAP cutscenes (including the Gasmoxian lobby at level 38)
-			// still need the retail PTR relocation table. The test-ROM path
-			// intentionally omits the multi-LEV hub subpacks, but must retain
-			// the original high-memory allocation used by LOAD_Callback_LEV_Adv.
+					// LEV_SWAP cutscenes (including the Gasmoxian lobby at level 38)
+					// still need the retail PTR relocation table. Match the rebuilt
+					// LOAD_A45_TenStages allocator: reserve 0xC000 from low memory;
+					// HighMem is reserved for PrimMem and must not be consumed here.
 			if ((gGT->gameMode2 & LEV_SWAP) != 0)
 			{
-				MEMPACK_SwapPacks(0);
-				sdata->PatchMem_Size = MEMPACK_GetFreeBytes();
+					DECOMP_MEMPACK_SwapPacks(0);
+					GASMOXIAN_LOAD_DIAG(0x31000000);
+						sdata->PatchMem_Size = 0xC000;
 				GASMOXIAN_LOAD_DIAG(0x40000000 | (sdata->PatchMem_Size & 0x00FFFFFF));
-				sdata->PatchMem_Ptr = MEMPACK_AllocHighMem(sdata->PatchMem_Size);
+						sdata->PatchMem_Ptr = DECOMP_MEMPACK_AllocMem(sdata->PatchMem_Size);
 				GASMOXIAN_LOAD_DIAG(0x50000000 | ((u_int)sdata->PatchMem_Ptr & 0x00FFFFFF));
-				MEMPACK_SwapPacks(gGT->activeMempackIndex);
+					DECOMP_MEMPACK_SwapPacks(gGT->activeMempackIndex);
+					GASMOXIAN_LOAD_DIAG(0x51000000 | (gGT->activeMempackIndex & 0xFF));
 				if (sdata->PatchMem_Ptr == 0)
 				{
 					return loadingStage;
