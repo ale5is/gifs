@@ -83,7 +83,13 @@ jobs:
           if (-not (Test-Path $serverPath)) { throw 'GServer.exe was not produced.' }
           $stdout = Join-Path $env:RUNNER_TEMP 'gserver-smoke.stdout.log'
           $stderr = Join-Path $env:RUNNER_TEMP 'gserver-smoke.stderr.log'
-          $server = Start-Process -FilePath $serverPath -ArgumentList @('-p', '64001') -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          # Hosted runners may already reserve the product's default port.
+          # Probe ENet on an OS-assigned free UDP port; the shipped local-host
+          # configuration remains 64001.
+          $reservation = [System.Net.Sockets.UdpClient]::new(0)
+          $port = ([System.Net.IPEndPoint]$reservation.Client.LocalEndPoint).Port
+          $reservation.Dispose()
+          $server = Start-Process -FilePath $serverPath -ArgumentList @('-p', "$port") -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
           try {
             $bound = $false
             for ($i = 0; $i -lt 40; $i++) {
@@ -91,19 +97,19 @@ jobs:
                 Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
                 throw "GServer exited with code $($server.ExitCode)."
               }
-              $endpoint = Get-NetUDPEndpoint -LocalPort 64001 -ErrorAction SilentlyContinue |
+              $endpoint = Get-NetUDPEndpoint -LocalPort $port -ErrorAction SilentlyContinue |
                 Where-Object { $_.OwningProcess -eq $server.Id } | Select-Object -First 1
               if ($endpoint) { $bound = $true; break }
               Start-Sleep -Milliseconds 250
             }
             if (-not $bound) {
               Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
-              throw 'GServer did not bind UDP 64001.'
+              throw "GServer did not bind UDP $port."
             }
-            Write-Host "GServer is listening on UDP 64001 (PID $($server.Id))."
+            Write-Host "GServer is listening on UDP $port (PID $($server.Id))."
           $probePath = Join-Path $env:RUNNER_TEMP 'gasmoxian-build\GServerProbe.exe'
           if (-not (Test-Path $probePath)) { throw 'GServerProbe.exe was not produced.' }
-          & $probePath '127.0.0.1' '64001'
+          & $probePath '127.0.0.1' "$port"
           if ($LASTEXITCODE -ne 0) { throw "GServer ENet protocol probe failed ($LASTEXITCODE)." }
           }
           finally {
