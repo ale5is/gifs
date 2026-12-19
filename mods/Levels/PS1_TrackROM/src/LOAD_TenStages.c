@@ -248,33 +248,19 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				}
 #endif
 			
-			MainInit_PrimMem(gGT);
-			MainInit_OTMem(gGT);
-			
-			// disable only for no$psx,
-			// cause it wont support 2mb+ Prim/OT
-			#if 1
-			for(int i = 0; i < 2; i++)
-			{
-				struct PrimMem* primMem = &gGT->db[i].primMem;
-
-				void* pvVar1 = 0x80600000 + i*0x100000;
-				
-				// 1MB, take away some padding
-				int size = 0x100000 - 0x1000;
-				
-				primMem->size = size;
-				primMem->unk2 = (int)pvVar1;
-				primMem->curr = pvVar1;
-				primMem->start = pvVar1;
-				
-				// skip alignment by & 0xfffffffc,
-				// all possible size inputs are already aligned
-				pvVar1 = (void*)((int)pvVar1 + size);
-				primMem->end = pvVar1;
-				primMem->endMin100 = (void*)((int)pvVar1 - 0x100);
-			}
-			#endif
+				// Reserve primitive memory inside MEMPACK. StateZero places
+				// GASMODSC.BIN at 0x80700000, immediately after the 7 MiB pack;
+				// fixed 1 MiB buffers at 0x80600000/0x80700000 overwrite that module.
+				MainInit_OTMem(gGT);
+#ifndef REBUILD_PC
+				int backup = sdata->mempack[0].firstFreeByte;
+				sdata->mempack[0].firstFreeByte =
+					(int)sdata->mempack[0].lastFreeByte - 0xA000 - (0x2200 * 2);
+				MainInit_PrimMem(gGT, 0xA000);
+				sdata->mempack[0].firstFreeByte = backup;
+#else
+				MainInit_PrimMem(gGT, 0xA000);
+#endif
 
 			// if cutscene, adventure arena, or credits
 			if
