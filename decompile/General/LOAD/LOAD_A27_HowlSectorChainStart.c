@@ -22,9 +22,10 @@ int DECOMP_LOAD_HowlSectorChainStart(CdlFILE* cdlFileHWL, void* ptrDestination, 
 		return 0;
 
 	#if defined(USE_GASMOXIAN)
-	// The CD drive is shared with the queued bigfile reader. Defer this chain
-	// until that reader has fully released the drive.
-	if ((sdata->ReadFileAsyncCallbackFuncPtr != 0) || (sdata->queueReady == 2) || (sdata->queueReady == 3))
+	// The callback pointer is retained between reads. queueReady==0 plus a
+	// non-null callback means a file read is active; 2/3 mean queue work remains.
+	if (((sdata->queueReady == 0) && (sdata->ReadFileAsyncCallbackFuncPtr != 0)) ||
+		(sdata->queueReady == 2) || (sdata->queueReady == 3))
 	{
 		sdata->howlChainState = -1;
 		return 0;

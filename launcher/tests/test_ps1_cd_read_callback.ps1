@@ -71,15 +71,15 @@ $ps1HowlStartCode = ($howlStartCode -split '#else', 2)[0]
 if ($ps1HowlStartCode -notmatch 'CdReadCallback\(DECOMP_LOAD_HowlCallback\)' -or $ps1HowlStartCode -match 'CdReadSync\(0') {
     throw 'The PS1 HOWL path must start asynchronously instead of blocking the main game loop.'
 }
-if ($ps1HowlStartCode -notmatch 'sdata->ReadFileAsyncCallbackFuncPtr != 0' -or $ps1HowlStartCode -notmatch 'sdata->queueReady == 2' -or $ps1HowlStartCode -notmatch 'sdata->queueReady == 3') {
+if ($ps1HowlStartCode -notmatch 'sdata->queueReady == 0' -or $ps1HowlStartCode -notmatch 'sdata->ReadFileAsyncCallbackFuncPtr != 0' -or $ps1HowlStartCode -notmatch 'sdata->queueReady == 2' -or $ps1HowlStartCode -notmatch 'sdata->queueReady == 3') {
     throw 'A HOWL sector chain must defer its CD start until the queued file reader releases the drive.'
 }
 
 $howlEndCode = Get-Content (Join-Path $projectRoot 'decompile/General/LOAD/LOAD_A28_HowlSectorChainEnd.c') -Raw
-if ($howlEndCode -notmatch 'CdReadSync\(1' -or $howlEndCode -notmatch 'DECOMP_LOAD_HowlCallback\(CdlComplete\)' -or $howlEndCode -notmatch 'sdata->ReadFileAsyncCallbackFuncPtr == 0') {
+if ($howlEndCode -notmatch 'CdReadSync\(1' -or $howlEndCode -notmatch 'DECOMP_LOAD_HowlCallback\(CdlComplete\)' -or $howlEndCode -notmatch 'sdata->queueReady == 0' -or $howlEndCode -notmatch 'sdata->ReadFileAsyncCallbackFuncPtr != 0' -or $howlEndCode -notmatch 'sdata->queueReady == 2' -or $howlEndCode -notmatch 'sdata->queueReady == 3') {
     throw 'HOWL completion must be polled non-blockingly and must not compete with a file read callback.'
 }
-if ($howlEndCode -notmatch 'sdata->ReadFileAsyncCallbackFuncPtr != 0' -or $howlEndCode -notmatch 'sdata->queueReady == 2' -or $howlEndCode -notmatch 'sdata->queueReady == 3' -or $howlEndCode -notmatch 'sdata->queueReady != 2' -or $howlEndCode -notmatch 'sdata->queueReady != 3') {
+if ($howlEndCode -notmatch 'sdata->queueReady == 0' -or $howlEndCode -notmatch 'sdata->ReadFileAsyncCallbackFuncPtr != 0' -or $howlEndCode -notmatch 'sdata->queueReady == 2' -or $howlEndCode -notmatch 'sdata->queueReady == 3') {
     throw 'A HOWL retry must wait until the queued file reader has released the CD drive.'
 }
 if ($queueCode -notmatch 'queueLength\s*!=\s*0.*queueRetry\s*!=\s*0') {

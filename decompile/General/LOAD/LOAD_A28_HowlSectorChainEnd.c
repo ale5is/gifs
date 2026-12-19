@@ -10,7 +10,9 @@ int DECOMP_LOAD_HowlSectorChainEnd()
 	// Some DuckStation runs leave the PSYQ HOWL completion callback pending.
 	// Poll non-blockingly from the frame loop, and synthesize completion only
 	// when the registered callback did not already update howlChainState.
-	if ((howlChainState == 1) && (sdata->ReadFileAsyncCallbackFuncPtr == 0) && (sdata->queueReady != 2) && (sdata->queueReady != 3))
+	if ((howlChainState == 1) &&
+		!(((sdata->queueReady == 0) && (sdata->ReadFileAsyncCallbackFuncPtr != 0)) ||
+			(sdata->queueReady == 2) || (sdata->queueReady == 3)))
 	{
 		int remaining = CdReadSync(1, (u_char *)0x0);
 		if (sdata->howlChainState == 1)
@@ -31,7 +33,8 @@ int DECOMP_LOAD_HowlSectorChainEnd()
 	if(howlChainState == -1)
 	{
 		#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-		if ((sdata->ReadFileAsyncCallbackFuncPtr != 0) || (sdata->queueReady == 2) || (sdata->queueReady == 3))
+		if (((sdata->queueReady == 0) && (sdata->ReadFileAsyncCallbackFuncPtr != 0)) ||
+			(sdata->queueReady == 2) || (sdata->queueReady == 3))
 		{
 			return 0;
 		}
