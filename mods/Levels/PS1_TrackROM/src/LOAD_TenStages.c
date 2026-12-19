@@ -22,6 +22,27 @@ void* MEMPACK_AllocHighMem(int allocSize);
 u_int RaceFlag_IsFullyOffScreen();
 void RaceFlag_BeginTransition(int param_1);
 
+// Custom-track loads must not enter Oxide's podium queue hook. That hook is
+// unrelated to LGP tracks and its overlay dependency can stall stage six.
+static void GASMOX_LOAD_AppendQueue(int bigfile, int type, int fileIndex, void* destinationPtr, void* callback)
+{
+	struct LoadQueueSlot* lqs;
+
+#ifdef USE_BIGQUEUE
+	if (sdata->queueLength >= 8) return;
+#endif
+
+	lqs = &sdata->queueSlots[sdata->queueLength];
+	lqs->ptrBigfileCdPos = bigfile;
+	lqs->flags = 0;
+	lqs->type = type;
+	lqs->subfileIndex = fileIndex;
+	lqs->ptrDestination = destinationPtr;
+	lqs->size = 0;
+	lqs->callback.funcPtr = callback;
+	sdata->queueLength++;
+}
+
 // LOAD_TenStages
 // loadingStage is loading stage
 // bigfile is the Pointer to "cd position of bigfile"
@@ -620,13 +641,13 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				int customTrackOffset = (gGT->levelID == GASMOXIAN_TRACK_WUMPA_WORLD) ? 2 : 0;
 
 				// adds VRAM to loading queue
-					DECOMP_LOAD_AppendQueue(bigfile, LT_VRAM, 222 + customTrackOffset, 0, 0);
+						GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, 222 + customTrackOffset, 0, 0);
 #ifdef REBUILD_PS1
 					LOAD_STAGE0_DEBUG_MARKER = 0xB5;
 #endif
 			
 				// adds LEV to loading queue
-					DECOMP_LOAD_AppendQueue(bigfile, LT_DRAM, 221 + customTrackOffset,
+						GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, 221 + customTrackOffset,
 				
 				// no$psx wont work with 8mb? could've sworn it did
 				//0,

@@ -164,11 +164,21 @@ class Ps1LoadGuardTests(unittest.TestCase):
         stage_six_end = source.index("\n\t\tcase 7:", stage_six_start)
         stage_six = source[stage_six_start:stage_six_end]
         self.assertIn("DECOMP_Music_AsyncParseBanks();", stage_six)
-        self.assertIn("DECOMP_LOAD_AppendQueue(bigfile, LT_VRAM, 222 + customTrackOffset, 0, 0);", stage_six)
-        self.assertIn("DECOMP_LOAD_AppendQueue(bigfile, LT_DRAM, 221 + customTrackOffset,", stage_six)
+        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, 222 + customTrackOffset, 0, 0);", stage_six)
+        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, 221 + customTrackOffset,", stage_six)
         self.assertIn("&DECOMP_LOAD_Callback_LEV", stage_six)
         self.assertNotIn("iVar9 = Music_AsyncParseBanks();", stage_six)
         self.assertNotIn("\t\t\t\t\tLOAD_AppendQueue(", stage_six)
+
+    def test_custom_track_queue_helper_bypasses_oxide_hook(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        helper_start = source.index("static void GASMOX_LOAD_AppendQueue")
+        helper_end = source.index("// LOAD_TenStages", helper_start)
+        helper = source[helper_start:helper_end]
+        self.assertIn("sdata->queueSlots[sdata->queueLength]", helper)
+        self.assertIn("lqs->callback.funcPtr = callback;", helper)
+        self.assertIn("sdata->queueLength++;", helper)
+        self.assertNotIn("Oxide_HookAppendLoadingQueue", helper)
 
 
 if __name__ == "__main__":
