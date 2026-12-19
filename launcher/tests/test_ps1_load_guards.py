@@ -34,6 +34,45 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("#ifndef REBUILD_PS1", custom)
         self.assertIn("#if !defined(REBUILD_PC) && !defined(USE_GASMOXIAN)", custom)
 
+    def test_gasmoxian_lobby_is_not_treated_as_adventure_hub(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        branch = source.index("else if(levelID >= GEM_STONE_VALLEY)")
+        guard = source.rfind("#ifndef USE_GASMOXIAN", 0, branch)
+        end_guard = source.index("#endif", branch)
+        self.assertGreaterEqual(guard, 0)
+        self.assertLess(branch, end_guard)
+
+    def test_gasmoxian_lobby_selects_planet_overlay(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        guard = source.index("#ifdef USE_GASMOXIAN", source.index("case 3:"))
+        lobby_check = source.index("if(gGT->levelID == LOBBY_LEVEL_ID)", guard)
+        planet_region = source.index("ovrRegion3 = 3;", lobby_check)
+        fallback = source.index("// main menu + scrapbook, 230", planet_region)
+        self.assertLess(guard, lobby_check)
+        self.assertLess(lobby_check, planet_region)
+        self.assertLess(planet_region, fallback)
+
+    def test_gasmoxian_level_initialization_runs_after_lev_load(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        stage = source.index("case 7:")
+        set_level = source.index("gGT->level1 = lev;", stage)
+        guard = source.index("#ifdef USE_GASMOXIAN", set_level)
+        init = source.index("Load_Gasmox(gGT, lev);", guard)
+        self.assertLess(set_level, guard)
+        self.assertLess(guard, init)
+
+    def test_ps1_audio_restore_and_mpk_icon_lookup_use_ps1_safe_paths(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        restore = source.index("Cutscene_VolumeRestore();")
+        restore_guard = source.rfind("#ifndef REBUILD_PS1", 0, restore)
+        restore_end = source.index("#endif", restore)
+        self.assertGreaterEqual(restore_guard, 0)
+        self.assertLess(restore, restore_end)
+
+        ps1_icon_branch = source.index("#else", source.index("DecalGlobal_FindInMPK(piVar15, rdata.s_lightgreenon);"))
+        scan = source.index("struct Icon* firstIcon = piVar15;", ps1_icon_branch)
+        self.assertLess(ps1_icon_branch, scan)
+
 
 if __name__ == "__main__":
     unittest.main()
