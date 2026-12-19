@@ -414,7 +414,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				int driverLoadAttempts = 0;
 				while ((sdata->load_inProgress != 0) && (driverLoadAttempts < 600))
 				{
-					DECOMP_CDSYS_XAPauseAtEnd();
+					// DuckStation may not deliver the SPU XA-finished IRQ. Waiting
+					// for XAPauseAtEnd can leave XA_State nonzero and block CdRead.
+					DECOMP_CDSYS_XAPauseForce();
 					DECOMP_LOAD_NextQueuedFile();
 					VSync(0);
 					driverLoadAttempts++;
@@ -477,7 +479,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 							// shared CD queue here as MainMain normally would each frame.
 							// Without this, a read larger than 64 sectors stalls at
 							// queueReady==2 while HOWL waits for the same CD drive.
-							DECOMP_CDSYS_XAPauseAtEnd();
+							// Stop startup XA immediately so the shared CD data queue can
+							// finish even when the emulator never signals XA completion.
+							DECOMP_CDSYS_XAPauseForce();
 							DECOMP_LOAD_NextQueuedFile();
 							VSync(0);
 							parseAttempts++;

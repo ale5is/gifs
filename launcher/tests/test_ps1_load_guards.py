@@ -239,7 +239,8 @@ class Ps1LoadGuardTests(unittest.TestCase):
         parse_loop = source.split("parseAttempts = 0;", 1)[1].split("while (parseAttempts < 600)", 1)[0]
         self.assertIn("DECOMP_Music_AsyncParseBanks()", parse_loop)
         self.assertIn("DECOMP_LOAD_NextQueuedFile();", parse_loop)
-        self.assertIn("DECOMP_CDSYS_XAPauseAtEnd();", parse_loop)
+        self.assertIn("DECOMP_CDSYS_XAPauseForce();", parse_loop)
+        self.assertNotIn("DECOMP_CDSYS_XAPauseAtEnd();", parse_loop)
         self.assertLess(parse_loop.index("DECOMP_LOAD_NextQueuedFile();"), parse_loop.index("VSync(0);"))
 
     def test_driver_mpk_queue_is_drained_before_howl_bank_loading(self):
@@ -247,8 +248,18 @@ class Ps1LoadGuardTests(unittest.TestCase):
         stage_five = source.split("case 5:", 1)[1].split("case 6:", 1)[0]
         self.assertIn("while ((sdata->load_inProgress != 0) && (driverLoadAttempts < 600))", stage_five)
         self.assertIn("DECOMP_LOAD_NextQueuedFile();", stage_five)
+        self.assertIn("DECOMP_CDSYS_XAPauseForce();", stage_five)
+        self.assertNotIn("DECOMP_CDSYS_XAPauseAtEnd();", stage_five)
         self.assertIn("if (sdata->load_inProgress != 0)", stage_five)
         self.assertLess(stage_five.index("DECOMP_LOAD_NextQueuedFile();"), stage_five.index("DECOMP_Music_LoadBanks();"))
+
+    def test_startup_force_pause_clears_xa_gate_for_duckstation_cd_reads(self):
+        force_pause = (ROOT / "decompile/General/CDSYS/CDSYS_c18_XAPauseForce.c").read_text(encoding="utf-8")
+        pause_at_end = (ROOT / "decompile/General/CDSYS/CDSYS_c19_XAPauseAtEnd.c").read_text(encoding="utf-8")
+        self.assertIn("sdata->XA_State = 0;", force_pause)
+        self.assertIn("sdata->XA_boolFinished = 0;", force_pause)
+        self.assertIn("CdControl(CdlPause, 0, 0);", force_pause)
+        self.assertIn("if(sdata->XA_boolFinished == 0) return;", pause_at_end)
 
 
 if __name__ == "__main__":

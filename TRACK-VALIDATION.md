@@ -85,3 +85,11 @@ The original NTSC-U BIN remains a separate, read-only input. A successful ISO
 rebuild alone is not proof of a correct custom-track patch: verify the rebuilt
 BIGFILE entry count/order/content first, then boot the image in DuckStation and
 confirm the game reaches its menu and both custom tracks load.
+
+## Estado de verificacion actual (2026-12-19)
+
+- El workflow `Build Gasmoxian local host` del run `50515544958` termino con exito en sus tres trabajos: compilacion PS1, GClient/GServer Windows x64 y paquete del launcher. Los artefactos publicados incluyen los 15 segmentos PS1, el host local y el launcher.
+- El loader normal LEV_SWAP marca el slot LEV con `flags |= 2` antes de encolar PTR. El callback LEV conserva `load_inProgress` y el callback PTR aplica la relocacion antes de permitir stage 7. Los casts de direcciones PS1 de 32 bits estan explicitos.
+- La primera imagen local `Run79` se reconstruyo correctamente desde el BIN original y verifico el BIGFILE de 612 entradas, pero la prueba en DuckStation quedo en stage 5 con `queueReady == 2` y `load_inProgress == 1`. El cliente seguia esperando que cargara el binario Gasmoxian; esa imagen no se considera validada.
+- La causa encontrada es la espera de `XA_boolFinished`: `DECOMP_CDSYS_XAPauseAtEnd` depende del IRQ SPU de fin de XA, que DuckStation puede no entregar. Mientras `XA_State` no vuelva a cero, `LOAD_NextQueuedFile` no inicia el siguiente bloque CD de 64 sectores. El loader de arranque ahora usa `DECOMP_CDSYS_XAPauseForce` durante las esperas de stage 5 y el parse HOWL de stage 6; el audio normal del juego conserva `XAPauseAtEnd` fuera de esa ruta de arranque.
+- El BIN original de entrada es `Downloads/CTR - Crash Team Racing (USA)/CTR - Crash Team Racing (USA).bin`, SHA256 `F780BF2331476AABFC00772FA758B12DD95EBFBC907968132CBD3CDD4E2C07C0`. La reconstruccion anterior comprobo que el hash permanecio igual. La siguiente imagen debe reconstruirse con el nuevo force-pause y volver a probarse antes de declarar resuelto el arranque.
