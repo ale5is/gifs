@@ -334,7 +334,13 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		}
 		case 2:
 		{
-			LOAD_OvrLOD(gGT->numPlyrCurrGame);
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x70;
+#endif
+				DECOMP_LOAD_OvrLOD(gGT->numPlyrCurrGame);
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x71;
+#endif
 			break;
 		}	
 		case 3:

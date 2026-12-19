@@ -100,6 +100,12 @@ class Ps1LoadGuardTests(unittest.TestCase):
         for call in ("DECOMP_MEMPACK_SwapPacks(0);", "DECOMP_MEMPACK_PopToState(sdata->bookmarkID);", "DECOMP_MEMPACK_PushState();"):
             self.assertIn(call, stage_zero)
 
+    def test_stage_two_uses_decompiled_lod_overlay_loader(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        stage_two = source[source.index("case 2:"):source.index("case 3:")]
+        self.assertIn("DECOMP_LOAD_OvrLOD(gGT->numPlyrCurrGame);", stage_two)
+        self.assertNotIn("\n\t\t\t\tLOAD_OvrLOD(gGT->numPlyrCurrGame);", stage_two)
+
 
 if __name__ == "__main__":
     unittest.main()
