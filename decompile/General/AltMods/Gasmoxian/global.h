@@ -47,7 +47,7 @@
 #endif
 
 
-#define LOBBY_LEVEL_ID 38 // INTRO_OXIDE
+#define LOBBY_LEVEL_ID 38 // INTRO_CORTEX in the NTSC-U level table; reused as the Gasmoxian lobby
 
 
 enum ClientState

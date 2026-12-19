@@ -16,8 +16,8 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("-DREBUILD_PS1", flags)
         source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
         self.assertIn("#ifndef REBUILD_PS1\n#define REBUILD_PS1\n#endif\n#include <common.h>", source)
-        build_list = (ROOT / "rebuild_PS1/buildList.txt").read_text(encoding="utf-8")
-        self.assertIn("common, exe, LOAD_TenStages, 0x0, ../mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c", build_list)
+        main_source = (ROOT / "rebuild_PS1/main.c").read_text(encoding="utf-8")
+        self.assertIn('#include "../mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c"', main_source)
 
     def test_ps1_build_skips_cutscene_audio_backup(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
@@ -276,24 +276,41 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertLess(allocation_guard, progress)
         self.assertLess(progress, queue)
 
-    def test_gasmoxian_intro_oxide_lobby_skips_nonexistent_level_song(self):
+    def test_gasmoxian_lobby_skips_nonexistent_level_song(self):
         source = (ROOT / "decompile/General/HOWL/h109_Music_AsyncParseBanks.c").read_text(encoding="utf-8")
         self.assertIn('#include "../AltMods/Gasmoxian/custom_tracks.h"', source)
         self.assertIn("if (level == GASMOXIAN_LOBBY_LEVEL_ID) break;", source)
         self.assertLess(source.index("if (level == GASMOXIAN_LOBBY_LEVEL_ID) break;"), source.index("DECOMP_howl_LoadSong()"))
 
-    def test_intro_oxide_lobby_does_not_start_retail_howl_bank_loading(self):
+    def test_gasmoxian_lobby_skips_only_howl_parser_and_still_queues_lev(self):
         source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
-        self.assertIn("if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)", source)
-        self.assertNotIn("== LOBBY_LEVEL_ID", source)
         stage_five = source.split("case 5:", 1)[1].split("case 6:", 1)[0]
         self.assertIn("DECOMP_Bank_DestroyAll();", stage_five)
         self.assertLess(stage_five.index("DECOMP_Bank_DestroyAll();"), stage_five.index("DECOMP_Music_LoadBanks();"))
         stage_six = source.split("case 6:", 1)[1].split("case 7:", 1)[0]
-        self.assertIn("if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)", stage_six)
-        self.assertIn("return loadingStage + 1;", stage_six)
+        self.assertIn("(levelID != GASMOXIAN_LOBBY_LEVEL_ID)", stage_six)
+        self.assertIn("DECOMP_Music_AsyncParseBanks();", stage_six)
+        self.assertLess(stage_six.index("(levelID != GASMOXIAN_LOBBY_LEVEL_ID)"), stage_six.index("DECOMP_Music_AsyncParseBanks();"))
+        self.assertIn("DECOMP_LOAD_GetBigfileIndex", stage_six)
+        self.assertIn("DECOMP_LOAD_AppendQueue((int)bigfile, LT_DRAM", stage_six)
+        self.assertIn("DECOMP_LOAD_AppendQueue((int)bigfile, LT_RAW", stage_six)
+        self.assertIn("sdata->ptrLEV_DuringLoading == 0", stage_six)
+        queue_if = stage_six.index("if (sdata->queueLength != 0 || sdata->load_inProgress != 0)")
+        queue_open = stage_six.index("{", queue_if)
+        depth = 1
+        queue_end = queue_open
+        for queue_end in range(queue_open + 1, len(stage_six)):
+            if stage_six[queue_end] == "{":
+                depth += 1
+            elif stage_six[queue_end] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+        ptr_guard = stage_six.index("if (sdata->queueLength != 0 || sdata->load_inProgress != 0 || sdata->ptrLEV_DuringLoading == 0)")
+        self.assertGreater(ptr_guard, queue_end, "The null-LEV guard must run even when queue setup did not append anything.")
+        self.assertNotIn("return loadingStage + 1;", stage_six)
 
-    def test_intro_oxide_lobby_finishes_without_retail_raceflag_transition(self):
+    def test_gasmoxian_lobby_finishes_without_retail_raceflag_transition(self):
         source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
         stage_nine = source.split("case 9:", 1)[1].split("default:", 1)[0]
         lobby_branch = stage_nine.split("#endif", 1)[0]

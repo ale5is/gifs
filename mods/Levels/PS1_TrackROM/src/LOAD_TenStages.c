@@ -457,10 +457,10 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 					DECOMP_CseqMusic_StopAll();
 					if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)
 					{
-						// Intro Oxide is a network lobby, not a race/cutscene. It
-						// has no matching retail song bank; leave it silent instead
-						// of starting a HOWL load that cannot finish.
-						DECOMP_Bank_DestroyAll();
+					// The Gasmoxian lobby is not a retail race/cutscene. It
+					// has no matching retail song bank; leave it silent instead
+					// of starting a HOWL load that cannot finish.
+					DECOMP_Bank_DestroyAll();
 					}
 					else
 					{
@@ -474,19 +474,15 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		{
 			int parseAttempts;
 			int queueAttempts;
-			#ifdef REBUILD_PS1
-			if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)
-			{
-				// This scene has no race drivers or retail HOWL song banks.
-				// Stage 5 already stopped/cleared audio; go straight to LEV
-				// setup rather than entering the retail cutscene music parser.
-				return loadingStage + 1;
-			}
-			#endif
 			parseAttempts = 0;
 			queueAttempts = 0;
-			// if level is not AdvGarage or Naughty Dog Box Scene
-			if ((levelID != ADVENTURE_CHARACTER_SELECT) && (levelID != NAUGHTY_DOG_CRATE))
+				// The Gasmoxian lobby skips only the retail HOWL parser. It must
+				// still pass through model setup and the LEV/VRM/PTR queue below.
+				if (
+					(levelID != GASMOXIAN_LOBBY_LEVEL_ID) &&
+					(levelID != ADVENTURE_CHARACTER_SELECT) &&
+					(levelID != NAUGHTY_DOG_CRATE)
+				)
 			{
 						#ifdef REBUILD_PS1
 						// Startup can enter this loader from a one-shot init path.
@@ -606,7 +602,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			#endif
 
 			#ifdef REBUILD_PS1
-			// LEV_SWAP cutscenes (including the Gasmoxian Intro Oxide lobby)
+				// LEV_SWAP cutscenes (including the Gasmoxian lobby at level 38)
 			// still need the retail PTR relocation table. The test-ROM path
 			// intentionally omits the multi-LEV hub subpacks, but must retain
 			// the original high-memory allocation used by LOAD_Callback_LEV_Adv.
@@ -687,10 +683,12 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 						VSync(0);
 						queueAttempts++;
 					}
-					if (sdata->queueLength != 0 || sdata->load_inProgress != 0 || sdata->ptrLEV_DuringLoading == 0)
-					{
-						return loadingStage;
-					}
+				}
+				// Never advance to stage 7 with a null LEV, even if queue setup
+				// failed before it could append a CD request.
+				if (sdata->queueLength != 0 || sdata->load_inProgress != 0 || sdata->ptrLEV_DuringLoading == 0)
+				{
+					return loadingStage;
 				}
 #endif
 			
@@ -992,7 +990,7 @@ LAB_800346b0:
 			#ifdef REBUILD_PS1
 			if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)
 			{
-				// The Intro Oxide lobby has no retail checkered-flag transition.
+				// The Gasmoxian lobby has no retail checkered-flag transition.
 				// Finish loading directly instead of polling RaceFlag state that
 				// is never initialized for this network-only scene.
 				// It is not the retail 2D main-menu path: enable scene/render
