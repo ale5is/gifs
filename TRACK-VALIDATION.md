@@ -46,4 +46,42 @@ El workflow Windows x64 `Build Gasmoxian local host` compiló `GServer.exe`, `GC
 
 El helper trabaja sobre una copia aislada del proyecto y copia el BIN original a `build/ctr-u.bin`; el constructor produce un BIN/CUE nuevo. Descarga/verifica las pistas por SHA256, comprueba que el disco extraído contenga `SCUS_944.26`, y verifica que el hash del BIN de entrada no cambie. El launcher no necesita compilar MIPS localmente porque utiliza los segmentos del mismo run de Actions.
 
-Se corrigió `plugins/plugin.py` para validar la presencia y salida de `bigtool.exe`, copiar temporalmente el directorio `bigfile/` al CWD que requiere bigtool y abortar si `BIGFILE.BIG` no se reconstruye. `launcher/tests/test_ctr_plugin.py` cubre esa secuencia con un bigtool simulado. Aún falta ejecutar el launcher con un respaldo real y probar el resultado en DuckStation.
+Se corrigió `plugins/plugin.py` para validar la presencia y salida de `bigtool.exe`, ejecutar la reconstrucción desde el directorio extraído (donde conviven `bigfile.txt` y `bigfile/`) y volver a extraer/verificar el `BIGFILE.BIG` resultante. `launcher/tests/test_ctr_plugin.py` cubre esa secuencia con un bigtool simulado. Aún falta ejecutar el launcher con un respaldo real y probar el resultado en DuckStation.
+# NTSC-U custom-track image layout (Gasmoxian)
+
+The NTSC-U retail `BIGFILE.BIG` extracted by CTR-tools has **608 entries**, indexed
+0 through 607. The retail entries 221-224 are not spare track slots: `disc.json`
+maps them to the Crystal Challenge, Arcade Adventure, Relic and Time Trial end-race
+overlays. Putting `.lev`/`.vrm` files in `rebuild_PS1/buildList.txt` with those IDs
+causes the ISO patcher to overwrite retail overlays, while the game loader still
+tries to interpret those indices as track data. That layout is invalid and can
+leave the game black-screening during startup/loading.
+
+The correct NTSC-U layout is to preserve every retail entry and append four new
+BIGFILE entries in this exact order:
+
+| BIGFILE index | Asset | Track |
+|---:|---|---|
+| 608 | `levels\\tracks\\gasmoxian\\hastyhedges\\data.lev` | Hasty Hedges LEV |
+| 609 | `levels\\tracks\\gasmoxian\\hastyhedges\\data.vrm` | Hasty Hedges VRM |
+| 610 | `levels\\tracks\\gasmoxian\\wumpaworld\\data.lev` | Wumpa World LEV |
+| 611 | `levels\\tracks\\gasmoxian\\wumpaworld\\data.vrm` | Wumpa World VRM |
+
+`plugins/plugin.py` performs the insertion after CTR-tools extracts the retail
+BIGFILE, checks the four source SHA-256 values, copies the assets, and appends
+their paths to `bigfile.txt`. After rebuilding BIGFILE.BIG it extracts the new
+archive again and verifies that the count is 612, indices 608-611 have the exact
+path order in the source file list, and all four extracted files match their
+expected hashes. CTR-tools reports the modified BIGFILE signature as unknown and
+exports generic names (`file_0608.bin` through `file_0611.bin`) on re-extraction;
+the verifier therefore checks those numeric positions and their bytes. ISO output
+is not allowed to proceed if any of those checks fail.
+
+`mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c` loads LEV from 608/610 and VRM
+from 609/611. The four retail overlay entries remain untouched. The `.lev` and
+`.vrm` files must not be added as overlay records in either buildList.
+
+The original NTSC-U BIN remains a separate, read-only input. A successful ISO
+rebuild alone is not proof of a correct custom-track patch: verify the rebuilt
+BIGFILE entry count/order/content first, then boot the image in DuckStation and
+confirm the game reaches its menu and both custom tracks load.

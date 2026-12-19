@@ -2,13 +2,8 @@
 // Loads custom LGP tracks from the additional BIGFILE slots.
 common, exe, LOAD_TenStages, 0x0, src/LOAD_TenStages.c
 
-// Hasty Hedges (track ID 0x14): LEV 221, VRM 222.
-926, 221, 0x8009f6fc, 0x0, src/tracks/hastyhedges.lev
-926, 222, 0x8009f6fc, 0x0, src/tracks/hastyhedges.vrm
-
-// Wumpa World (track ID 0x15): LEV 223, VRM 224.
-926, 223, 0x8009f6fc, 0x0, src/tracks/wumpaworld.lev
-926, 224, 0x8009f6fc, 0x0, src/tracks/wumpaworld.vrm
+// Custom LEV/VRM files are appended to the NTSC-U BIGFILE by plugins/plugin.py.
+// Their stable appended indices are 608-611; 221-224 are retail overlay slots.
 
 // disable LevInstDef_UnPack
 common, exe, LevInstDef_UnPack, 0x0, src/return1.c

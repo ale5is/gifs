@@ -7,12 +7,6 @@ common, exe, 0x800123e0, 0x0, main.c
 // The custom section name becomes the root CD file GASMODSC.BIN.
 common, GASMODSC.BIN, 0x80700000, 0x0, ../decompile/General/AltMods/Gasmoxian/Gasmods.c, GASMODSC
 
-// LGP custom tracks: track IDs 0x14/0x15 use the extra LEV/VRM slots.
-926, 221, 0x8009f6fc, 0x0, ../mods/Levels/PS1_TrackROM/src/tracks/hastyhedges.lev
-926, 222, 0x8009f6fc, 0x0, ../mods/Levels/PS1_TrackROM/src/tracks/hastyhedges.vrm
-926, 223, 0x8009f6fc, 0x0, ../mods/Levels/PS1_TrackROM/src/tracks/wumpaworld.lev
-926, 224, 0x8009f6fc, 0x0, ../mods/Levels/PS1_TrackROM/src/tracks/wumpaworld.vrm
-
 // Custom-level compatibility fixes.
 common, exe, LevInstDef_UnPack, 0x0, ../mods/Levels/PS1_TrackROM/src/return1.c
 common, exe, UI_Map_DrawRawIcon, 0x0, ../mods/Levels/PS1_TrackROM/src/return3.c

@@ -1,12 +1,7 @@
 #include <common.h>
 #include "../../../../decompile/General/AltMods/Gasmoxian/custom_tracks.h"
 
-// Temporary boot probe: OnlineCTR.serverLockIn1 is unused until the server
-// selector, and GClient is deliberately not started during this test.
 #ifdef REBUILD_PS1
-#define LOAD_STAGE0_DEBUG_MARKER (*(volatile unsigned char*)0x8000C012)
-#define LOAD_STAGE6_CALL_COUNTER (*(volatile unsigned char*)0x8000C02D)
-#define LOAD_QUEUE_PUMP_COUNTER (*(volatile unsigned char*)0x8000C029)
 void DECOMP_LOAD_NextQueuedFile();
 #endif
 
@@ -98,9 +93,6 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 	{
 		case 0:
 		{
-#ifdef REBUILD_PS1
-			LOAD_STAGE0_DEBUG_MARKER = 0x10;
-#endif
 
 #ifndef REBUILD_PS1
 				// if level is not AdvGarage or Naughty Dog Box Scene
@@ -111,9 +103,6 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 #endif
 
 				DECOMP_CDSYS_XAPauseRequest();
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x20;
-#endif
 
 			// if first boot (SCEA + Copyright + ND Box)
 			if (sdata->boolFirstBoot != 0)
@@ -140,16 +129,10 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				// erase all memory loaded after first boot
 					DECOMP_MEMPACK_PopToState(sdata->bookmarkID);
 			}
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x21;
-#endif
 
 			// pop back here for every load, after first load,
 			// this permanently reserves LNG, bigfile header, etc
 				sdata->bookmarkID = DECOMP_MEMPACK_PushState();
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x22;
-#endif
 
 			// Turn off HUD
 			gGT->hudFlags &= 0xfe;
@@ -160,14 +143,8 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 
 			gGT->level1 = 0;
 			gGT->level2 = 0;
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x23;
-#endif
 
 			DrawSync(0);
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x30;
-#endif
 
 			// no overlay transition
 			gGT->overlayTransition = 0;
@@ -296,27 +273,18 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 					// Reserve the two 20 KiB primitive buffers below the module
 					// boundary, leaving the same 0x4400 HighMem gap as the reference.
 				DECOMP_MainInit_OTMem(gGT);
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x40;
-#endif
 #ifndef REBUILD_PC
 				int backup = sdata->mempack[0].firstFreeByte;
 				sdata->mempack[0].firstFreeByte =
 						(int)sdata->mempack[0].lastFreeByte - 0xA000 - (0x2200 * 2);
 					DECOMP_MainInit_PrimMem(gGT, 0xA000);
 				sdata->mempack[0].firstFreeByte = backup;
-#ifdef REBUILD_PS1
-					LOAD_STAGE0_DEBUG_MARKER = 0x50;
-#endif
 #else
 					DECOMP_MainInit_PrimMem(gGT, 0xA000);
 #endif
 
 				// JIT pools are initialized after the LEV is loaded (stage 7).
 				// The reference loader deliberately does not initialize them here.
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x60;
-#endif
 			break;
 		}
 		case 1:
@@ -358,13 +326,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		}
 		case 2:
 		{
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x70;
-#endif
 				DECOMP_LOAD_OvrLOD(gGT->numPlyrCurrGame);
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x71;
-#endif
 			break;
 		}	
 		case 3:
@@ -406,28 +368,16 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				ovrRegion3 = 3;
 			}
 			
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x80;
-#endif
 				DECOMP_LOAD_OvrThreads(ovrRegion3);
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x81;
-#endif
 			break;
 		}
 		case 4:
 		{
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x90;
-#endif
 			// if level is not AdvGarage or Naughty Dog Box Scene
 			if ((levelID != ADVENTURE_CHARACTER_SELECT) && (levelID != NAUGHTY_DOG_CRATE))
 			{
 					DECOMP_Music_Restart();
 			}
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x91;
-#endif
 
 			// If in main menu (character selection, track selection, any part of it)
 			if ((gGT->gameMode1 & MAIN_MENU) != 0)
@@ -443,9 +393,6 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 					case 5:	MM_JumpTo_Scrapbook();			break;
 				}
 			}
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x92;
-#endif
 			
 			sdata->ptrMPK = 0;
 			sdata->load_inProgress = 1;
@@ -454,38 +401,20 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			data.driverModel_lowLOD[1] = 0;
 			data.driverModel_lowLOD[2] = 0;
 			
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x93;
-#endif
 				DECOMP_LOAD_DriverMPK(bigfile, sdata->levelLOD, &DECOMP_LOAD_Callback_DriverModels);
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0x94;
-#endif
 			break;
 		}
 		case 5:
 		{
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0xA0;
-#endif
 			sdata->PLYROBJECTLIST = (unsigned int)sdata->ptrMPK + 4;
 			if (sdata->ptrMPK == 0) sdata->PLYROBJECTLIST = 0;
 			
 			// clear and reset
 				DECOMP_LibraryOfModels_Clear(gGT);
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0xA1;
-#endif
 				DECOMP_LOAD_GlobalModelPtrs_MPK();
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0xA2;
-#endif
 
 			// clear and reset
 				DECOMP_DecalGlobal_Clear(gGT);
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0xA3;
-#endif
 
 			if ((sdata->ptrMPK == 0) || (*(int*)sdata->ptrMPK == 0))
 			{
@@ -496,25 +425,13 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 					DECOMP_DecalGlobal_Store(gGT, *(int*)sdata->ptrMPK);
 				gGT->mpkIcons = *(int*)sdata->ptrMPK;
 			}
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0xA4;
-#endif
 
 			// if level is not AdvGarage or Naughty Dog Box Scene
 			if ((levelID != ADVENTURE_CHARACTER_SELECT) && (levelID != NAUGHTY_DOG_CRATE))
 			{
 					DECOMP_Music_Stop();
-#ifdef REBUILD_PS1
-					LOAD_STAGE0_DEBUG_MARKER = 0xA5;
-#endif
 					DECOMP_CseqMusic_StopAll();
-#ifdef REBUILD_PS1
-					LOAD_STAGE0_DEBUG_MARKER = 0xA6;
-#endif
 					DECOMP_Music_LoadBanks();
-#ifdef REBUILD_PS1
-					LOAD_STAGE0_DEBUG_MARKER = 0xA7;
-#endif
 			}
 			
 			break;
@@ -525,10 +442,6 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				int queueAttempts;
 				parseAttempts = 0;
 				queueAttempts = 0;
-#ifdef REBUILD_PS1
-					LOAD_STAGE6_CALL_COUNTER++;
-				LOAD_STAGE0_DEBUG_MARKER = 0xB0;
-#endif
 			// if level is not AdvGarage or Naughty Dog Box Scene
 			if ((levelID != ADVENTURE_CHARACTER_SELECT) && (levelID != NAUGHTY_DOG_CRATE))
 			{
@@ -547,21 +460,12 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 						#else
 						iVar9 = DECOMP_Music_AsyncParseBanks();
 						#endif
-#ifdef REBUILD_PS1
-					LOAD_STAGE0_DEBUG_MARKER = 0xB1;
-#endif
 
 				if (iVar9 == 0)
 				{
-							#ifdef REBUILD_PS1
-							LOAD_STAGE0_DEBUG_MARKER = 0xBE;
-							#endif
 					// quit and restart stage 6 next frame
 					return loadingStage;
 				}
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0xB2;
-#endif
 
 #ifndef REBUILD_PS1
 					Cutscene_VolumeRestore();
@@ -579,9 +483,6 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				// into a pointer to the model itself
 				if (*piVar15 != 0) *piVar15 += 4;
 			};
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0xB3;
-#endif
 
 			// for a test rom, dont do this,
 			// just load it somewhere in 8mb
@@ -601,8 +502,6 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 					iVar9 = 0x68800;
 					iVar12 = 0x68800;
 				}
-#ifdef REBUILD_PS1
-#endif
 
 				// Allocate room for LEV swapping
 				iVar5 = MEMPACK_AllocMem(iVar9 + iVar12); // "HUB ALLOC"
@@ -656,32 +555,22 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			#endif
 
 			// game is now loading
-#ifdef REBUILD_PS1
-				LOAD_STAGE0_DEBUG_MARKER = 0xB4;
-#endif
 			sdata->load_inProgress = 1;
 			
 			if(GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID))
 			{
 				int customTrackOffset = (gGT->levelID == GASMOXIAN_TRACK_WUMPA_WORLD) ? 2 : 0;
+				// NTSC-U has 608 retail BIGFILE entries (0-607). The launcher
+				// appends the custom LEV/VRM pairs at 608-611. 221-224 are
+				// retail overlay files, not free custom-track slots.
 
 				// adds VRAM to loading queue
-						GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, 222 + customTrackOffset, 0, 0);
-#ifdef REBUILD_PS1
-					LOAD_STAGE0_DEBUG_MARKER = 0xB5;
-#endif
+				GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, 609 + customTrackOffset, 0, 0);
 			
 				// adds LEV to loading queue
-						GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, 221 + customTrackOffset,
-				
-				// no$psx wont work with 8mb? could've sworn it did
-				//0,
-				0x80200000, 
-				
+				GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, 608 + customTrackOffset,
+					0x80200000,
 					&DECOMP_LOAD_Callback_LEV);
-#ifdef REBUILD_PS1
-					LOAD_STAGE0_DEBUG_MARKER = 0xB6;
-#endif
 			}
 			
 			else
@@ -703,6 +592,10 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				// if level ID is AdvHub or Cutscene
 				if ((gGT->gameMode2 & LEV_SWAP) != 0)
 				{
+					// Keep load_inProgress set until the PTR callback relocates
+					// the pointers in the LEV that was just queued.
+					sdata->queueSlots[sdata->queueLength - 1].flags |= 2;
+
 					// bigfile index, 2 = PTR
 						uVar6 = DECOMP_LOAD_GetBigfileIndex
 							(gGT->levelID, sdata->levelLOD, LVI_PTR);
@@ -719,20 +612,16 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				// publishes ptrLEV_DuringLoading before stage 7 dereferences it.
 				if (sdata->queueLength != 0 || sdata->load_inProgress != 0)
 				{
-					LOAD_STAGE0_DEBUG_MARKER = 0xB8;
 					while ((sdata->queueLength != 0 || sdata->load_inProgress != 0) && queueAttempts < 600)
 					{
-						LOAD_QUEUE_PUMP_COUNTER++;
 						DECOMP_LOAD_NextQueuedFile();
 						VSync(0);
 						queueAttempts++;
 					}
 					if (sdata->queueLength != 0 || sdata->load_inProgress != 0 || sdata->ptrLEV_DuringLoading == 0)
 					{
-						LOAD_STAGE0_DEBUG_MARKER = 0xBF;
 						return loadingStage;
 					}
-					LOAD_STAGE0_DEBUG_MARKER = 0xB9;
 				}
 #endif
 			

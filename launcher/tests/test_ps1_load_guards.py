@@ -116,15 +116,11 @@ class Ps1LoadGuardTests(unittest.TestCase):
         callback = (ROOT / "decompile/General/LOAD/LOAD_A05_Callback_Overlay_233.c").read_text(encoding="utf-8")
         self.assertIn("sdata->load_inProgress = 0;", callback)
         self.assertIn("sdata->gGT->overlayIndex_Threads = 3;", callback)
-        self.assertIn("= 0x82;", callback)
-        self.assertIn("= 0x83;", callback)
 
     def test_driver_models_callback_clears_loading_gate(self):
         callback = (ROOT / "decompile/General/LOAD/LOAD_A10_Callback_DriverModels.c").read_text(encoding="utf-8")
         self.assertIn("sdata->load_inProgress = 0;", callback)
         self.assertIn("sdata->ptrMPK = lqs->ptrDestination;", callback)
-        self.assertIn("= 0x95;", callback)
-        self.assertIn("= 0x96;", callback)
 
     def test_stage_four_uses_decompiled_music_restart(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
@@ -164,11 +160,29 @@ class Ps1LoadGuardTests(unittest.TestCase):
         stage_six_end = source.index("\n\t\tcase 7:", stage_six_start)
         stage_six = source[stage_six_start:stage_six_end]
         self.assertIn("DECOMP_Music_AsyncParseBanks();", stage_six)
-        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, 222 + customTrackOffset, 0, 0);", stage_six)
-        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, 221 + customTrackOffset,", stage_six)
+        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, 609 + customTrackOffset, 0, 0);", stage_six)
+        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, 608 + customTrackOffset,", stage_six)
         self.assertIn("&DECOMP_LOAD_Callback_LEV", stage_six)
         self.assertNotIn("iVar9 = Music_AsyncParseBanks();", stage_six)
         self.assertNotIn("\t\t\t\t\tLOAD_AppendQueue(", stage_six)
+
+    def test_lev_callback_keeps_loading_gate_until_ptr_map_finishes(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        stage_six_start = source.index("case 6:", source.index("case 5:", source.index("case 4:")))
+        stage_six_end = source.index("\n\t\tcase 7:", stage_six_start)
+        stage_six = source[stage_six_start:stage_six_end]
+        lev_append = stage_six.index("DECOMP_LOAD_AppendQueue(bigfile, LT_DRAM, uVar16, 0, &DECOMP_LOAD_Callback_LEV);")
+        ptr_branch = stage_six.index("if ((gGT->gameMode2 & LEV_SWAP) != 0)", lev_append)
+        flag = stage_six.index("sdata->queueSlots[sdata->queueLength - 1].flags |= 2;", ptr_branch)
+        ptr_append = stage_six.index("DECOMP_LOAD_AppendQueue(bigfile, LT_RAW, uVar6, sdata->PatchMem_Ptr, &DECOMP_LOAD_Callback_LEV_Adv);", flag)
+        self.assertLess(lev_append, flag)
+        self.assertLess(flag, ptr_append)
+
+    def test_ps1_loader_does_not_write_diagnostics_into_onlinectr_memory(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        for marker in ("LOAD_STAGE0_DEBUG_MARKER", "LOAD_STAGE6_CALL_COUNTER", "LOAD_QUEUE_PUMP_COUNTER"):
+            self.assertNotIn(marker, source)
+        self.assertNotRegex(source, r"0x8000C0(?:12|29|2D)")
 
     def test_custom_track_queue_helper_bypasses_oxide_hook(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
@@ -180,20 +194,40 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("sdata->queueLength++;", helper)
         self.assertNotIn("Oxide_HookAppendLoadingQueue", helper)
 
-    def test_gasmoxian_ps1_reads_complete_cd_callback_synchronously(self):
+    def test_custom_tracks_use_appended_bigfile_entries_not_retail_overlay_slots(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, 609 + customTrackOffset", source)
+        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, 608 + customTrackOffset", source)
+        self.assertNotIn("LT_VRAM, 222 + customTrackOffset", source)
+        self.assertNotIn("LT_DRAM, 221 + customTrackOffset", source)
+
+        build_list = (ROOT / "rebuild_PS1" / "buildList.txt").read_text(encoding="utf-8")
+        self.assertNotIn("src/tracks/hastyhedges.lev", build_list)
+        self.assertNotIn("src/tracks/wumpaworld.lev", build_list)
+        self.assertNotRegex(build_list, r"(?m)^926,\s*22[1-4],")
+
+        plugin = (ROOT / "plugins" / "plugin.py").read_text(encoding="utf-8")
+        self.assertIn("BASE_BIGFILE_ENTRY_COUNT = 608", plugin)
+        self.assertIn("_ensure_custom_track_entries(game_path, plugin_path)", plugin)
+        self.assertIn("_verify_rebuilt_bigfile(_bigtool(plugin_path), game_path)", plugin)
+
+    def test_gasmoxian_ps1_reads_are_chunked_and_completed_without_blocking(self):
         source = (ROOT / "decompile/General/LOAD/LOAD_A22_ReadFile.c").read_text(encoding="utf-8")
         self.assertIn("#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)", source)
-        self.assertIn("pcVar4 = (CdlCB)0x0;", source)
-        self.assertIn("iVar3 = CdReadSync(0,(u_char *)0x0);", source)
-        self.assertIn("DECOMP_LOAD_ReadFileASyncCallback(CdlComplete);", source)
+        self.assertIn("pcVar4 = (CdlCB)&DECOMP_LOAD_ReadFileASyncCallback;", source)
+        self.assertIn("if ((callback != 0) && (sectorsToRead > 0x40)) sectorsToRead = 0x40;", source)
+        self.assertIn("CdReadCallback(pcVar4);", source)
+        self.assertIn("uVar2 = CdRead(sectorsToRead,buf,0x80);", source)
+        self.assertNotIn("DECOMP_LOAD_ReadFileASyncCallback(CdlComplete);", source)
 
-    def test_gasmoxian_ps1_howl_sector_chains_complete_synchronously(self):
+    def test_gasmoxian_ps1_howl_sector_chains_complete_asynchronously(self):
         source = (ROOT / "decompile/General/LOAD/LOAD_A27_HowlSectorChainStart.c").read_text(encoding="utf-8")
-        self.assertIn("#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)", source)
-        self.assertIn("CdReadCallback(0);", source)
-        self.assertIn("if(CdReadSync(0, 0) != 0)", source)
-        self.assertIn("DECOMP_LOAD_HowlCallback(CdlComplete);", source)
-        self.assertIn("DECOMP_LOAD_HowlCallback(CdlDiskError);", source)
+        self.assertIn("CdReadCallback(DECOMP_LOAD_HowlCallback);", source)
+        self.assertIn("CdRead(numSector, ptrDestination, 0x80)", source)
+        self.assertNotIn("CdReadSync(0, 0)", source.split("#else", 1)[0])
+        end_source = (ROOT / "decompile/General/LOAD/LOAD_A28_HowlSectorChainEnd.c").read_text(encoding="utf-8")
+        self.assertIn("CdReadSync(1, (u_char *)0x0)", end_source)
+        self.assertIn("DECOMP_LOAD_HowlCallback(CdlComplete);", end_source)
 
 
 if __name__ == "__main__":
