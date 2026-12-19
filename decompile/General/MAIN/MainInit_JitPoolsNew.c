@@ -1,7 +1,14 @@
 #include <common.h>
 
+#ifdef USE_GASMOXIAN
+#define GASMOXIAN_JIT_POOLS_DIAG(value) (*(volatile u_int*)0x8000C3FC = (u_int)(value))
+#endif
+
 void DECOMP_MainInit_JitPoolsNew(struct GameTracker *gGT)
 {
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_JIT_POOLS_DIAG(0x71000001);
+#endif
   char numPlyr;
   u_int gameMode;
   struct JitPool *pool;
@@ -86,6 +93,9 @@ void DECOMP_MainInit_JitPoolsNew(struct GameTracker *gGT)
   DECOMP_JitPool_Init(
 	&gGT->JitPools.thread, numThread,
 	sizeof(struct Thread), /*"ThreadPool"*/0);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_JIT_POOLS_DIAG(0x71000002);
+#endif
 
 
 // 8000F000 - 8000F820 to MediumStackPool
@@ -107,6 +117,9 @@ void DECOMP_MainInit_JitPoolsNew(struct GameTracker *gGT)
 	&gGT->JitPools.mediumStack, numMedium,
 	sizeof(struct Item) + sizeof(struct WarpPad), 
 	/*"MediumStackPool"*/0);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_JIT_POOLS_DIAG(0x71000003);
+#endif
 
 // original ps1 with fragmented memory
 #if !defined(REBUILD_PS1) && !defined(USE_RAMEX)
@@ -123,6 +136,9 @@ void DECOMP_MainInit_JitPoolsNew(struct GameTracker *gGT)
 	&gGT->JitPools.instance, numInstance,
 	sizeof(struct Instance) + (sizeof(struct InstDrawPerPlayer) * numPlyr),
 	/*"InstancePool"*/0);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_JIT_POOLS_DIAG(0x71000004);
+#endif
 
 
 
@@ -137,6 +153,9 @@ void DECOMP_MainInit_JitPoolsNew(struct GameTracker *gGT)
 	&gGT->JitPools.smallStack, numSmall,
 	sizeof(struct Item) + sizeof(struct UiElement3D),  
 	/*"SmallStackPool"*/0);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_JIT_POOLS_DIAG(0x71000005);
+#endif
 
 
 
@@ -154,6 +173,9 @@ void DECOMP_MainInit_JitPoolsNew(struct GameTracker *gGT)
   // maybe intended to mix RainPool into Driver struct?
   DECOMP_JitPool_Init(&gGT->JitPools.largeStack,numDriver, 	sizeof(struct Item) + sizeof(struct Driver),	/*"LargeStackPool"*/0);
   DECOMP_JitPool_Init(&gGT->JitPools.rain, 		numDriver,	sizeof(struct RainLocal),	/*"RainPool"*/0);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_JIT_POOLS_DIAG(0x71000006);
+#endif
 
 
 
@@ -170,6 +192,9 @@ void DECOMP_MainInit_JitPoolsNew(struct GameTracker *gGT)
 
   DECOMP_JitPool_Init(&gGT->JitPools.particle, 	numParticle,sizeof(struct Particle),	/*"ParticlePool"*/0);
   DECOMP_JitPool_Init(&gGT->JitPools.oscillator,numParticle,0x18,	/*"OscillatorPool"*/0);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_JIT_POOLS_DIAG(0x71000007);
+#endif
 
 
 
@@ -178,6 +203,9 @@ void DECOMP_MainInit_JitPoolsNew(struct GameTracker *gGT)
   // REBUILD_PS1 and REBUILD_PC cause those
   // builds dont have OG game's bloatful RDATA
   gGT->ptrRenderBucketInstance = DECOMP_MEMPACK_AllocMem(uVar9/*,"RENDER_BUCKET_INSTANCE"*/);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_JIT_POOLS_DIAG(0x71000008);
+#endif
 #else
   // save 0x400 - 0x1000 bytes
   // when compiling with OG game's RDATA
@@ -208,6 +236,9 @@ void DECOMP_MainInit_JitPoolsNew(struct GameTracker *gGT)
 		pointer = (int *)*pointer;
 	}
   }
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_JIT_POOLS_DIAG(0x71000009);
+#endif
 
   for (int i = 0; i < numPlyr; i++)
   {
@@ -216,5 +247,8 @@ void DECOMP_MainInit_JitPoolsNew(struct GameTracker *gGT)
 			DECOMP_MainDB_GetClipSize(gGT->levelID, numPlyr) << 2
 			/*,"Clip Buffer"*/);
   }
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_JIT_POOLS_DIAG(0x7100000A);
+#endif
 }
 

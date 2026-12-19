@@ -7,6 +7,7 @@
 // Temporary boot diagnostic in the reserved tail of the 0x400-byte OnlineCTR
 // shared-memory block. global.h asserts the structure ends before this word.
 #define GASMOXIAN_LOAD_DIAG(value) (*(volatile u_int*)0x8000C3F0 = (u_int)(value))
+#define GASMOXIAN_STAGE7_DIAG(value) (*(volatile u_int*)0x8000C3FC = (u_int)(value))
 
 #ifdef REBUILD_PS1
 void DECOMP_LOAD_NextQueuedFile();
@@ -706,6 +707,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			break;
 		}
 		case 7:
+				GASMOXIAN_STAGE7_DIAG(0x70000001);
 
 			// get level pointer
 			lev = sdata->ptrLEV_DuringLoading;
@@ -716,6 +718,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				#ifdef USE_GASMOXIAN
 				void Load_Gasmox(struct GameTracker* gGT, struct Level* lev);
 				Load_Gasmox(gGT, lev);
+					GASMOXIAN_STAGE7_DIAG(0x70000002);
 				#endif
 			
 			// iVar9 is set to sdata->ptrLEV_DuringLoading at the top of the function
@@ -727,14 +730,17 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				// Load Icons and IconGroups from LEV
 				DecalGlobal_Store(gGT, gGT->level1->levTexLookup);
 			}
+				GASMOXIAN_STAGE7_DIAG(0x70000003);
 
 			DebugFont_Init(gGT);
+				GASMOXIAN_STAGE7_DIAG(0x70000004);
 
 			// if level is not nullptr
 			if (lev != 0)
 			{
 				// store array of model pointers in GameTracker
 				LibraryOfModels_Store(gGT, lev->numModels, lev->ptrModelsPtrArray);
+					GASMOXIAN_STAGE7_DIAG(0x70000005);
 
 	#ifndef REBUILD_PS1
 				// == must use RDATA strings ==
@@ -766,6 +772,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			// if linked list of icons exists
 			if (gGT->mpkIcons != 0)
 			{
+					GASMOXIAN_STAGE7_DIAG(0x70000006);
 				piVar15 = *(u_int *)((u_int)gGT->mpkIcons + 4);
 	#ifndef REBUILD_PS1
 				// search for icon by string
@@ -806,6 +813,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 	#endif
 			}
 			gGT->gameMode1_prevFrame = 1;
+				GASMOXIAN_STAGE7_DIAG(0x70000007);
 
 			if
 			(
@@ -818,7 +826,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			)
 			{
 				// (now, at end of mempack)
+					GASMOXIAN_STAGE7_DIAG(0x70000008);
 				MainInit_JitPoolsNew(gGT);
+					GASMOXIAN_STAGE7_DIAG(0x70000009);
 
 				return loadingStage + 1;
 			}
