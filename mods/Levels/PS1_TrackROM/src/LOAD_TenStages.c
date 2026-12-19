@@ -382,7 +382,13 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				ovrRegion3 = 3;
 			}
 			
-			LOAD_OvrThreads(ovrRegion3);
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x80;
+#endif
+				DECOMP_LOAD_OvrThreads(ovrRegion3);
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x81;
+#endif
 			break;
 		}
 		case 4:
