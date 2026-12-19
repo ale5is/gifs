@@ -271,6 +271,16 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("if (level == GASMOXIAN_LOBBY_LEVEL_ID) break;", source)
         self.assertLess(source.index("if (level == GASMOXIAN_LOBBY_LEVEL_ID) break;"), source.index("DECOMP_howl_LoadSong()"))
 
+    def test_intro_oxide_lobby_does_not_start_retail_howl_bank_loading(self):
+        source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
+        self.assertIn("if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)", source)
+        stage_five = source.split("case 5:", 1)[1].split("case 6:", 1)[0]
+        self.assertIn("DECOMP_Bank_DestroyAll();", stage_five)
+        self.assertLess(stage_five.index("DECOMP_Bank_DestroyAll();"), stage_five.index("DECOMP_Music_LoadBanks();"))
+        stage_six = source.split("case 6:", 1)[1].split("case 7:", 1)[0]
+        self.assertIn("iVar9 = 1;", stage_six)
+        self.assertIn("levelID == GASMOXIAN_LOBBY_LEVEL_ID", stage_six)
+
     def test_ps1_gasmoxian_lobby_skips_pc_only_skybox_layout(self):
         source = (ROOT / "decompile/General/AltMods/Gasmoxian/Gasmods.c").read_text(encoding="utf-8")
         skybox_guard = source.split("#if !defined(REBUILD_PS1)", 1)[1].split("#endif", 1)[0]

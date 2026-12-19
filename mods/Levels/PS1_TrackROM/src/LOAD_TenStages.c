@@ -452,7 +452,17 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			{
 					DECOMP_Music_Stop();
 					DECOMP_CseqMusic_StopAll();
-					DECOMP_Music_LoadBanks();
+					if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)
+					{
+						// Intro Oxide is a network lobby, not a race/cutscene. It
+						// has no matching retail song bank; leave it silent instead
+						// of starting a HOWL load that cannot finish.
+						DECOMP_Bank_DestroyAll();
+					}
+					else
+					{
+						DECOMP_Music_LoadBanks();
+					}
 			}
 			
 			break;
@@ -467,6 +477,15 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			if ((levelID != ADVENTURE_CHARACTER_SELECT) && (levelID != NAUGHTY_DOG_CRATE))
 			{
 						#ifdef REBUILD_PS1
+						if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)
+						{
+							// No retail music bank/song exists for the lobby. Skip
+							// HOWL parsing entirely so the boot-only loading loop can
+							// advance to the LEV setup stage.
+							iVar9 = 1;
+						}
+						else
+						{
 						// Startup can enter this loader from a one-shot init path.
 						// Pump the asynchronous HOWL state machine here, yielding to
 						// VBlank so CD callbacks and SPU DMA can finish even when the
@@ -486,6 +505,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 							VSync(0);
 							parseAttempts++;
 						} while (parseAttempts < 600);
+						}
 						#else
 						iVar9 = DECOMP_Music_AsyncParseBanks();
 						#endif
