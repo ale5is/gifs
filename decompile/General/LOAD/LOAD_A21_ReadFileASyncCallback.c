@@ -37,7 +37,7 @@ void DECOMP_LOAD_ReadFileASyncCallback(char result)
 			lqs->flags = (lqs->flags & 0x0003) | (sectorsDone << 2);
 			CdIntToPos(
 				lqs->ptrBigfileCdPos->cdpos +
-				BIG_GETENTRY(lqs->ptrBigfileCdPos)[lqs->subfileIndex].offset +
+				((struct BigEntry *)BIG_GETENTRY(lqs->ptrBigfileCdPos))[lqs->subfileIndex].offset +
 				sectorsDone,
 				location);
 			if (CdControl(CdlSetloc, (u_char *)location, commandResult) == 0)
