@@ -204,7 +204,7 @@ function Ensure-Python {
     $sitePackages = Join-Path $pythonRoot 'Lib\site-packages'
     $readyMarker = Join-Path $pythonRoot '.gasmoxian-dependencies-ready'
     if ((Test-Path -LiteralPath $pythonExe) -and (Test-Path -LiteralPath $readyMarker)) {
-        & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+        & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pymkpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
         if ($LASTEXITCODE -eq 0) {
             Write-Log 'Python portable y todas sus dependencias superaron la verificación.'
             return $pythonExe
@@ -240,9 +240,9 @@ function Ensure-Python {
     }
 
     $env:PYTHONPATH = $sitePackages
-    & $pythonExe -m pip install --upgrade --disable-pip-version-check --no-warn-script-location --target $sitePackages setuptools wheel requests opencv-python==4.12.0.88 pillow pyxdelta==0.3.0 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+    & $pythonExe -m pip install --upgrade --disable-pip-version-check --no-warn-script-location --target $sitePackages setuptools wheel requests opencv-python==4.12.0.88 pillow pymkpsxiso==0.3.0 pyxdelta==0.3.0 2>&1 | ForEach-Object { Write-Log ([string]$_) }
     if ($LASTEXITCODE -ne 0) { throw "No se pudieron instalar las dependencias Python (código $LASTEXITCODE)." }
-    & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+    & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pymkpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
     if ($LASTEXITCODE -ne 0) { throw 'Las dependencias Python no pasaron la prueba de importación.' }
     Set-Content -LiteralPath $readyMarker -Value 'Python 3.12 dependencies ready' -Encoding ASCII
     return $pythonExe
@@ -548,6 +548,7 @@ try {
         $dumpLog = Join-Path $verifyRoot ($verifyImage.Name + '-dump.log')
         & $pythonExe -c $pythonCode *> $dumpLog
         if ($LASTEXITCODE -ne 0) { throw "pydumpsxiso falló al verificar la imagen $($verifyImage.Name)." }
+        $verifyImage.DiscDirectory = $discDirectory
         $bigfileSource = Join-Path $discDirectory 'BIGFILE.BIG'
         if (-not (Test-Path -LiteralPath $bigfileSource -PathType Leaf)) { throw "La imagen $($verifyImage.Name) no contiene BIGFILE.BIG." }
         $bigtoolDirectory = Join-Path $verifyRoot ($verifyImage.Name + '-bigtool')
@@ -566,6 +567,21 @@ try {
     }
     $baseEntries = $verifyImages[0].Entries
     $finalEntries = $verifyImages[1].Entries
+    $rebuiltDiscDirectory = Join-Path $buildDirectory 'ctr-u_rebuild_PS1'
+    foreach ($rootFileName in @('SYSTEM.CNF', 'SCUS_944.26', 'GASMODSC.BIN', 'BIGFILE.BIG')) {
+        $stagedRootFile = Join-Path $rebuiltDiscDirectory $rootFileName
+        $finalRootFile = Join-Path $verifyImages[1].DiscDirectory $rootFileName
+        if (-not (Test-Path -LiteralPath $stagedRootFile -PathType Leaf) -or
+            -not (Test-Path -LiteralPath $finalRootFile -PathType Leaf)) {
+            throw "La ISO final no contiene el archivo raíz requerido $rootFileName."
+        }
+        if ((Get-Item -LiteralPath $stagedRootFile).Length -ne (Get-Item -LiteralPath $finalRootFile).Length -or
+            (Get-FileHash -LiteralPath $stagedRootFile -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $finalRootFile -Algorithm SHA256).Hash) {
+            throw "El archivo raíz $rootFileName de la ISO final no coincide con el archivo preparado."
+        }
+    }
+    $stagedBigfileList = @(Get-Content -LiteralPath (Join-Path $rebuiltDiscDirectory 'bigfile.txt'))
+    if ($stagedBigfileList.Count -ne 612) { throw "El árbol preparado contiene $($stagedBigfileList.Count) entradas BIGFILE; esperado 612." }
     $rebuiltOverlayEntries = @(230, 232)
     if ($baseEntries.Count -ne 608 -or $finalEntries.Count -ne 612) {
         throw "Conteo BIGFILE inesperado: base=$($baseEntries.Count), final=$($finalEntries.Count); esperado 608/612."
@@ -576,7 +592,18 @@ try {
         $finalFile = Join-Path (Join-Path $verifyImages[1].Directory 'bigfile') ('file_{0:D4}.bin' -f $index)
         if (-not (Test-Path -LiteralPath $baseFile) -or -not (Test-Path -LiteralPath $finalFile)) { throw "Falta el BIGFILE entry $index durante la comparación." }
         if ($index -in $rebuiltOverlayEntries) {
-            if ((Get-Item -LiteralPath $finalFile).Length -le 0) { throw "El overlay reconstruido $index está vacío." }
+            $baseOverlayHash = (Get-FileHash -LiteralPath $baseFile -Algorithm SHA256).Hash
+            $finalOverlayHash = (Get-FileHash -LiteralPath $finalFile -Algorithm SHA256).Hash
+            if ($baseOverlayHash -eq $finalOverlayHash) {
+                throw "El overlay $index no cambió respecto de la base oficial; el parche MIPS no llegó al BIGFILE."
+            }
+            $stagedOverlayPath = $stagedBigfileList[$index].Replace('/', '\')
+            $stagedOverlay = Join-Path (Join-Path $rebuiltDiscDirectory 'bigfile') $stagedOverlayPath
+            if (-not (Test-Path -LiteralPath $stagedOverlay -PathType Leaf) -or
+                (Get-Item -LiteralPath $finalFile).Length -ne (Get-Item -LiteralPath $stagedOverlay).Length -or
+                (Get-FileHash -LiteralPath $finalFile -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $stagedOverlay -Algorithm SHA256).Hash) {
+                throw "El overlay reconstruido $index no coincide con el segmento preparado $stagedOverlayPath."
+            }
             continue
         }
         if ((Get-Item -LiteralPath $baseFile).Length -ne (Get-Item -LiteralPath $finalFile).Length -or

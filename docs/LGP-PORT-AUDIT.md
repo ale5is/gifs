@@ -47,6 +47,8 @@ The hashes remain the primary provenance check; structural validation catches a 
 
 The previously tested image was not a valid LGP 1P build: its extracted BIGFILE entries 608-611 did not match the pinned LGP asset hashes, and all eight DriverSpawn positions in both extracted LEVs were (0,0,0). That image is retained only as debugging evidence and must not be used for another runtime test.
 
+The current packager therefore verifies the **re-extracted final ISO**, not only the staging files: SYSTEM.CNF, SCUS_944.26, GASMODSC.BIN and BIGFILE.BIG must match the prepared disc tree; overlays 230/232 must match their prepared rebuilt bytes and differ from the official base; entries 608-611 must match the four pinned LGP 1P hashes.
+
 ## Reference implementation comparison
 
 CTR-ModSDK's public mods/Levels/PS1_TrackROM sample is a coordinated patch, not merely a BIGFILE append. Its build list replaces LOAD_TenStages and also includes custom-track support such as driver-MPK selection, clip-buffer sizing, model lookup, and menu/overlay integration. Its clip_buffer.c returns 0x4000 for custom tracks.
