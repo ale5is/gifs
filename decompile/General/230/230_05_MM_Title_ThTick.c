@@ -16,6 +16,14 @@ void DECOMP_MM_Title_ThTick(struct Thread *title)
   short rot[3];
 
   // frame counters
+#ifdef REBUILD_PS1
+  // The Gasmoxian test build skips the one-time Crash/CTR title animation,
+  // using the same terminal timer value as the retail face-button skip.
+  if (D230.MM_State == 0 && D230.timerInTitle < FPS_DOUBLE(1000))
+  {
+    D230.timerInTitle = FPS_DOUBLE(1000);
+  }
+#endif
   timer = D230.timerInTitle;
 
   // If you press Cross, Circle, Triangle, or Square
