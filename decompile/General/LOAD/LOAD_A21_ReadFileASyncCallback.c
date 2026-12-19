@@ -30,10 +30,9 @@ void DECOMP_LOAD_ReadFileASyncCallback(char result)
 		sectorsDone += completedChunk;
 		if (sectorsDone < totalSectors)
 		{
-			u_int nextChunk = totalSectors - sectorsDone;
+			u_int nextChunk = 0x40;
 			CdlLOC location[2];
 			u_char commandResult[8];
-			if (nextChunk > 0x40) nextChunk = 0x40;
 			lqs->flags = (lqs->flags & 0x0003) | (sectorsDone << 2);
 			CdIntToPos(
 				lqs->ptrBigfileCdPos->cdpos +

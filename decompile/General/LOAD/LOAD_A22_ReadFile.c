@@ -48,7 +48,12 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 		data.currSlot.flags = data.currSlot.flags | 1;
 
 		// MEMPACK_AllocMem
-		buf = (void *)DECOMP_MEMPACK_AllocMem(*size + 0x7ffU & 0xfffff800); // "FILE"
+		u_int allocationSize = (*size + 0x7ffU) & 0xfffff800;
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+		// The final asynchronous CD chunk is padded to 64 sectors.
+		if ((callback != 0) && ((allocationSize >> 0xb) > 0x40)) allocationSize += 0x20000;
+	#endif
+		buf = (void *)DECOMP_MEMPACK_AllocMem(allocationSize); // "FILE"
 
 		// if allocation failed
 		if (buf == (void *)0x0)

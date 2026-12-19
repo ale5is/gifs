@@ -23,6 +23,9 @@ if ($code -match 'CdReadCallback\(\(CdlCB\)0x0\)|CdReadSync\(1|GASMOX_READ_CdFil
 if ($code -notmatch 'sectorsToRead\s*>\s*0x40') {
     throw 'The initial asynchronous PS1 read must be capped at 64 sectors.'
 }
+if ($code -notmatch 'allocationSize\s*\+=\s*0x20000') {
+    throw 'Large asynchronous reads must reserve room for a padded 64-sector final chunk.'
+}
 if ($callbackCode -notmatch 'lqs->flags\s*>>\s*2') {
     throw 'The asynchronous callback must persist chunk progress in unused LoadQueueSlot flag bits.'
 }
@@ -31,6 +34,9 @@ if ($callbackCode -notmatch 'CdReadCallback\(\(CdlCB\)&DECOMP_LOAD_ReadFileASync
 }
 if ($callbackCode -notmatch 'CdRead\(\s*nextChunk') {
     throw 'The asynchronous callback must issue the next sector chunk before notifying the file callback.'
+}
+if ($callbackCode -notmatch 'u_int nextChunk\s*=\s*0x40') {
+    throw 'The final asynchronous CD chunk must be padded to 64 sectors.'
 }
 
 Write-Host 'PS1 asynchronous CD callback tests passed.'
