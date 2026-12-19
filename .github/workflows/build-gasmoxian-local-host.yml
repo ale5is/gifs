@@ -361,13 +361,24 @@ jobs:
           $moduleMemoryPath = Join-Path $sections 'module-memory.json'
           if (-not (Test-Path -LiteralPath $moduleMemoryPath -PathType Leaf)) { throw 'The MIPS linker module-memory.json report is missing.' }
           $moduleMemory = Get-Content -LiteralPath $moduleMemoryPath -Raw | ConvertFrom-Json
+          $moduleLinkedSize = [long]$moduleMemory.module_linked_memory_size
+          $moduleMemorySize = [long]$moduleMemory.module_memory_size
+          $moduleFileSize = [long]$moduleMemory.module_file_size
           $moduleEnd = [Convert]::ToInt64(([string]$moduleMemory.module_end).Substring(2), 16)
+          $moduleReservedEnd = [Convert]::ToInt64(([string]$moduleMemory.module_reserved_end).Substring(2), 16)
+          $expectedModuleSize = [Math]::Max($moduleLinkedSize, $moduleFileSize)
+          $expectedBssSize = [Math]::Max(0, $moduleLinkedSize - $moduleFileSize)
+          $expectedFileOverhang = [Math]::Max(0, $moduleFileSize - $moduleLinkedSize)
           if ($moduleMemory.module_base -ne '0x80700000' -or
-              $moduleMemory.module_file_size -ne $module.size -or
-              $moduleMemory.module_memory_size -lt $moduleMemory.module_file_size -or
-              $moduleMemory.module_memory_size -gt 0xA0000 -or
-              $moduleMemory.module_bss_and_padding_size -ne ($moduleMemory.module_memory_size - $moduleMemory.module_file_size) -or
-              $moduleEnd -ne (0x80700000 + $moduleMemory.module_memory_size)) {
+              $moduleFileSize -ne $module.size -or
+              $moduleLinkedSize -le 0 -or
+              $moduleMemorySize -ne $expectedModuleSize -or
+              $moduleMemorySize -gt 0xA0000 -or
+              $moduleMemory.module_bss_and_padding_size -ne $expectedBssSize -or
+              $moduleMemory.module_file_overhang_size -ne $expectedFileOverhang -or
+              $moduleEnd -ne (0x80700000 + $moduleLinkedSize) -or
+              $moduleReservedEnd -ne (0x80700000 + $moduleMemorySize) -or
+              $moduleReservedEnd -gt 0x807A0000) {
             throw 'The linked GASMODSC memory footprint does not fit the reserved 0xA0000-byte module window.'
           }
           $hostManifest = @()

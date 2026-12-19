@@ -118,14 +118,14 @@ El test ENet del workflow valida la respuesta SG_ROOMS v3 con 16 salas. Esto no 
 
 - Flujo de creación documentado: Blender/OBJ, CrashTeamEditor para geometría/colisión/rutas LEV, CTR-tools para preparar/exportar VRM, y CTR-ModSDK/Crash Team Modding para buildList y BIN/CUE.
 - El parser CTR-tools r14 puede no comprender todas las extensiones de algunos LEV; un error del parser no demuestra por sí solo que el juego no pueda cargarlo.
-- El constructor utiliza pymkpsxiso 0.3.0 (bindings pydumpsxiso/pymkpsxiso), CTR-tools bigtool r14 y mkpsxiso 2.30, con versiones/hash fijados.
+- El constructor usa pydumpsxiso para extracción y el ejecutable oficial mkpsxiso 2.30 (SHA256 fijado) para reconstruir. El módulo Python del toolchain se parchea para invocar ese ejecutable y no importa ni instala el wrapper pymkpsxiso 0.3.0. CTR-tools bigtool r14 y xdelta3 3.0.11.1 también quedan fijados por versión/hash.
 - No asumir que la herramienta VRM Replacement mencionada en créditos de Lolo es equivalente al flujo VRAM/VRM de CTR-tools sin una versión verificable.
 
 ## Verificación y pendientes
 
 Comprobado localmente en esta revisión:
 
-- 48 pruebas Python de loader, BIGFILE, parche base y launcher pasaron en la suite completa.
+- 51 pruebas Python de loader, BIGFILE, parche base, estructura LEV y launcher pasaron en la suite completa.
 - Los cinco scripts PowerShell modificados pasaron el parser de PowerShell.
 - xdelta3 3.0.11.1 aplicó el parche completo LGP y produjo exactamente el tamaño y SHA256 esperados.
 - Los cuatro assets LGP 1P en src/tracks coinciden con el manifiesto y los hashes fijados.
@@ -133,11 +133,10 @@ Comprobado localmente en esta revisión:
 
 Pendiente:
 
-1. Ejecutar toda la suite Python, incluida la prueba del plugin BIGFILE y la prueba del parche base.
-2. Ejecutar el workflow CI y confirmar compilación/link MIPS, cliente/servidor y manifiesto schema 2.
-3. Descargar el nuevo paquete CI y construir una imagen nueva desde el BIN original.
-4. Confirmar que la comparación BIGFILE da 606 entradas intactas, overlays 230/232 reconstruidos y cuatro assets anexados.
-5. Probar en DuckStation que el loader llega al selector Gasmoxian, inicia GClient y permite cargar Hasty Hedges y Wumpa World.
+1. Confirmar el workflow Actions #127: compilación/link MIPS, cliente/servidor Windows, prueba ENet y manifiesto schema 2. El #126 compiló MIPS y pasó los tests, pero MSVC detectó los `_Static_assert` del header compartido; ahora quedan protegidos por `REBUILD_PS1`.
+2. Descargar el nuevo paquete CI y construir una imagen nueva desde el BIN original.
+3. Confirmar que la comparación BIGFILE da 606 entradas intactas, overlays 230/232 reconstruidos y cuatro assets anexados.
+4. Probar en DuckStation que el loader llega al selector Gasmoxian, inicia GClient y permite cargar Hasty Hedges y Wumpa World.
 6. Probar al menos dos clientes contra el servidor local y completar una carrera.
 
 Hasta completar los pasos runtime, no declarar corregida la pantalla negra ni distribuir la imagen como validada.

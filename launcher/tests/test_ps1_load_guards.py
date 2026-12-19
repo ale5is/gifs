@@ -117,6 +117,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("GASMOXIAN_MEMPACK_END       0x80700000", custom)
         self.assertIn("GASMOXIAN_MODULE_BASE       0x80700000", custom)
         self.assertIn("GASMOXIAN_RAM_END - GASMOXIAN_STACK_GUARD", custom)
+        self.assertIn("#if defined(REBUILD_PS1)\n_Static_assert", custom)
 
     def test_itemless_custom_tracks_keep_eight_distinct_online_spawns(self):
         hooks = (ROOT / "decompile/General/AltMods/Gasmoxian/hooks.c").read_text(encoding="utf-8")
@@ -470,6 +471,8 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("module_file_overhang_size", workflow)
         self.assertIn('if [ "$module_file_size" -gt "$module_linked_memory_size" ]; then', workflow)
         self.assertIn('module_file_overhang_size=$((module_file_size - module_linked_memory_size))', workflow)
+        self.assertIn("$expectedModuleSize = [Math]::Max($moduleLinkedSize, $moduleFileSize)", workflow)
+        self.assertIn("$moduleReservedEnd -ne (0x80700000 + $moduleMemorySize)", workflow)
 
     def test_local_host_session_stops_orphaned_emulator_and_records_process_paths(self):
         start = (ROOT / "mods/Windows/Gasmoxian/Network_PC/Start-LocalHost.ps1").read_text(encoding="utf-8")

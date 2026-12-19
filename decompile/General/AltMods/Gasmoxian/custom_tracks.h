@@ -25,10 +25,12 @@
 #define GASMOXIAN_RAM_END           0x80800000
 #define GASMOXIAN_STACK_GUARD       0x00024000
 
+#if defined(REBUILD_PS1)
 _Static_assert(GASMOXIAN_PRIMMEM_BASE >= GASMOXIAN_MODULE_BASE + GASMOXIAN_MODULE_MAX_SIZE,
 	"Gasmoxian PrimMem must start after the reserved module range");
 _Static_assert(GASMOXIAN_PRIMMEM_BASE + (2 * GASMOXIAN_PRIMMEM_SIZE) <=
 	GASMOXIAN_RAM_END - GASMOXIAN_STACK_GUARD,
 	"Gasmoxian PrimMem must not overlap the PS1 stack guard");
+#endif
 
 #endif
