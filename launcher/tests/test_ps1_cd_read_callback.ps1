@@ -82,6 +82,15 @@ if ($howlEndCode -notmatch 'CdReadSync\(1' -or $howlEndCode -notmatch 'DECOMP_LO
 if ($howlEndCode -notmatch 'sdata->queueReady == 0' -or $howlEndCode -notmatch 'sdata->ReadFileAsyncCallbackFuncPtr != 0' -or $howlEndCode -notmatch 'sdata->queueReady == 2' -or $howlEndCode -notmatch 'sdata->queueReady == 3') {
     throw 'A HOWL retry must wait until the queued file reader has released the CD drive.'
 }
+
+$tenStagesCode = Get-Content (Join-Path $projectRoot 'decompile/General/LOAD/LOAD_A45_TenStages.c') -Raw
+if ($tenStagesCode -notmatch 'queueSlots\[sdata->queueLength - 1\]\.flags \|= 2') {
+    throw 'When a PTR map is queued, the LEV callback must keep load_inProgress set until pointer relocation finishes.'
+}
+$ptrCallbackCode = Get-Content (Join-Path $projectRoot 'decompile/General/LOAD/LOAD_A09_Callback_LEV_Adv.c') -Raw
+if ($ptrCallbackCode -notmatch 'DECOMP_LOAD_RunPtrMap') {
+    throw 'The PTR callback must apply the LEV pointer map before loading advances.'
+}
 if ($queueCode -notmatch 'queueLength\s*!=\s*0.*queueRetry\s*!=\s*0') {
     throw 'The queue pump must allow retrying the current file even when no queued files remain.'
 }

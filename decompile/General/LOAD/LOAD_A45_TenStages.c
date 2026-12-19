@@ -586,6 +586,10 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 					((u_int)(gGT->levelID-0x2c) < 0x14)
 				)
 			{
+				// The LEV callback must not release load_inProgress yet: its
+				// pointer map is applied by the following PTR file callback.
+				sdata->queueSlots[sdata->queueLength - 1].flags |= 2;
+
 				// add PTR file to loading queue
 				uVar6 = DECOMP_LOAD_GetBigfileIndex(gGT->levelID, sdata->levelLOD, LVI_PTR);
 				DECOMP_LOAD_AppendQueue(bigfile, LT_RAW, uVar6, sdata->PatchMem_Ptr, &DECOMP_LOAD_Callback_LEV_Adv);
