@@ -82,6 +82,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertNotIn("void* pvVar1 = 0x80600000", memory_block)
         self.assertNotIn("i*0x100000", memory_block)
 
+    # Stage 0 must leave JIT pool creation to the post-LEV stage-7 path.
     def test_jit_pools_are_not_initialized_before_level_load(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
         stage_zero = source[source.index("case 0:"):source.index("case 1:")]
