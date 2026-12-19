@@ -171,12 +171,17 @@ class Ps1LoadGuardTests(unittest.TestCase):
         stage_six_start = source.index("case 6:", source.index("case 5:", source.index("case 4:")))
         stage_six_end = source.index("\n\t\tcase 7:", stage_six_start)
         stage_six = source[stage_six_start:stage_six_end]
-        lev_append = stage_six.index("DECOMP_LOAD_AppendQueue(bigfile, LT_DRAM, uVar16, 0, &DECOMP_LOAD_Callback_LEV);")
+        lev_append = stage_six.index("DECOMP_LOAD_AppendQueue((int)bigfile, LT_DRAM, uVar16, 0, &DECOMP_LOAD_Callback_LEV);")
         ptr_branch = stage_six.index("if ((gGT->gameMode2 & LEV_SWAP) != 0)", lev_append)
         flag = stage_six.index("sdata->queueSlots[sdata->queueLength - 1].flags |= 2;", ptr_branch)
-        ptr_append = stage_six.index("DECOMP_LOAD_AppendQueue(bigfile, LT_RAW, uVar6, sdata->PatchMem_Ptr, &DECOMP_LOAD_Callback_LEV_Adv);", flag)
+        ptr_append = stage_six.index("DECOMP_LOAD_AppendQueue((int)bigfile, LT_RAW, uVar6, (void*)sdata->PatchMem_Ptr, &DECOMP_LOAD_Callback_LEV_Adv);", flag)
         self.assertLess(lev_append, flag)
         self.assertLess(flag, ptr_append)
+        self.assertIn("static void GASMOX_LOAD_AppendQueue(struct BigHeader* bigfile", source)
+        self.assertIn("DECOMP_LOAD_AppendQueue((int)bigfile, LT_RAW, uVar6, (void*)sdata->PatchMem_Ptr, &DECOMP_LOAD_Callback_LEV_Adv);", stage_six)
+
+        ptr_callback = (ROOT / "decompile/General/LOAD/LOAD_A09_Callback_LEV_Adv.c").read_text(encoding="utf-8")
+        self.assertIn("DECOMP_LOAD_RunPtrMap((int)sdata->ptrLEV_DuringLoading, (int*)patchStart, patchNum);", ptr_callback)
 
     def test_ps1_loader_does_not_write_diagnostics_into_onlinectr_memory(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")

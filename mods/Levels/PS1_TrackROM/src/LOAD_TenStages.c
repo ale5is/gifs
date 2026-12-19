@@ -22,7 +22,7 @@ void RaceFlag_BeginTransition(int param_1);
 
 // Custom-track loads must not enter Oxide's podium queue hook. That hook is
 // unrelated to LGP tracks and its overlay dependency can stall stage six.
-static void GASMOX_LOAD_AppendQueue(int bigfile, int type, int fileIndex, void* destinationPtr, void* callback)
+static void GASMOX_LOAD_AppendQueue(struct BigHeader* bigfile, int type, int fileIndex, void* destinationPtr, void* callback)
 {
 	struct LoadQueueSlot* lqs;
 
@@ -575,7 +575,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			
 				// adds LEV to loading queue
 				GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, 608 + customTrackOffset,
-					0x80200000,
+					(void*)0x80200000,
 					&DECOMP_LOAD_Callback_LEV);
 			}
 			
@@ -586,14 +586,14 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 							(gGT->levelID, sdata->levelLOD, LVI_VRAM);
 	
 				// adds VRAM to loading queue
-					DECOMP_LOAD_AppendQueue(bigfile, LT_VRAM, uVar16, 0, 0);
+					DECOMP_LOAD_AppendQueue((int)bigfile, LT_VRAM, uVar16, 0, 0);
 	
 				// bigfile index, 1 = lev
 					uVar16 = DECOMP_LOAD_GetBigfileIndex
 						(gGT->levelID, sdata->levelLOD, LVI_LEV);
 	
 				// adds LEV to loading queue
-					DECOMP_LOAD_AppendQueue(bigfile, LT_DRAM, uVar16, 0, &DECOMP_LOAD_Callback_LEV);
+					DECOMP_LOAD_AppendQueue((int)bigfile, LT_DRAM, uVar16, 0, &DECOMP_LOAD_Callback_LEV);
 	
 				// if level ID is AdvHub or Cutscene
 				if ((gGT->gameMode2 & LEV_SWAP) != 0)
@@ -607,7 +607,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 							(gGT->levelID, sdata->levelLOD, LVI_PTR);
 	
 					// adds PTR map to loading queue
-						DECOMP_LOAD_AppendQueue(bigfile, LT_RAW, uVar6, sdata->PatchMem_Ptr, &DECOMP_LOAD_Callback_LEV_Adv);
+					DECOMP_LOAD_AppendQueue((int)bigfile, LT_RAW, uVar6, (void*)sdata->PatchMem_Ptr, &DECOMP_LOAD_Callback_LEV_Adv);
 				}
 			}
 
