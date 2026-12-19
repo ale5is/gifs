@@ -168,13 +168,12 @@ if (-not $cacheValid) {
 
         $discDirectory = Join-Path $workDirectory 'disc'
         $xmlPath = Join-Path $workDirectory 'disc.xml'
-        $pythonImage = ConvertTo-Json -InputObject $patchedImage -Compress
-        $pythonDisc = ConvertTo-Json -InputObject $discDirectory -Compress
-        $pythonXml = ConvertTo-Json -InputObject $xmlPath -Compress
-        $pythonCode = "import pydumpsxiso; pydumpsxiso.run($pythonImage, $pythonDisc, $pythonXml)"
+        # Pass Windows paths as argv rather than embedding them in Python
+        # literals; a path such as C:\Users contains Python escape sequences.
+        $pythonCode = 'import sys, pydumpsxiso; pydumpsxiso.run(sys.argv[1], sys.argv[2], sys.argv[3])'
         $dumpLog = Join-Path $workDirectory 'pydumpsxiso.log'
         Write-Host 'Extrayendo BIGFILE.BIG del LGP…'
-        & $resolvedPython -c $pythonCode *> $dumpLog
+        & $resolvedPython -c $pythonCode $patchedImage $discDirectory $xmlPath *> $dumpLog
         if ($LASTEXITCODE -ne 0) { throw "pydumpsxiso falló (código $LASTEXITCODE). Revisá $dumpLog" }
 
         $bigfileSource = Join-Path $discDirectory 'BIGFILE.BIG'

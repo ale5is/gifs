@@ -88,7 +88,7 @@ Start-LocalHost.ps1 inicia servidor, DuckStation y GClient en ese orden. local-s
 ## Herramientas y validación pendiente
 
 - Creación de mapas: Blender/OBJ, CrashTeamEditor para geometría/colisión/rutas LEV, CTR-tools para VRM y CTR-ModSDK para buildList/BIN/CUE.
-- Herramientas de reconstrucción fijadas: pymkpsxiso 0.3.0 (bindings pydumpsxiso/pymkpsxiso), CTR-tools bigtool r14 y mkpsxiso 2.30.
+- Herramientas de reconstrucción fijadas: pydumpsxiso (se extraen solo su extensión y DLL de runtime del wheel pymkpsxiso 0.3.0, sin instalar/importar el wrapper inestable), CTR-tools bigtool r14 y el ejecutable oficial mkpsxiso 2.30.
 - El parser CTR-tools puede no comprender todas las extensiones LEV; un error de parser no demuestra por sí solo que el juego no pueda cargarlo.
 
 ~~~powershell

@@ -204,7 +204,7 @@ function Ensure-Python {
     $sitePackages = Join-Path $pythonRoot 'Lib\site-packages'
     $readyMarker = Join-Path $pythonRoot '.gasmoxian-dependencies-ready'
     if ((Test-Path -LiteralPath $pythonExe) -and (Test-Path -LiteralPath $readyMarker)) {
-        & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pymkpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+        & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
         if ($LASTEXITCODE -eq 0) {
             Write-Log 'Python portable y todas sus dependencias superaron la verificación.'
             return $pythonExe
@@ -240,12 +240,58 @@ function Ensure-Python {
     }
 
     $env:PYTHONPATH = $sitePackages
-    & $pythonExe -m pip install --upgrade --disable-pip-version-check --no-warn-script-location --target $sitePackages setuptools wheel requests opencv-python==4.12.0.88 pillow pymkpsxiso==0.3.0 pyxdelta==0.3.0 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+    & $pythonExe -m pip install --upgrade --disable-pip-version-check --no-warn-script-location --target $sitePackages setuptools wheel requests opencv-python==4.12.0.88 pillow pyxdelta==0.3.0 2>&1 | ForEach-Object { Write-Log ([string]$_) }
     if ($LASTEXITCODE -ne 0) { throw "No se pudieron instalar las dependencias Python (código $LASTEXITCODE)." }
-    & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pymkpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+    Ensure-Pydumpsxiso -PythonExe $pythonExe -SitePackages $sitePackages
+    & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
     if ($LASTEXITCODE -ne 0) { throw 'Las dependencias Python no pasaron la prueba de importación.' }
     Set-Content -LiteralPath $readyMarker -Value 'Python 3.12 dependencies ready' -Encoding ASCII
     return $pythonExe
+}
+
+function Ensure-Pydumpsxiso([string]$PythonExe, [string]$SitePackages) {
+    & $PythonExe -c 'import pydumpsxiso' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+    if ($LASTEXITCODE -eq 0) { return }
+
+    # pymkpsxiso 0.3.0 bundles the required pydumpsxiso extension, but its
+    # Python build wrapper is unstable. Download the wheel only; extract the
+    # pydumpsxiso binary and its MSVC runtime DLL without installing/importing
+    # the pymkpsxiso wrapper or its dist-info package.
+    $wheelDirectory = Join-Path $StateRoot 'Runtime\Tools\pydumpsxiso-wheel'
+    New-Item -ItemType Directory -Path $wheelDirectory -Force | Out-Null
+    $wheel = Get-ChildItem -LiteralPath $wheelDirectory -File -Filter 'pymkpsxiso-0.3.0-*.whl' | Select-Object -First 1
+    if (-not $wheel) {
+        & $PythonExe -m pip download --disable-pip-version-check --only-binary=:all: --no-deps --dest $wheelDirectory 'pymkpsxiso==0.3.0' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+        if ($LASTEXITCODE -ne 0) { throw "No se pudo descargar el wheel que contiene pydumpsxiso (código $LASTEXITCODE)." }
+        $wheel = Get-ChildItem -LiteralPath $wheelDirectory -File -Filter 'pymkpsxiso-0.3.0-*.whl' | Select-Object -First 1
+    }
+    if (-not $wheel) { throw 'No se encontró el wheel binario de pydumpsxiso después de descargarlo.' }
+
+    $extractCode = @'
+import pathlib
+import sys
+import zipfile
+
+wheel_path = pathlib.Path(sys.argv[1])
+destination = pathlib.Path(sys.argv[2])
+with zipfile.ZipFile(wheel_path) as archive:
+    members = [
+        name for name in archive.namelist()
+        if name.lower().endswith(".dll")
+        or (pathlib.PurePosixPath(name).name.lower().startswith("pydumpsxiso")
+            and name.lower().endswith(".pyd"))
+    ]
+    extensions = [name for name in members if pathlib.PurePosixPath(name).name.lower().startswith("pydumpsxiso")]
+    runtimes = [name for name in members if name.lower().endswith(".dll")]
+    if len(extensions) != 1 or not runtimes:
+        raise RuntimeError("The wheel does not contain one pydumpsxiso extension and its runtime DLL.")
+    for name in members:
+        (destination / pathlib.PurePosixPath(name).name).write_bytes(archive.read(name))
+'@
+    & $PythonExe -c $extractCode $wheel.FullName $SitePackages 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudieron extraer pydumpsxiso y su runtime DLL sin instalar el wrapper.' }
+    & $PythonExe -c 'import pydumpsxiso' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+    if ($LASTEXITCODE -ne 0) { throw 'El módulo pydumpsxiso extraído no se pudo importar.' }
 }
 
 function Ensure-CtrTools([string]$GameRoot) {
@@ -541,12 +587,11 @@ try {
     foreach ($verifyImage in $verifyImages) {
         $discDirectory = Join-Path $verifyRoot ($verifyImage.Name + '-disc')
         $xmlPath = Join-Path $verifyRoot ($verifyImage.Name + '.xml')
-        $pythonImage = ConvertTo-Json -InputObject $verifyImage.Path -Compress
-        $pythonDisc = ConvertTo-Json -InputObject $discDirectory -Compress
-        $pythonXml = ConvertTo-Json -InputObject $xmlPath -Compress
-        $pythonCode = "import pydumpsxiso; pydumpsxiso.run($pythonImage, $pythonDisc, $pythonXml)"
+        # Keep paths out of Python source literals so Windows backslashes are
+        # never interpreted as escapes (for example, the \U in C:\Users).
+        $pythonCode = 'import sys, pydumpsxiso; pydumpsxiso.run(sys.argv[1], sys.argv[2], sys.argv[3])'
         $dumpLog = Join-Path $verifyRoot ($verifyImage.Name + '-dump.log')
-        & $pythonExe -c $pythonCode *> $dumpLog
+        & $pythonExe -c $pythonCode $verifyImage.Path $discDirectory $xmlPath *> $dumpLog
         if ($LASTEXITCODE -ne 0) { throw "pydumpsxiso falló al verificar la imagen $($verifyImage.Name)." }
         $verifyImage.DiscDirectory = $discDirectory
         $bigfileSource = Join-Path $discDirectory 'BIGFILE.BIG'

@@ -45,6 +45,11 @@ without launching DuckStation or GClient.
 
 The launcher does not include the commercial game, BIOS or LGP track assets.
 The first preparation needs Internet access and may take several minutes.
+For disc extraction, the launcher downloads the pymkpsxiso 0.3.0 wheel only as
+the source of the pydumpsxiso extension and its MSVC runtime DLL. It extracts
+those two binaries without installing or importing the unstable pymkpsxiso
+wrapper. Disc construction uses the separately pinned official mkpsxiso 2.30
+executable.
 Logs are stored under:
 %LOCALAPPDATA%\PavoGasmoxianLauncher\logs\
 

@@ -301,6 +301,17 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("if (sdata->queueLength > 6)", stage_six)
         self.assertNotIn("(void*)0x80200000", source)
 
+    def test_pydumpsxiso_receives_windows_paths_as_argv(self):
+        tracks = (ROOT / "mods/Levels/PS1_TrackROM/Download-LgpTracks.ps1").read_text(encoding="utf-8")
+        builder = (ROOT / "launcher/Build-GasmoxianBackup.ps1").read_text(encoding="utf-8")
+        python_code = "import sys, pydumpsxiso; pydumpsxiso.run(sys.argv[1], sys.argv[2], sys.argv[3])"
+
+        self.assertIn(python_code, tracks)
+        self.assertIn("-c $pythonCode $patchedImage $discDirectory $xmlPath", tracks)
+        self.assertIn(python_code, builder)
+        self.assertIn("-c $pythonCode $verifyImage.Path $discDirectory $xmlPath", builder)
+        self.assertNotIn("$pythonImage = ConvertTo-Json", tracks + builder)
+
     def test_ps1_driver_spawn_uses_hardware_scratchpad_not_a_large_stack_buffer(self):
         source = (ROOT / "decompile/General/Vehicle/VehBirth_TeleportSelf.c").read_text(encoding="utf-8")
         collision_header = (ROOT / "include/namespace_Coll.h").read_text(encoding="utf-8")
@@ -484,8 +495,14 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("file_{0:D4}.bin", source)
         self.assertIn("CTR-Gasmoxian-LGP.bin.new", source)
         self.assertIn("CTR-Gasmoxian-LGP-*.bin", source)
-        self.assertIn("pymkpsxiso==0.3.0", source)
-        self.assertIn("import cv2, PIL, pydumpsxiso, pymkpsxiso, pyxdelta", source)
+        ensure_python = source.split("function Ensure-Python", 1)[1].split("function Ensure-Pydumpsxiso", 1)[0]
+        self.assertNotIn("pymkpsxiso", ensure_python)
+        self.assertIn("import cv2, PIL, pydumpsxiso, pyxdelta", ensure_python)
+        self.assertIn("function Ensure-Pydumpsxiso", source)
+        self.assertIn("pip download", source)
+        self.assertIn("pydumpsxiso extension and its runtime DLL", source)
+        self.assertIn('name.lower().endswith(".dll")', source)
+        self.assertIn('name.lower().endswith(".pyd")', source)
         self.assertIn("source.Replace('import pymkpsxiso', 'import subprocess')", source)
         self.assertIn("$buildInfo.module_memory", source)
         self.assertIn("module_bss_and_padding_size", source)

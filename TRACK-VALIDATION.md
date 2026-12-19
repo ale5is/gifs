@@ -127,7 +127,7 @@ El test ENet del workflow valida la respuesta SG_ROOMS v3 con 16 salas. Esto no 
 
 Comprobado localmente en esta revisión:
 
-- 52 pruebas Python de loader, BIGFILE, parche base, estructura LEV y launcher pasaron en la suite completa.
+- 53 pruebas Python de loader, BIGFILE, parche base, estructura LEV y launcher pasaron; también pasaron los seis scripts PowerShell de DuckStation, mkpsxiso, orden del host, CD asíncrono, attach temprano de GClient e intro skip.
 - GClient ahora lee el tail de diagnóstico `0x8000C3F0..0x8000C3FC` fuera de `OnlineCTR`: marcador de arranque, tamaño del módulo, estado principal y estado de inicialización de drivers. Esto permite distinguir fallo de lectura CD, hook no alcanzado y bloqueo posterior sin escribir en la estructura de red.
 - Los cinco scripts PowerShell modificados pasaron el parser de PowerShell.
 - xdelta3 3.0.11.1 aplicó el parche completo LGP y produjo exactamente el tamaño y SHA256 esperados.
