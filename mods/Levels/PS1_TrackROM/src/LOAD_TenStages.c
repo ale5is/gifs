@@ -1,6 +1,12 @@
 #include <common.h>
 #include "../../../../decompile/General/AltMods/Gasmoxian/custom_tracks.h"
 
+// Temporary boot probe: OnlineCTR.serverLockIn1 is unused until the server
+// selector, and GClient is deliberately not started during this test.
+#ifdef REBUILD_PS1
+#define LOAD_STAGE0_DEBUG_MARKER (*(volatile unsigned char*)0x8000C012)
+#endif
+
 void CDSYS_XAPauseRequest();
 void MEMPACK_PopToState(int id);
 void LOAD_Callback_LEV_Adv(struct LoadQueueSlot * lqs);
@@ -71,6 +77,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 	{
 		case 0:
 		{
+#ifdef REBUILD_PS1
+			LOAD_STAGE0_DEBUG_MARKER = 0x10;
+#endif
 
 #ifndef REBUILD_PS1
 				// if level is not AdvGarage or Naughty Dog Box Scene
@@ -81,6 +90,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 #endif
 
 			CDSYS_XAPauseRequest();
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x20;
+#endif
 
 			// if first boot (SCEA + Copyright + ND Box)
 			if (sdata->boolFirstBoot != 0)
@@ -123,6 +135,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			gGT->level2 = 0;
 
 			DrawSync(0);
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x30;
+#endif
 
 			// no overlay transition
 			gGT->overlayTransition = 0;
@@ -251,18 +266,27 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 					// Reserve the two 20 KiB primitive buffers below the module
 					// boundary, leaving the same 0x4400 HighMem gap as the reference.
 				DECOMP_MainInit_OTMem(gGT);
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x40;
+#endif
 #ifndef REBUILD_PC
 				int backup = sdata->mempack[0].firstFreeByte;
 				sdata->mempack[0].firstFreeByte =
 						(int)sdata->mempack[0].lastFreeByte - 0xA000 - (0x2200 * 2);
 					DECOMP_MainInit_PrimMem(gGT, 0xA000);
 				sdata->mempack[0].firstFreeByte = backup;
+#ifdef REBUILD_PS1
+					LOAD_STAGE0_DEBUG_MARKER = 0x50;
+#endif
 #else
 					DECOMP_MainInit_PrimMem(gGT, 0xA000);
 #endif
 
 				// JIT pools are initialized after the LEV is loaded (stage 7).
 				// The reference loader deliberately does not initialize them here.
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x60;
+#endif
 			break;
 		}
 		case 1:
