@@ -97,6 +97,8 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("DECOMP_CDSYS_XAPauseRequest();", stage_zero)
         self.assertIn("DECOMP_CDSYS_XAPauseRequest();", reference_stage_zero)
         self.assertNotIn("CDSYS_XAPauseRequest();", stage_zero.replace("DECOMP_CDSYS_XAPauseRequest();", ""))
+        for call in ("DECOMP_MEMPACK_SwapPacks(0);", "DECOMP_MEMPACK_PopToState(sdata->bookmarkID);", "DECOMP_MEMPACK_PushState();"):
+            self.assertIn(call, stage_zero)
 
 
 if __name__ == "__main__":

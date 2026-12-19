@@ -7,9 +7,7 @@
 #define LOAD_STAGE0_DEBUG_MARKER (*(volatile unsigned char*)0x8000C012)
 #endif
 
-void MEMPACK_PopToState(int id);
 void LOAD_Callback_LEV_Adv(struct LoadQueueSlot * lqs);
-int MEMPACK_PushState();
 void MM_JumpTo_Title_FirstTime();
 void MM_JumpTo_Characters();
 void MM_JumpTo_TrackSelect();
@@ -113,15 +111,21 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			{
 				// change active allocation system to #1
 				// used for whole game (except adventure arena)
-				MEMPACK_SwapPacks(0);
+					DECOMP_MEMPACK_SwapPacks(0);
 
 				// erase all memory loaded after first boot
-				MEMPACK_PopToState(sdata->bookmarkID);
+					DECOMP_MEMPACK_PopToState(sdata->bookmarkID);
 			}
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x21;
+#endif
 
 			// pop back here for every load, after first load,
 			// this permanently reserves LNG, bigfile header, etc
-			sdata->bookmarkID = MEMPACK_PushState();
+				sdata->bookmarkID = DECOMP_MEMPACK_PushState();
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x22;
+#endif
 
 			// Turn off HUD
 			gGT->hudFlags &= 0xfe;
@@ -132,6 +136,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 
 			gGT->level1 = 0;
 			gGT->level2 = 0;
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0x23;
+#endif
 
 			DrawSync(0);
 #ifdef REBUILD_PS1
