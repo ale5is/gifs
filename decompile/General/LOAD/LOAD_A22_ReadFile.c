@@ -114,7 +114,18 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 #endif
 
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-			iVar3 = CdReadSync(0,(u_char *)0x0);
+				// Poll the non-blocking read while yielding to VBlank. DuckStation
+				// can leave the blocking CdReadSync(0) path spinning forever on
+				// large startup LEV files even though the requested sectors exist.
+				// Mode 1 reports the remaining sectors without blocking; VSync lets
+				// the emulator deliver CD progress before the next poll.
+				LOAD_READFILE_DEBUG_MARKER = 0xD7;
+				do
+				{
+					iVar3 = CdReadSync(1,(u_char *)0x0);
+					if (iVar3 > 0) VSync(0);
+				} while (iVar3 > 0);
+				LOAD_READFILE_DEBUG_MARKER = (iVar3 == 0) ? 0xD8 : 0xD9;
 			bVar1 = iVar3 == 0;
 			LOAD_READFILE_DEBUG_MARKER = bVar1 ? 0xDA : 0xDB;
 	#else
