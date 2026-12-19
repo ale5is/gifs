@@ -6,6 +6,8 @@
 #ifdef REBUILD_PS1
 #define LOAD_STAGE0_DEBUG_MARKER (*(volatile unsigned char*)0x8000C012)
 #define LOAD_STAGE6_CALL_COUNTER (*(volatile unsigned char*)0x8000C02D)
+#define LOAD_QUEUE_PUMP_COUNTER (*(volatile unsigned char*)0x8000C029)
+void DECOMP_LOAD_NextQueuedFile();
 #endif
 
 void LOAD_Callback_LEV_Adv(struct LoadQueueSlot * lqs);
@@ -520,7 +522,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		case 6:
 		{
 				int parseAttempts;
+				int queueAttempts;
 				parseAttempts = 0;
+				queueAttempts = 0;
 #ifdef REBUILD_PS1
 					LOAD_STAGE6_CALL_COUNTER++;
 				LOAD_STAGE0_DEBUG_MARKER = 0xB0;
@@ -707,6 +711,30 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 						DECOMP_LOAD_AppendQueue(bigfile, LT_RAW, uVar6, sdata->PatchMem_Ptr, &DECOMP_LOAD_Callback_LEV_Adv);
 				}
 			}
+
+#ifdef REBUILD_PS1
+				// The startup path can reach this loader before the regular frame
+				// loop begins. Drain the just-enqueued custom-track files here,
+				// using the same queue pump as Hub_SwapNow, so the LEV callback
+				// publishes ptrLEV_DuringLoading before stage 7 dereferences it.
+				if (GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID))
+				{
+					LOAD_STAGE0_DEBUG_MARKER = 0xB8;
+					while ((sdata->queueLength != 0 || sdata->load_inProgress != 0) && queueAttempts < 600)
+					{
+						LOAD_QUEUE_PUMP_COUNTER++;
+						DECOMP_LOAD_NextQueuedFile();
+						VSync(0);
+						queueAttempts++;
+					}
+					if (sdata->queueLength != 0 || sdata->load_inProgress != 0 || sdata->ptrLEV_DuringLoading == 0)
+					{
+						LOAD_STAGE0_DEBUG_MARKER = 0xBF;
+						return loadingStage;
+					}
+					LOAD_STAGE0_DEBUG_MARKER = 0xB9;
+				}
+#endif
 			
 			break;
 		}
