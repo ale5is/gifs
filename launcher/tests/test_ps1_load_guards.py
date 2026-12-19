@@ -276,21 +276,24 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertLess(allocation_guard, progress)
         self.assertLess(progress, queue)
 
-    def test_gasmoxian_lobby_skips_nonexistent_level_song(self):
+    def test_gasmoxian_intro_range_skips_nonexistent_level_song(self):
         source = (ROOT / "decompile/General/HOWL/h109_Music_AsyncParseBanks.c").read_text(encoding="utf-8")
         self.assertIn('#include "../AltMods/Gasmoxian/custom_tracks.h"', source)
-        self.assertIn("if (level == GASMOXIAN_LOBBY_LEVEL_ID) break;", source)
-        self.assertLess(source.index("if (level == GASMOXIAN_LOBBY_LEVEL_ID) break;"), source.index("DECOMP_howl_LoadSong()"))
+        self.assertIn("if (GASMOXIAN_IS_INTRO_LEVEL(level)) break;", source)
+        self.assertLess(source.index("if (GASMOXIAN_IS_INTRO_LEVEL(level)) break;"), source.index("DECOMP_howl_LoadSong()"))
+        custom_tracks = (ROOT / "decompile/General/AltMods/Gasmoxian/custom_tracks.h").read_text(encoding="utf-8")
+        self.assertIn("((levelID) >= INTRO_RACE_TODAY) && ((levelID) <= INTRO_OXIDE)", custom_tracks)
 
-    def test_gasmoxian_lobby_skips_only_howl_parser_and_still_queues_lev(self):
+    def test_gasmoxian_intro_skips_only_howl_parser_and_still_queues_lev(self):
         source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
         stage_five = source.split("case 5:", 1)[1].split("case 6:", 1)[0]
+        self.assertIn("if (GASMOXIAN_IS_INTRO_LEVEL(levelID))", stage_five)
         self.assertIn("DECOMP_Bank_DestroyAll();", stage_five)
         self.assertLess(stage_five.index("DECOMP_Bank_DestroyAll();"), stage_five.index("DECOMP_Music_LoadBanks();"))
         stage_six = source.split("case 6:", 1)[1].split("case 7:", 1)[0]
-        self.assertIn("(levelID != GASMOXIAN_LOBBY_LEVEL_ID)", stage_six)
+        self.assertIn("(!GASMOXIAN_IS_INTRO_LEVEL(levelID))", stage_six)
         self.assertIn("DECOMP_Music_AsyncParseBanks();", stage_six)
-        self.assertLess(stage_six.index("(levelID != GASMOXIAN_LOBBY_LEVEL_ID)"), stage_six.index("DECOMP_Music_AsyncParseBanks();"))
+        self.assertLess(stage_six.index("(!GASMOXIAN_IS_INTRO_LEVEL(levelID))"), stage_six.index("DECOMP_Music_AsyncParseBanks();"))
         self.assertIn("DECOMP_LOAD_GetBigfileIndex", stage_six)
         self.assertIn("DECOMP_LOAD_AppendQueue((int)bigfile, LT_DRAM", stage_six)
         self.assertIn("DECOMP_LOAD_AppendQueue((int)bigfile, LT_RAW", stage_six)
@@ -314,7 +317,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
         source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
         stage_nine = source.split("case 9:", 1)[1].split("default:", 1)[0]
         lobby_branch = stage_nine.split("#endif", 1)[0]
-        self.assertIn("if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)", stage_nine)
+        self.assertIn("if (gGT->levelID == GASMOXIAN_LOBBY_LEVEL_ID)", stage_nine)
         self.assertIn("ElimBG_Deactivate(gGT);", stage_nine)
         self.assertIn("gGT->renderFlags = gGT->renderFlags | 0xffffefff;", lobby_branch)
         self.assertNotIn("gGT->renderFlags = gGT->renderFlags & 0x1000 | 0x20;", lobby_branch)

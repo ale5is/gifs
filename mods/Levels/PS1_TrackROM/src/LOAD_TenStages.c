@@ -455,11 +455,10 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			{
 					DECOMP_Music_Stop();
 					DECOMP_CseqMusic_StopAll();
-					if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)
+						if (GASMOXIAN_IS_INTRO_LEVEL(levelID))
 					{
-					// The Gasmoxian lobby is not a retail race/cutscene. It
-					// has no matching retail song bank; leave it silent instead
-					// of starting a HOWL load that cannot finish.
+						// Gasmoxian boot skips retail intro music banks. Leave these
+						// scenes silent instead of starting a HOWL load that can stall.
 					DECOMP_Bank_DestroyAll();
 					}
 					else
@@ -476,10 +475,10 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			int queueAttempts;
 			parseAttempts = 0;
 			queueAttempts = 0;
-				// The Gasmoxian lobby skips only the retail HOWL parser. It must
-				// still pass through model setup and the LEV/VRM/PTR queue below.
+					// Gasmoxian boot skips the retail HOWL parser for intro IDs. It
+					// still passes through model setup and the LEV/VRM/PTR queue below.
 				if (
-					(levelID != GASMOXIAN_LOBBY_LEVEL_ID) &&
+						(!GASMOXIAN_IS_INTRO_LEVEL(levelID)) &&
 					(levelID != ADVENTURE_CHARACTER_SELECT) &&
 					(levelID != NAUGHTY_DOG_CRATE)
 				)
@@ -988,7 +987,7 @@ LAB_800346b0:
 			break;
 		case 9:
 			#ifdef REBUILD_PS1
-			if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)
+				if (gGT->levelID == GASMOXIAN_LOBBY_LEVEL_ID)
 			{
 				// The Gasmoxian lobby has no retail checkered-flag transition.
 				// Finish loading directly instead of polling RaceFlag state that

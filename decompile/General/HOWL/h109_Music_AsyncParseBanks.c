@@ -263,10 +263,9 @@ u_int DECOMP_Music_AsyncParseBanks(void)
 
 	// Finish Level Song Bank
     case 4:
-		// The Gasmoxian lobby reuses level 38. It has no
-		// retail level-song bank, so waiting for howl_LoadSong() here never
-		// completes and leaves LOAD_TenStages stuck on stage 6.
-		if (level == GASMOXIAN_LOBBY_LEVEL_ID) break;
+			// Gasmoxian boot skips the retail intro sequence; do not wait for
+			// intro HOWL banks that the network lobby does not use.
+		if (GASMOXIAN_IS_INTRO_LEVEL(level)) break;
 
         if (DECOMP_howl_LoadSong() == 0)
             goto PARSE_FINISH;
