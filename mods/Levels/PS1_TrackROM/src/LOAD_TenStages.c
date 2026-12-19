@@ -497,16 +497,25 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		}
 		case 6:
 		{
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0xB0;
+#endif
 			// if level is not AdvGarage or Naughty Dog Box Scene
 			if ((levelID != ADVENTURE_CHARACTER_SELECT) && (levelID != NAUGHTY_DOG_CRATE))
 			{
-				iVar9 = Music_AsyncParseBanks();
+					iVar9 = DECOMP_Music_AsyncParseBanks();
+#ifdef REBUILD_PS1
+					LOAD_STAGE0_DEBUG_MARKER = 0xB1;
+#endif
 
 				if (iVar9 == 0)
 				{
 					// quit and restart stage 6 next frame
 					return loadingStage;
 				}
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0xB2;
+#endif
 
 #ifndef REBUILD_PS1
 					Cutscene_VolumeRestore();
@@ -524,6 +533,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				// into a pointer to the model itself
 				if (*piVar15 != 0) *piVar15 += 4;
 			};
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0xB3;
+#endif
 
 			// for a test rom, dont do this,
 			// just load it somewhere in 8mb
@@ -543,6 +555,8 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 					iVar9 = 0x68800;
 					iVar12 = 0x68800;
 				}
+#ifdef REBUILD_PS1
+#endif
 
 				// Allocate room for LEV swapping
 				iVar5 = MEMPACK_AllocMem(iVar9 + iVar12); // "HUB ALLOC"
@@ -596,6 +610,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			#endif
 
 			// game is now loading
+#ifdef REBUILD_PS1
+				LOAD_STAGE0_DEBUG_MARKER = 0xB4;
+#endif
 			sdata->load_inProgress = 1;
 			
 			if(GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID))
@@ -603,43 +620,49 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				int customTrackOffset = (gGT->levelID == GASMOXIAN_TRACK_WUMPA_WORLD) ? 2 : 0;
 
 				// adds VRAM to loading queue
-				LOAD_AppendQueue(bigfile, LT_VRAM, 222 + customTrackOffset, 0, 0);
+					DECOMP_LOAD_AppendQueue(bigfile, LT_VRAM, 222 + customTrackOffset, 0, 0);
+#ifdef REBUILD_PS1
+					LOAD_STAGE0_DEBUG_MARKER = 0xB5;
+#endif
 			
 				// adds LEV to loading queue
-				LOAD_AppendQueue(bigfile, LT_DRAM, 221 + customTrackOffset,
+					DECOMP_LOAD_AppendQueue(bigfile, LT_DRAM, 221 + customTrackOffset,
 				
 				// no$psx wont work with 8mb? could've sworn it did
 				//0,
 				0x80200000, 
 				
-				&LOAD_Callback_LEV);
+					&DECOMP_LOAD_Callback_LEV);
+#ifdef REBUILD_PS1
+					LOAD_STAGE0_DEBUG_MARKER = 0xB6;
+#endif
 			}
 			
 			else
 			{
 				// bigfile index, 0 = vram
-				uVar16 = LOAD_GetBigfileIndex
+					uVar16 = DECOMP_LOAD_GetBigfileIndex
 							(gGT->levelID, sdata->levelLOD, LVI_VRAM);
 	
 				// adds VRAM to loading queue
-				LOAD_AppendQueue(bigfile, LT_VRAM, uVar16, 0, 0);
+					DECOMP_LOAD_AppendQueue(bigfile, LT_VRAM, uVar16, 0, 0);
 	
 				// bigfile index, 1 = lev
-				uVar16 = LOAD_GetBigfileIndex
+					uVar16 = DECOMP_LOAD_GetBigfileIndex
 						(gGT->levelID, sdata->levelLOD, LVI_LEV);
 	
 				// adds LEV to loading queue
-				LOAD_AppendQueue(bigfile, LT_DRAM, uVar16, 0, &LOAD_Callback_LEV);
+					DECOMP_LOAD_AppendQueue(bigfile, LT_DRAM, uVar16, 0, &DECOMP_LOAD_Callback_LEV);
 	
 				// if level ID is AdvHub or Cutscene
 				if ((gGT->gameMode2 & LEV_SWAP) != 0)
 				{
 					// bigfile index, 2 = PTR
-					uVar6 = LOAD_GetBigfileIndex
+						uVar6 = DECOMP_LOAD_GetBigfileIndex
 							(gGT->levelID, sdata->levelLOD, LVI_PTR);
 	
 					// adds PTR map to loading queue
-					LOAD_AppendQueue(bigfile, LT_RAW, uVar6, sdata->PatchMem_Ptr, LOAD_Callback_LEV_Adv);
+						DECOMP_LOAD_AppendQueue(bigfile, LT_RAW, uVar6, sdata->PatchMem_Ptr, &DECOMP_LOAD_Callback_LEV_Adv);
 				}
 			}
 			
@@ -784,7 +807,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				// Swap 1 and 2 while on adventure map
 				MEMPACK_SwapPacks(3 - gGT->activeMempackIndex);
 
-				// game is now loading
+					// game is now loading
 				sdata->load_inProgress = 1;
 
 				// add vram to queue

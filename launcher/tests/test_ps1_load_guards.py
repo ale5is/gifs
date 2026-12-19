@@ -158,6 +158,18 @@ class Ps1LoadGuardTests(unittest.TestCase):
         ):
             self.assertIn(call, stage_five)
 
+    def test_stage_six_uses_decompiled_music_and_queue_routines(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        stage_six_start = source.index("case 6:", source.index("case 5:", source.index("case 4:")))
+        stage_six_end = source.index("\n\t\tcase 7:", stage_six_start)
+        stage_six = source[stage_six_start:stage_six_end]
+        self.assertIn("DECOMP_Music_AsyncParseBanks();", stage_six)
+        self.assertIn("DECOMP_LOAD_AppendQueue(bigfile, LT_VRAM, 222 + customTrackOffset, 0, 0);", stage_six)
+        self.assertIn("DECOMP_LOAD_AppendQueue(bigfile, LT_DRAM, 221 + customTrackOffset,", stage_six)
+        self.assertIn("&DECOMP_LOAD_Callback_LEV", stage_six)
+        self.assertNotIn("iVar9 = Music_AsyncParseBanks();", stage_six)
+        self.assertNotIn("\t\t\t\t\tLOAD_AppendQueue(", stage_six)
+
 
 if __name__ == "__main__":
     unittest.main()
