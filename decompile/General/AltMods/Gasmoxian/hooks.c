@@ -2,6 +2,10 @@
 #include "global.h"
 #include "utils.h"
 
+#ifdef USE_GASMOXIAN
+#define GASMOXIAN_DRIVER_INIT_DIAG(value) (*(volatile u_int*)0x8000C3FC = (u_int)(value))
+#endif
+
 extern int shouldExecuteSpecText;
 extern void spec_text();
 extern void finishracetimer();
@@ -64,6 +68,9 @@ void octr_initHook()
 // replace MainInit_Drivers
 void OnlineInit_Drivers(struct GameTracker* gGT)
 {
+	#ifdef USE_GASMOXIAN
+	GASMOXIAN_DRIVER_INIT_DIAG(0x80000001);
+	#endif
 	int i;
 	int bitFlag;
 	struct Driver* dr;
@@ -73,16 +80,28 @@ void OnlineInit_Drivers(struct GameTracker* gGT)
 		gGT->drivers[i] = 0;
 		sdata->kartSpawnOrderArray[i] = (USE_ITEMLESS) ? 1 : i; //use time trial spawn for itemless mode
 	}
+	#ifdef USE_GASMOXIAN
+	GASMOXIAN_DRIVER_INIT_DIAG(0x80000002);
+	#endif
 
 	// if first boot
 	if(gGT->levelID == CREDITS_POLAR)
 	{
+		#ifdef USE_GASMOXIAN
+		GASMOXIAN_DRIVER_INIT_DIAG(0x80000003);
+		#endif
 		gGT->drivers[0] = VehBirth_Player(0);
+		#ifdef USE_GASMOXIAN
+		GASMOXIAN_DRIVER_INIT_DIAG(0x80000004);
+		#endif
 		return;
 	}
 
 	if(DECOMP_LOAD_IsOpen_RacingOrBattle())
 		DECOMP_RB_MinePool_Init();
+	#ifdef USE_GASMOXIAN
+	GASMOXIAN_DRIVER_INIT_DIAG(0x80000005);
+	#endif
 
 	// 8 spawn positions
 	bitFlag = 7;
@@ -130,12 +149,24 @@ void OnlineInit_Drivers(struct GameTracker* gGT)
 	}
 
 	// init, save
+	#ifdef USE_GASMOXIAN
+	GASMOXIAN_DRIVER_INIT_DIAG(0x80000006);
+	#endif
 	dr = DECOMP_VehBirth_Player(0);
+	#ifdef USE_GASMOXIAN
+	GASMOXIAN_DRIVER_INIT_DIAG(0x80000007);
+	#endif
 	gGT->drivers[0] = dr;
 
 	// fakeID, teleport
+	#ifdef USE_GASMOXIAN
+	GASMOXIAN_DRIVER_INIT_DIAG(0x80000008);
+	#endif
 	dr->driverID = (i-numDead)&bitFlag;
 	VehBirth_TeleportSelf(dr,3,0);
+	#ifdef USE_GASMOXIAN
+	GASMOXIAN_DRIVER_INIT_DIAG(0x80000009);
+	#endif
 
 	// realID
 	dr->driverID = 0;
@@ -176,6 +207,9 @@ void OnlineInit_Drivers(struct GameTracker* gGT)
 	{
 		octr->CurrState = GAME_WAIT_FOR_RACE;
 	}
+	#ifdef USE_GASMOXIAN
+	GASMOXIAN_DRIVER_INIT_DIAG(0x8000000A);
+	#endif
 	
 }
 
