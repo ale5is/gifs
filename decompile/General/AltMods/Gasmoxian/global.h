@@ -186,6 +186,7 @@ struct OnlineCTR
 };
 
 STATIC_ASSERT2(sizeof(struct OnlineCTR) <= 0x400, "Size of OnlineCTR must be lte 1kb");
+STATIC_ASSERT2(sizeof(struct OnlineCTR) <= 0x3F0, "Reserved diagnostic word must remain outside OnlineCTR ABI");
 
 #define MAX_LAPS 16
 #define CPS_PER_LAP 2

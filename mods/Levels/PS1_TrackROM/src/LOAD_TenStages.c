@@ -4,6 +4,10 @@
 #include <common.h>
 #include "../../../../decompile/General/AltMods/Gasmoxian/custom_tracks.h"
 
+// Temporary boot diagnostic in the reserved tail of the 0x400-byte OnlineCTR
+// shared-memory block. global.h asserts the structure ends before this word.
+#define GASMOXIAN_LOAD_DIAG(value) (*(volatile u_int*)0x8000C3F0 = (u_int)(value))
+
 #ifdef REBUILD_PS1
 void DECOMP_LOAD_NextQueuedFile();
 #endif
@@ -91,6 +95,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 	}
 	
 	levelID = gGT->levelID;
+	GASMOXIAN_LOAD_DIAG(0x10000000 | (levelID & 0xFFFF));
 
 	switch(loadingStage)
 	{
@@ -475,6 +480,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			int queueAttempts;
 			parseAttempts = 0;
 			queueAttempts = 0;
+			GASMOXIAN_LOAD_DIAG(0x20000000 | (levelID & 0xFFFF));
 					// Gasmoxian boot skips the retail HOWL parser for intro IDs. It
 					// still passes through model setup and the LEV/VRM/PTR queue below.
 				if (
@@ -483,6 +489,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 					(levelID != NAUGHTY_DOG_CRATE)
 				)
 			{
+					GASMOXIAN_LOAD_DIAG(0x21000000 | (levelID & 0xFFFF));
 						#ifdef REBUILD_PS1
 						// Startup can enter this loader from a one-shot init path.
 						// Pump the asynchronous HOWL state machine here, yielding to
@@ -517,6 +524,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 					Cutscene_VolumeRestore();
 #endif
 			}
+				GASMOXIAN_LOAD_DIAG(0x22000000 | (levelID & 0xFFFF));
 
 			// == banks are done parsing ===
 			
@@ -601,6 +609,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			#endif
 
 			#ifdef REBUILD_PS1
+				GASMOXIAN_LOAD_DIAG(0x30000000 | (gGT->gameMode2 & 0x00FFFFFF));
 				// LEV_SWAP cutscenes (including the Gasmoxian lobby at level 38)
 			// still need the retail PTR relocation table. The test-ROM path
 			// intentionally omits the multi-LEV hub subpacks, but must retain
@@ -609,7 +618,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			{
 				MEMPACK_SwapPacks(0);
 				sdata->PatchMem_Size = MEMPACK_GetFreeBytes();
+				GASMOXIAN_LOAD_DIAG(0x40000000 | (sdata->PatchMem_Size & 0x00FFFFFF));
 				sdata->PatchMem_Ptr = MEMPACK_AllocHighMem(sdata->PatchMem_Size);
+				GASMOXIAN_LOAD_DIAG(0x50000000 | ((u_int)sdata->PatchMem_Ptr & 0x00FFFFFF));
 				MEMPACK_SwapPacks(gGT->activeMempackIndex);
 				if (sdata->PatchMem_Ptr == 0)
 				{
@@ -689,6 +700,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				{
 					return loadingStage;
 				}
+				GASMOXIAN_LOAD_DIAG(0x60000000 | ((u_int)sdata->ptrLEV_DuringLoading & 0x00FFFFFF));
 #endif
 			
 			break;
@@ -989,6 +1001,7 @@ LAB_800346b0:
 			#ifdef REBUILD_PS1
 				if (gGT->levelID == GASMOXIAN_LOBBY_LEVEL_ID)
 			{
+				GASMOXIAN_LOAD_DIAG(0x90000000 | (gGT->levelID & 0xFFFF));
 				// The Gasmoxian lobby has no retail checkered-flag transition.
 				// Finish loading directly instead of polling RaceFlag state that
 				// is never initialized for this network-only scene.
