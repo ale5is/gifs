@@ -278,8 +278,8 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("DECOMP_Bank_DestroyAll();", stage_five)
         self.assertLess(stage_five.index("DECOMP_Bank_DestroyAll();"), stage_five.index("DECOMP_Music_LoadBanks();"))
         stage_six = source.split("case 6:", 1)[1].split("case 7:", 1)[0]
-        self.assertIn("iVar9 = 1;", stage_six)
-        self.assertIn("levelID == GASMOXIAN_LOBBY_LEVEL_ID", stage_six)
+        self.assertIn("if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)", stage_six)
+        self.assertIn("return loadingStage + 1;", stage_six)
 
     def test_ps1_gasmoxian_lobby_skips_pc_only_skybox_layout(self):
         source = (ROOT / "decompile/General/AltMods/Gasmoxian/Gasmods.c").read_text(encoding="utf-8")

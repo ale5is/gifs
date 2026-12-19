@@ -469,23 +469,23 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		}
 		case 6:
 		{
-				int parseAttempts;
-				int queueAttempts;
-				parseAttempts = 0;
-				queueAttempts = 0;
+			int parseAttempts;
+			int queueAttempts;
+			#ifdef REBUILD_PS1
+			if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)
+			{
+				// This scene has no race drivers or retail HOWL song banks.
+				// Stage 5 already stopped/cleared audio; go straight to LEV
+				// setup rather than entering the retail cutscene music parser.
+				return loadingStage + 1;
+			}
+			#endif
+			parseAttempts = 0;
+			queueAttempts = 0;
 			// if level is not AdvGarage or Naughty Dog Box Scene
 			if ((levelID != ADVENTURE_CHARACTER_SELECT) && (levelID != NAUGHTY_DOG_CRATE))
 			{
 						#ifdef REBUILD_PS1
-						if (levelID == GASMOXIAN_LOBBY_LEVEL_ID)
-						{
-							// No retail music bank/song exists for the lobby. Skip
-							// HOWL parsing entirely so the boot-only loading loop can
-							// advance to the LEV setup stage.
-							iVar9 = 1;
-						}
-						else
-						{
 						// Startup can enter this loader from a one-shot init path.
 						// Pump the asynchronous HOWL state machine here, yielding to
 						// VBlank so CD callbacks and SPU DMA can finish even when the
@@ -505,7 +505,6 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 							VSync(0);
 							parseAttempts++;
 						} while (parseAttempts < 600);
-						}
 						#else
 						iVar9 = DECOMP_Music_AsyncParseBanks();
 						#endif
