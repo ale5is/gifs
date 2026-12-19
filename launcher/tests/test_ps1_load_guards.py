@@ -77,7 +77,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
         memory_setup = source.index("// Reserve primitive memory inside MEMPACK.")
         self.assertIn("sdata->mempack[0].lastFreeByte - 0xA000 - (0x2200 * 2)", source[memory_setup:])
-        self.assertIn("MainInit_PrimMem(gGT, 0xA000);", source[memory_setup:])
+        self.assertIn("DECOMP_MainInit_PrimMem(gGT, 0xA000);", source[memory_setup:])
         memory_block = source[memory_setup:source.index("case 1:", memory_setup)]
         self.assertNotIn("void* pvVar1 = 0x80600000", memory_block)
         self.assertNotIn("i*0x100000", memory_block)
