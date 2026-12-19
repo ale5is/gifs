@@ -112,6 +112,13 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("DECOMP_LOAD_OvrThreads(ovrRegion3);", stage_three)
         self.assertNotIn("\n\t\t\t\tLOAD_OvrThreads(ovrRegion3);", stage_three)
 
+    def test_thread_overlay_233_callback_clears_loading_gate(self):
+        callback = (ROOT / "decompile/General/LOAD/LOAD_A05_Callback_Overlay_233.c").read_text(encoding="utf-8")
+        self.assertIn("sdata->load_inProgress = 0;", callback)
+        self.assertIn("sdata->gGT->overlayIndex_Threads = 3;", callback)
+        self.assertIn("= 0x82;", callback)
+        self.assertIn("= 0x83;", callback)
+
 
 if __name__ == "__main__":
     unittest.main()
