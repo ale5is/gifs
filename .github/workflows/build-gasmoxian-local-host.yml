@@ -13,6 +13,7 @@ on:
       - 'decompile/General/MAIN/**'
       - 'decompile/General/LOAD/**'
       - 'decompile/General/HOWL/**'
+      - 'decompile/General/230/**'
       - 'decompile/General/AltMods/ModsMain.c'
       - 'decompile/General/zGlobal_DATA.c'
       - 'include/**'
@@ -42,6 +43,7 @@ jobs:
           & .\launcher\tests\test_local_host_order.ps1
           & .\launcher\tests\test_ps1_cd_read_callback.ps1
           & .\launcher\tests\test_gclient_early_attach.ps1
+          & .\launcher\tests\test_ps1_intro_skip.ps1
 
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
