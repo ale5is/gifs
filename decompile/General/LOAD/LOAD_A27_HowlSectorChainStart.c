@@ -1,9 +1,5 @@
 #include <common.h>
 
-#ifdef REBUILD_PS1
-#define LOAD_READFILE_DEBUG_MARKER (*(volatile unsigned char*)0x8000C012)
-#endif
-
 int DECOMP_LOAD_HowlSectorChainStart(CdlFILE* cdlFileHWL, void* ptrDestination, int firstSector, int numSector)
 {
 	CdlLOC loc;
@@ -37,22 +33,17 @@ int DECOMP_LOAD_HowlSectorChainStart(CdlFILE* cdlFileHWL, void* ptrDestination, 
 		// in DuckStation. Use the same synchronous read path as the PC build and
 		// dispatch the existing callback explicitly after the CD read completes.
 		CdReadCallback(0);
-		LOAD_READFILE_DEBUG_MARKER = 0xE4;
 		if(CdRead(numSector, ptrDestination, 0x80) == 0)
 		{
 			DECOMP_LOAD_HowlCallback(CdlDiskError);
-			LOAD_READFILE_DEBUG_MARKER = 0xE5;
 			return 0;
 		}
-		LOAD_READFILE_DEBUG_MARKER = 0xE6;
 		if(CdReadSync(0, 0) != 0)
 		{
 			DECOMP_LOAD_HowlCallback(CdlDiskError);
-			LOAD_READFILE_DEBUG_MARKER = 0xE7;
 			return 0;
 		}
 		DECOMP_LOAD_HowlCallback(CdlComplete);
-		LOAD_READFILE_DEBUG_MARKER = 0xE8;
 		return 1;
 	#elif !defined(REBUILD_PC)
 

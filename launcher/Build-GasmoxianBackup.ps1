@@ -90,13 +90,53 @@ function Ensure-Toolchain([string]$AppRoot) {
     return $runtime
 }
 
+function Ensure-Mkpsxiso {
+    $runtime = Join-Path $StateRoot 'Runtime\Tools\mkpsxiso-2.30'
+    $exe = Join-Path $runtime 'mkpsxiso-2.30-win64\mkpsxiso.exe'
+    if (Test-Path -LiteralPath $exe -PathType Leaf) { return $exe }
+
+    $downloadRoot = Join-Path $StateRoot 'downloads'
+    New-Item -ItemType Directory -Path $downloadRoot -Force | Out-Null
+    $zip = Join-Path $downloadRoot 'mkpsxiso-2.30-win64.zip'
+    if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) {
+        Get-Download 'https://github.com/Lameguy64/mkpsxiso/releases/download/v2.30/mkpsxiso-2.30-win64.zip' $zip
+    }
+    $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($hash -ne '7D3963CD322DF365766CEE1DBC3E405EA103BBE4E11C0DB86C9688B32F5A1017') {
+        Remove-Item -LiteralPath $zip -Force
+        throw "mkpsxiso v2.30 SHA256 no válido: $hash"
+    }
+    if (Test-Path -LiteralPath $runtime) { Remove-Item -LiteralPath $runtime -Recurse -Force }
+    New-Item -ItemType Directory -Path $runtime -Force | Out-Null
+    Expand-Archive -LiteralPath $zip -DestinationPath $runtime -Force
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'El paquete oficial mkpsxiso v2.30 no contiene mkpsxiso.exe.' }
+    Write-Log 'mkpsxiso oficial v2.30 instalado y verificado por SHA256.'
+    return $exe
+}
+
+function Configure-Mkpsxiso([string]$ToolchainRoot) {
+    $module = Join-Path $ToolchainRoot 'tools\mod-builder\mkpsxiso.py'
+    if (-not (Test-Path -LiteralPath $module -PathType Leaf)) { throw 'No se encontró tools\mod-builder\mkpsxiso.py.' }
+    $source = Get-Content -LiteralPath $module -Raw
+    $oldCall = 'ok = pymkpsxiso.run(str(build_bin), str(build_cue), str(new_xml))'
+    $newCall = 'ok = subprocess.run([os.environ["PAVO_MKPSXISO_EXE"], "-y", "-o", str(build_bin), "-c", str(build_cue), str(new_xml)], cwd=str(ISO_PATH), check=False).returncode == 0'
+    if ($source.Contains($oldCall)) {
+        $source = $source.Replace('import pymkpsxiso', 'import subprocess')
+        $source = $source.Replace($oldCall, $newCall)
+        Set-Content -LiteralPath $module -Value $source -Encoding UTF8 -NoNewline
+        Write-Log 'Constructor Python configurado para usar mkpsxiso oficial v2.30 (sin pymkpsxiso 0.3.0).'
+    } elseif (-not $source.Contains($newCall)) {
+        throw 'La versión del toolchain no contiene el punto de integración esperado para mkpsxiso; se cancela sin construir una ISO.'
+    }
+}
+
 function Ensure-Python {
     $pythonRoot = Join-Path $StateRoot 'Runtime\Python312'
     $pythonExe = Join-Path $pythonRoot 'python.exe'
     $sitePackages = Join-Path $pythonRoot 'Lib\site-packages'
     $readyMarker = Join-Path $pythonRoot '.gasmoxian-dependencies-ready'
     if ((Test-Path -LiteralPath $pythonExe) -and (Test-Path -LiteralPath $readyMarker)) {
-        & $pythonExe -c 'import cv2, PIL, pymkpsxiso, pydumpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+        & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
         if ($LASTEXITCODE -eq 0) {
             Write-Log 'Python portable y todas sus dependencias superaron la verificación.'
             return $pythonExe
@@ -132,9 +172,9 @@ function Ensure-Python {
     }
 
     $env:PYTHONPATH = $sitePackages
-    & $pythonExe -m pip install --upgrade --disable-pip-version-check --no-warn-script-location --target $sitePackages setuptools wheel requests opencv-python==4.12.0.88 pillow pymkpsxiso==0.3.0 pyxdelta==0.3.0 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+    & $pythonExe -m pip install --upgrade --disable-pip-version-check --no-warn-script-location --target $sitePackages setuptools wheel requests opencv-python==4.12.0.88 pillow pyxdelta==0.3.0 2>&1 | ForEach-Object { Write-Log ([string]$_) }
     if ($LASTEXITCODE -ne 0) { throw "No se pudieron instalar las dependencias Python (código $LASTEXITCODE)." }
-    & $pythonExe -c 'import cv2, PIL, pymkpsxiso, pydumpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+    & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
     if ($LASTEXITCODE -ne 0) { throw 'Las dependencias Python no pasaron la prueba de importación.' }
     Set-Content -LiteralPath $readyMarker -Value 'Python 3.12 dependencies ready' -Encoding ASCII
     return $pythonExe
@@ -230,6 +270,8 @@ try {
 
     $appRoot = $script:AppRoot
     $toolchainRoot = Ensure-Toolchain $appRoot
+    $mkpsxisoExe = Ensure-Mkpsxiso
+    Configure-Mkpsxiso $toolchainRoot
     $pythonExe = Ensure-Python
     $builder = Join-Path $toolchainRoot 'tools\mod-builder\main.py'
     $builderDirectory = Split-Path -Parent $builder
@@ -312,7 +354,10 @@ try {
     $builderStderr = Join-Path (Split-Path -Parent $LogPath) 'builder.stderr.log'
     Remove-Item -LiteralPath $builderStdout, $builderStderr -Force -ErrorAction SilentlyContinue
     $builderArguments = '"{0}" 4 1' -f $builder
+    $previousMkpsxisoExe = $env:PAVO_MKPSXISO_EXE
+    $env:PAVO_MKPSXISO_EXE = $mkpsxisoExe
     $builderProcess = Start-Process -FilePath $pythonExe -ArgumentList $builderArguments -WorkingDirectory (Join-Path $gameRoot 'rebuild_PS1') -PassThru -Wait -NoNewWindow -RedirectStandardOutput $builderStdout -RedirectStandardError $builderStderr
+    if ($null -eq $previousMkpsxisoExe) { Remove-Item Env:\PAVO_MKPSXISO_EXE -ErrorAction SilentlyContinue } else { $env:PAVO_MKPSXISO_EXE = $previousMkpsxisoExe }
     $buildExit = $builderProcess.ExitCode
     foreach ($line in @(Get-Content -LiteralPath $builderStdout -ErrorAction SilentlyContinue)) { Write-Log "BUILDER: $line" }
     foreach ($line in @(Get-Content -LiteralPath $builderStderr -ErrorAction SilentlyContinue)) { Write-Log "BUILDER STDERR: $line" }

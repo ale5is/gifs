@@ -28,7 +28,7 @@ try {
     foreach ($requiredLine in @('Enable8MBRAM = true','OverclockEnable = true','OverclockNumerator = 4','OverclockDenominator = 1','ExportSharedMemory = true','PauseOnFocusLoss = false','ReadaheadSectors = 8')) {
         if ($gameLines -notcontains $requiredLine) { throw "Per-game profile is missing $requiredLine." }
     }
-    if ($gameLines -match '^\s*(ReadSpeedup|SeekSpeedup)\s*=') { throw 'The per-game profile must not force risky CD-ROM speedups before CTR compatibility is verified.' }
+    if ($gameLines -match '^\s*(ReadSpeedup|SeekSpeedup)\s*=') { throw 'The per-game profile must not force unverified CD-ROM speedups.' }
 
     Enable-DuckStationGasmoxianSettings -DuckStationExePath $exe | Out-Null
     $linesAfterSecondRun = @(Get-Content -LiteralPath $settings)

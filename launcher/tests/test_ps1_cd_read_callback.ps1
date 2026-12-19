@@ -56,9 +56,6 @@ if ($queueCode -notmatch 'sdata->queueReady\s*==\s*2' -or $queueCode -notmatch '
 if ($queueCode -notmatch 'sdata->queueReady\s*==\s*1') {
     throw 'Only a fully completed file may advance the pending queue.'
 }
-if ($queueCode -notmatch 'LOAD_READFILE_DEBUG_POLL_ENTER\+\+' -or $queueCode -notmatch 'LOAD_READFILE_DEBUG_POLL_EXIT\+\+') {
-    throw 'The CD poll must expose enter/exit counters so a blocked poll can be distinguished from a stalled drive.'
-}
 if ($queueCode -notmatch 'DECOMP_LOAD_ReadFileASyncCallback\(CdlComplete\)') {
     throw 'The queue pump must dispatch a completed CD callback when DuckStation leaves it pending.'
 }
@@ -71,8 +68,10 @@ if ($queueCode -notmatch 'if\s*\(!retry\)\s*sdata->queueLength--') {
 if ($callbackCode -notmatch 'lqs->ptrDestination\s*=\s*0') {
     throw 'A failed MEMPACK-backed read must clear its freed destination before retrying.'
 }
-if ($callbackCode -notmatch '0x8000C015') {
-    throw 'Temporary CD diagnostics must be cleared from OnlineCTR lock-in fields after a successful read.'
+$sharedStateReferences = Get-ChildItem (Join-Path $projectRoot 'decompile') -Recurse -File -Include *.c,*.h |
+    Select-String -Pattern '0x8000C012|0x8000C013|0x8000C014|0x8000C015|LOAD_READFILE_DEBUG_'
+if ($sharedStateReferences) {
+    throw 'CD diagnostics must never borrow OnlineCTR server-lock-in or client-state bytes.'
 }
 
 Write-Host 'PS1 asynchronous CD callback tests passed.'
