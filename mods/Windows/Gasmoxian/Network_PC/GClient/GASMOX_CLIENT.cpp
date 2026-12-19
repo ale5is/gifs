@@ -1988,7 +1988,7 @@ void FrameStall()
 	while (octr->readyToSend == 0)
 	{
 		if (
-			(octr->CurrState == LAUNCH_ENTER_PID) &&
+			(octr->CurrState <= LAUNCH_PICK_SERVER) &&
 			(octr->IsBootedPS1 != 0) &&
 			(octr->ver_psx == GASMOXIAN_VER)
 		)

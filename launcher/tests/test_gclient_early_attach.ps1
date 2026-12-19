@@ -8,7 +8,7 @@ if (-not $frameStall.Success) {
     throw 'GClient FrameStall function was not found.'
 }
 $body = $frameStall.Groups['body'].Value
-foreach ($required in @('octr->CurrState == LAUNCH_ENTER_PID', 'octr->IsBootedPS1 != 0', 'octr->ver_psx == GASMOXIAN_VER')) {
+foreach ($required in @('octr->CurrState <= LAUNCH_PICK_SERVER', 'octr->IsBootedPS1 != 0', 'octr->ver_psx == GASMOXIAN_VER')) {
     if ($body -notmatch [regex]::Escape($required)) {
         throw "GClient early-attach wake condition is missing: $required"
     }
