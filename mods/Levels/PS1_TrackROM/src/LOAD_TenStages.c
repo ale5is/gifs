@@ -193,16 +193,18 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				gGT->gameMode2 |= LEV_SWAP;
 			}
 
-			// if you are loading into adventure map:
-			// any of the hubs: "hub1", "hub2", etc
-			else if(levelID >= GEM_STONE_VALLEY)
-			{
-				// Change mode to Adventure Arena
-				gGT->gameMode1 |= ADVENTURE_ARENA;
+#ifndef USE_GASMOXIAN
+				// if you are loading into adventure map:
+				// any of the hubs: "hub1", "hub2", etc
+				else if(levelID >= GEM_STONE_VALLEY)
+				{
+					// Change mode to Adventure Arena
+					gGT->gameMode1 |= ADVENTURE_ARENA;
 
-				// lev swap will be needed
-				gGT->gameMode2 |= LEV_SWAP;
-			}
+					// lev swap will be needed
+					gGT->gameMode2 |= LEV_SWAP;
+				}
+#endif
 			
 			// driving track
 			else
@@ -232,11 +234,19 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				sdata->levelLOD = 1;
 			}
 			
-			// if relic, or time trial
-			if((gGT->gameMode1 & (TIME_TRIAL | RELIC_RACE)) != 0)
-			{
-				sdata->levelLOD = 8;
-			}
+#ifndef USE_GASMOXIAN
+				// if relic, or time trial
+				if((gGT->gameMode1 & (TIME_TRIAL | RELIC_RACE)) != 0)
+				{
+					sdata->levelLOD = 8;
+				}
+#else
+				// Gasmoxian custom Time Trial tracks use the standard LOD.
+				if((gGT->gameMode1 & RELIC_RACE) != 0)
+				{
+					sdata->levelLOD = 8;
+				}
+#endif
 			
 			MainInit_PrimMem(gGT);
 			MainInit_OTMem(gGT);
@@ -322,6 +332,13 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		}	
 		case 3:
 		{
+				#ifdef USE_GASMOXIAN
+				// The Gasmoxian lobby uses the planet/thread overlay, not the
+				// Adventure Hub overlay selected by its numeric level ID.
+				if(gGT->levelID == LOBBY_LEVEL_ID)
+					ovrRegion3 = 3;
+				else
+				#endif
 			// main menu + scrapbook, 230
 			if (
 					(levelID != ADVENTURE_CHARACTER_SELECT) &&
@@ -433,7 +450,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 					return loadingStage;
 				}
 
-				Cutscene_VolumeRestore();
+#ifndef REBUILD_PS1
+					Cutscene_VolumeRestore();
+#endif
 			}
 
 			// == banks are done parsing ===
@@ -575,6 +594,11 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 
 			// Set LEV pointer
 			gGT->level1 = lev;
+				
+				#ifdef USE_GASMOXIAN
+				void Load_Gasmox(struct GameTracker* gGT, struct Level* lev);
+				Load_Gasmox(gGT, lev);
+				#endif
 			
 			// iVar9 is set to sdata->ptrLEV_DuringLoading at the top of the function
 			gGT->visMem1 = lev->visMem;
@@ -594,6 +618,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				// store array of model pointers in GameTracker
 				LibraryOfModels_Store(gGT, lev->numModels, lev->ptrModelsPtrArray);
 
+	#ifndef REBUILD_PS1
 				// == must use RDATA strings ==
 				// they have bigger sizes that the 
 				// search algorithm depends on
@@ -617,13 +642,14 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				// search for icon by string
 				uVar16 = DecalGlobal_FindInLEV(lev, rdata.s_sparkle);
 				gGT->ptrSparkle = uVar16;
+	#endif
 			}
 
 			// if linked list of icons exists
 			if (gGT->mpkIcons != 0)
 			{
 				piVar15 = *(u_int *)((u_int)gGT->mpkIcons + 4);
-				
+	#ifndef REBUILD_PS1
 				// search for icon by string
 				//what even are these first arguments? --Super
 				uVar16 = DecalGlobal_FindInMPK(piVar15, rdata.s_lightredoff);
@@ -640,6 +666,26 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				// search for icon by string
 				uVar16 = DecalGlobal_FindInMPK(piVar15, rdata.s_lightgreenon);
 				gGT->trafficLightIcon[3] = uVar16;
+	#else
+					for(
+						struct Icon* firstIcon = piVar15;
+						*(int*)&firstIcon->name[0];
+						firstIcon++
+					)
+					{
+						if(
+							(*(int*)&firstIcon->name[0] == 0x6867696c) &&
+							(*(int*)&firstIcon->name[4] == 0x64657274)
+						)
+						{
+							gGT->trafficLightIcon[0] = &firstIcon[1];
+							gGT->trafficLightIcon[1] = &firstIcon[0];
+							gGT->trafficLightIcon[2] = &firstIcon[3];
+							gGT->trafficLightIcon[3] = &firstIcon[2];
+							break;
+						}
+					}
+	#endif
 			}
 			gGT->gameMode1_prevFrame = 1;
 
