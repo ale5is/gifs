@@ -492,6 +492,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("Get-FileHash -LiteralPath $stagedOverlay", source)
         self.assertIn("$baseOverlayHash -eq $finalOverlayHash", source)
         self.assertIn("el parche MIPS no llegó al BIGFILE", source)
+        self.assertIn("$script:CacheRoot = Split-Path -Parent $script:AppRoot", source)
         self.assertIn("file_{0:D4}.bin", source)
         self.assertIn("CTR-Gasmoxian-LGP.bin.new", source)
         self.assertIn("CTR-Gasmoxian-LGP-*.bin", source)
