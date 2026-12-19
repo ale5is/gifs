@@ -22,5 +22,8 @@ if ($executableSource -match 'IsBootedPS1|0xC00C|0xC108|expectedGasmoxianVersion
 if ($source -notmatch 'duckstation_\$\(\$duckProcess\.Id\)') {
     throw 'The host must wait for the shared mapping belonging to the DuckStation process it launched.'
 }
+if ($source -notmatch '-WindowStyle Hidden.*-RedirectStandardOutput.*-RedirectStandardError') {
+    throw 'GClient must run hidden and write stdout/stderr to logs so it cannot steal DuckStation focus.'
+}
 
 Write-Host 'Local host startup-order tests passed.'

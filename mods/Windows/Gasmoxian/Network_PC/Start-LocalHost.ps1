@@ -148,10 +148,20 @@ namespace Gasmoxian {
     }
 
     Write-Host "Memoria compartida $mappingName disponible. Abriendo Gasmoxian Client..." -ForegroundColor Green
-    $clientProcess = Start-Process -FilePath $clientExe -ArgumentList @($Nickname) -WorkingDirectory $root -PassThru
+    $clientStdout = Join-Path $logDirectory 'gclient.stdout.log'
+    $clientStderr = Join-Path $logDirectory 'gclient.stderr.log'
+    $clientProcess = Start-Process -FilePath $clientExe -ArgumentList @($Nickname) -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput $clientStdout -RedirectStandardError $clientStderr -PassThru
     Wait-Process -Id $clientProcess.Id
     $clientProcess.Refresh()
     Write-Host "Gasmoxian Client terminó (código $($clientProcess.ExitCode))." -ForegroundColor Yellow
+    if (Test-Path -LiteralPath $clientStdout) {
+        Write-Host 'Última salida de GClient:' -ForegroundColor DarkCyan
+        Get-Content -LiteralPath $clientStdout -Tail 40 | Out-Host
+    }
+    if (Test-Path -LiteralPath $clientStderr) {
+        Write-Host 'Últimos errores de GClient:' -ForegroundColor DarkYellow
+        Get-Content -LiteralPath $clientStderr -Tail 40 | Out-Host
+    }
 }
 finally {
     if ($transcriptStarted) { try { Stop-Transcript | Out-Null } catch { } }
