@@ -494,6 +494,10 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("el parche MIPS no llegó al BIGFILE", source)
         self.assertIn("$script:CacheRoot = Split-Path -Parent $script:AppRoot", source)
         self.assertIn("file_{0:D4}.bin", source)
+        self.assertIn("$finalUsesGenericNames", source)
+        self.assertIn("$baseEntries[$index] -ne $stagedBigfileList[$index]", source)
+        self.assertIn("El BIGFILE reconstruido usa un formato de nombres de extracción inesperado.", source)
+        self.assertIn("$expectedFinalName", source)
         self.assertIn("CTR-Gasmoxian-LGP.bin.new", source)
         self.assertIn("CTR-Gasmoxian-LGP-*.bin", source)
         ensure_python = source.split("function Ensure-Python", 1)[1].split("function Ensure-Pydumpsxiso", 1)[0]
