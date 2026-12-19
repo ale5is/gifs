@@ -4,11 +4,6 @@
 #define LOAD_READFILE_DEBUG_MARKER (*(volatile unsigned char*)0x8000C012)
 #endif
 
-#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-#define LOAD_READFILE_DEBUG_REMAINING (*(volatile unsigned char*)0x8000C013)
-#define LOAD_READFILE_DEBUG_CHUNK (*(volatile unsigned char*)0x8000C014)
-#endif
-
 void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfileIndex, void *destination, int *size, void * callback)
 {
 	// param1 is the Pointer to CD position of BIGFILE
@@ -72,63 +67,6 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 		buf = destination;
 	}
 
-	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-	{
-		sdata->ReadFileAsyncCallbackFuncPtr = callback;
-		u_int totalSectors = (*size + 0x7ffU) >> 0xb;
-		u_int sectorsDone = 0;
-		while (sectorsDone < totalSectors)
-		{
-			u_int chunkSectors = totalSectors - sectorsDone;
-			if (chunkSectors > 0x40) chunkSectors = 0x40;
-			u_long *chunkBuffer = (u_long *)((char *)buf + (sectorsDone << 0xb));
-			int attempts = 0;
-			int remaining = -1;
-			while (attempts < 3)
-			{
-				CdIntToPos(bigfile->cdpos + entry[subfileIndex].offset + sectorsDone, aCStack56);
-				if (CdControl(CdlSetloc, (u_char *)aCStack56, auStack48) == 0)
-				{
-					attempts++;
-					VSync(0);
-					continue;
-				}
-				CdReadCallback((CdlCB)0x0);
-				LOAD_READFILE_DEBUG_MARKER = 0xD7;
-				LOAD_READFILE_DEBUG_CHUNK = (u_char)chunkSectors;
-				if (CdRead(chunkSectors, chunkBuffer, 0x80) == 0)
-				{
-					attempts++;
-					VSync(0);
-					continue;
-				}
-				int waitFrames = 0;
-				do
-				{
-					remaining = CdReadSync(1, (u_char *)0x0);
-					LOAD_READFILE_DEBUG_REMAINING = (u_char)remaining;
-					if (remaining > 0) VSync(0);
-					waitFrames++;
-					if (waitFrames >= 900)
-					{
-						LOAD_READFILE_DEBUG_MARKER = 0xDF;
-						return (void *)0;
-					}
-				} while (remaining > 0);
-				if (remaining == 0) break;
-				attempts++;
-				VSync(0);
-			}
-			if (remaining != 0) return (void *)0;
-			sectorsDone += chunkSectors;
-			LOAD_READFILE_DEBUG_CHUNK = (u_char)sectorsDone;
-		}
-		LOAD_READFILE_DEBUG_MARKER = 0xD9;
-		LOAD_READFILE_DEBUG_REMAINING = 0;
-		LOAD_READFILE_DEBUG_CHUNK = 0;
-		bVar1 = true;
-	}
-	#else
 	while ((uVar5 == 0 || (!bVar1)))
 	{
 		uVar5 = CdControl(CdlSetloc, (u_char *)aCStack56, auStack48);
@@ -152,14 +90,7 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 		{
 			// Save the function pointer address
 			sdata->ReadFileAsyncCallbackFuncPtr = callback;
-				#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-				// DuckStation accepts this boot-time read but does not deliver its
-				// asynchronous CD callback. Complete Gasmoxian PS1 reads synchronously
-				// and dispatch the normal callback once CdReadSync succeeds.
-				pcVar4 = (CdlCB)0x0;
-				#else
 			pcVar4 = (CdlCB)&DECOMP_LOAD_ReadFileASyncCallback;
-				#endif
 		}
 
 		// Save this function as a callback,
@@ -175,23 +106,14 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 			LOAD_READFILE_DEBUG_MARKER = (uVar2 != 0) ? 0xD5 : 0xD6;
 #endif
 
-		#ifndef REBUILD_PC
-			if (callback == 0)
-		#endif
-			{
-				iVar3 = CdReadSync(0,(u_char *)0x0);
-				bVar1 = iVar3 == 0;
-			}
+#ifndef REBUILD_PC
+		if (callback == 0)
+#endif
+		{
+			iVar3 = CdReadSync(0,(u_char *)0x0);
+			bVar1 = iVar3 == 0;
+		}
 	}
-	#endif
-
-	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-	if (callback != 0)
-	{
-		LOAD_READFILE_DEBUG_MARKER = 0xDC;
-		DECOMP_LOAD_ReadFileASyncCallback(CdlComplete);
-	}
-	#endif
 
 	if ((callback == 0) && (destination == (void *)0x0))
 	{

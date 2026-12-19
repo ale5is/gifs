@@ -40,7 +40,7 @@ jobs:
         run: |
           & .\launcher\tests\test_duckstation_config.ps1
           & .\launcher\tests\test_local_host_order.ps1
-          & .\launcher\tests\test_ps1_cd_read_wait.ps1
+          & .\launcher\tests\test_ps1_cd_read_callback.ps1
 
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
