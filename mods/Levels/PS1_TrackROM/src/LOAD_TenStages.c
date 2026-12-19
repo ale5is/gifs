@@ -72,11 +72,13 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		case 0:
 		{
 
-			// if level is not AdvGarage or Naughty Dog Box Scene
-			if ((levelID != ADVENTURE_CHARACTER_SELECT) && (levelID != NAUGHTY_DOG_CRATE))
-			{
-				Cutscene_VolumeBackup();
-			}
+#ifndef REBUILD_PS1
+				// if level is not AdvGarage or Naughty Dog Box Scene
+				if ((levelID != ADVENTURE_CHARACTER_SELECT) && (levelID != NAUGHTY_DOG_CRATE))
+				{
+					Cutscene_VolumeBackup();
+				}
+#endif
 
 			CDSYS_XAPauseRequest();
 
@@ -85,9 +87,11 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			{
 				sdata->boolFirstBoot = 0;
 
-				// Load Intro TIM for Copyright Page from VRAM file
-				LOAD_VramFile(bigfile, 0x1fe, 0, &vramSize, 0xffffffff);
-				MainInit_VRAMDisplay();
+#if !defined(REBUILD_PC) && !defined(USE_GASMOXIAN)
+					// Load Intro TIM for Copyright Page from VRAM file
+					LOAD_VramFile(bigfile, 0x1fe, 0, &vramSize, 0xffffffff);
+					MainInit_VRAMDisplay();
+#endif
 
 				gGT->db[0].drawEnv.isbg = 0;
 				gGT->db[1].drawEnv.isbg = 0;
