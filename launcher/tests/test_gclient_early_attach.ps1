@@ -13,4 +13,12 @@ foreach ($required in @('octr->CurrState <= LAUNCH_PICK_SERVER', 'octr->IsBooted
         throw "GClient early-attach wake condition is missing: $required"
     }
 }
+foreach ($required in @('static bool startupWakeUsed = false;', '!startupWakeUsed', 'startupWakeUsed = true;')) {
+    if ($body -notmatch [regex]::Escape($required)) {
+        throw "GClient startup wake must be one-shot, not a permanent frame-stall bypass: $required"
+    }
+}
+if ($body.IndexOf('startupWakeUsed = true;') -gt $body.IndexOf('break;')) {
+    throw 'GClient must consume the one-shot startup wake before leaving FrameStall.'
+}
 Write-Host 'GClient early-attach wake tests passed.'

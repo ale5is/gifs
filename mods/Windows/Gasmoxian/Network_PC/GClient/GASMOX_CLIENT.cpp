@@ -1982,17 +1982,24 @@ void usleep(__int64 usec)
 int gGT_timer = 0;
 void FrameStall()
 {
+	static bool startupWakeUsed = false;
+
 	// Wait for the next PS1 frame, but do not deadlock if GClient was
 	// attached as soon as DuckStation created its mapping. That mapping can
 	// exist before the Gasmoxian PS1 module has finished booting.
 	while (octr->readyToSend == 0)
 	{
 		if (
+			!startupWakeUsed &&
 			(octr->CurrState <= LAUNCH_PICK_SERVER) &&
 			(octr->IsBootedPS1 != 0) &&
 			(octr->ver_psx == GASMOXIAN_VER)
 		)
 		{
+			// Let the first PS1 frame leave its startup path. From then on,
+			// always wait for MainFrame_GameLogic to publish readyToSend;
+			// bypassing this on every iteration starves DuckStation's emulation.
+			startupWakeUsed = true;
 			break;
 		}
 		usleep(1);
