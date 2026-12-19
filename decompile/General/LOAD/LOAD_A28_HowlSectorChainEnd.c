@@ -1,7 +1,8 @@
 #include <common.h>
 
 #ifdef REBUILD_PS1
-#define HOWL_CHAIN_END_DEBUG_MARKER (*(volatile unsigned char*)0x8000C012)
+// Keep the nested HOWL marker separate from LOAD_TenStages' C012 marker.
+#define HOWL_CHAIN_END_DEBUG_MARKER (*(volatile unsigned char*)0x8000C02F)
 #endif
 
 int DECOMP_LOAD_HowlSectorChainEnd()
