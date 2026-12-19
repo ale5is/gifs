@@ -157,12 +157,17 @@ void Load_Gasmox(struct GameTracker* gt, struct Level* lev)
 			extern int NightFilterBlueTint;
 			extern void HandleDynamicLighting(struct Level *level);
 
-			extern bool CaptureSkybox(struct Level* level);
-			extern bool GreenSkybox(struct Level* level);
-			if(gt->levelID == LOBBY_LEVEL_ID){
-				CaptureSkybox(lev);
-				GreenSkybox(lev);
-			}
+				#if !defined(REBUILD_PS1)
+				// These modifiers use the PC Skybox layout. The PS1 LEV stores
+				// its skybox header differently, so applying the PC structure
+				// here corrupts the lobby load.
+				extern bool CaptureSkybox(struct Level* level);
+				extern bool GreenSkybox(struct Level* level);
+				if(gt->levelID == LOBBY_LEVEL_ID){
+					CaptureSkybox(lev);
+					GreenSkybox(lev);
+				}
+				#endif
 
 			// if(USE_ITEMLESS){
 			// 	sdata->gt->gameMode2 |= DISABLE_LEV_INSTANCE;

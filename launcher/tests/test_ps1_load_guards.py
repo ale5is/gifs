@@ -253,6 +253,13 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("if (sdata->load_inProgress != 0)", stage_five)
         self.assertLess(stage_five.index("DECOMP_LOAD_NextQueuedFile();"), stage_five.index("DECOMP_Music_LoadBanks();"))
 
+    def test_ps1_gasmoxian_lobby_skips_pc_only_skybox_layout(self):
+        source = (ROOT / "decompile/General/AltMods/Gasmoxian/Gasmods.c").read_text(encoding="utf-8")
+        skybox_guard = source.split("#if !defined(REBUILD_PS1)", 1)[1].split("#endif", 1)[0]
+        self.assertIn("if(gt->levelID == LOBBY_LEVEL_ID)", skybox_guard)
+        self.assertIn("CaptureSkybox(lev);", skybox_guard)
+        self.assertIn("GreenSkybox(lev);", skybox_guard)
+
     def test_startup_force_pause_clears_xa_gate_for_duckstation_cd_reads(self):
         force_pause = (ROOT / "decompile/General/CDSYS/CDSYS_c18_XAPauseForce.c").read_text(encoding="utf-8")
         pause_at_end = (ROOT / "decompile/General/CDSYS/CDSYS_c19_XAPauseAtEnd.c").read_text(encoding="utf-8")
