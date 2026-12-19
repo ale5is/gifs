@@ -6,20 +6,21 @@ $source = Get-Content -LiteralPath $scriptPath -Raw
 
 $serverStart = $source.IndexOf('$serverProcess = Start-Process')
 $duckStationStart = $source.IndexOf('$duckProcess = Start-Process')
-$bootMarkerRead = $source.IndexOf('ReadByte($view, 0xC00C)')
-$versionRead = $source.IndexOf('ReadInt32($view, 0xC108)')
+$mappingOpen = $source.IndexOf('OpenFileMapping(0x0004, $false, $mappingName)')
+$mappingReady = $source.IndexOf('$mappingReady = $true')
 $clientStart = $source.IndexOf('$clientProcess = Start-Process')
-if ($serverStart -lt 0 -or $duckStationStart -lt 0 -or $bootMarkerRead -lt 0 -or $versionRead -lt 0 -or $clientStart -lt 0) {
+if ($serverStart -lt 0 -or $duckStationStart -lt 0 -or $mappingOpen -lt 0 -or $mappingReady -lt 0 -or $clientStart -lt 0) {
     throw 'The local host script is missing one of the required startup stages.'
 }
-if (-not ($serverStart -lt $duckStationStart -and $duckStationStart -lt $bootMarkerRead -and $bootMarkerRead -lt $versionRead -and $versionRead -lt $clientStart)) {
-    throw 'Startup order must be GServer -> DuckStation -> IsBootedPS1 + Gasmoxian version -> GClient.'
+if (-not ($serverStart -lt $duckStationStart -and $duckStationStart -lt $mappingOpen -and $mappingOpen -lt $mappingReady -and $mappingReady -lt $clientStart)) {
+    throw 'Startup order must be GServer -> DuckStation -> shared mapping -> GClient.'
 }
-if ($source -notmatch 'IsBootedPS1=1' -or $source -notmatch '0xC00C' -or $source -notmatch '\$expectedGasmoxianVersion = 3') {
-    throw 'The host must verify OnlineCTR.IsBootedPS1 and GASMOXIAN_VER=3 in shared memory.'
+ $executableSource = $source -replace '(?m)^\s*#.*$', ''
+if ($executableSource -match 'IsBootedPS1|0xC00C|0xC108|expectedGasmoxianVersion') {
+    throw 'The host must not duplicate GClient PS1 boot/version readiness checks.'
 }
-if ($source -match '\$mappingReady') {
-    throw 'The old mapping-only readiness check must not return.'
+if ($source -notmatch 'duckstation_\$\(\$duckProcess\.Id\)') {
+    throw 'The host must wait for the shared mapping belonging to the DuckStation process it launched.'
 }
 
 Write-Host 'Local host startup-order tests passed.'
