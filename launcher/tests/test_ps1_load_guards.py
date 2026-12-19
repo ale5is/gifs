@@ -229,6 +229,14 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("CdReadSync(1, (u_char *)0x0)", end_source)
         self.assertIn("DECOMP_LOAD_HowlCallback(CdlComplete);", end_source)
 
+    def test_startup_music_wait_services_the_shared_cd_queue(self):
+        source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
+        parse_loop = source.split("parseAttempts = 0;", 1)[1].split("while (parseAttempts < 600)", 1)[0]
+        self.assertIn("DECOMP_Music_AsyncParseBanks()", parse_loop)
+        self.assertIn("DECOMP_LOAD_NextQueuedFile();", parse_loop)
+        self.assertIn("DECOMP_CDSYS_XAPauseAtEnd();", parse_loop)
+        self.assertLess(parse_loop.index("DECOMP_LOAD_NextQueuedFile();"), parse_loop.index("VSync(0);"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -454,6 +454,12 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 						{
 							iVar9 = DECOMP_Music_AsyncParseBanks();
 							if (iVar9 != 0) break;
+							// This loop temporarily owns the main thread, so service the
+							// shared CD queue here as MainMain normally would each frame.
+							// Without this, a read larger than 64 sectors stalls at
+							// queueReady==2 while HOWL waits for the same CD drive.
+							DECOMP_CDSYS_XAPauseAtEnd();
+							DECOMP_LOAD_NextQueuedFile();
 							VSync(0);
 							parseAttempts++;
 						} while (parseAttempts < 600);
