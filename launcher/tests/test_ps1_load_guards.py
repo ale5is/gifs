@@ -1,6 +1,5 @@
 import json
 import unittest
-import re
 from pathlib import Path
 
 
