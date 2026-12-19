@@ -1,6 +1,7 @@
 #include <common.h>
 #include "global.h"
 #include "utils.h"
+#include "custom_tracks.h"
 
 extern struct RectMenu menu;
 struct Driver* driver;
@@ -161,10 +162,17 @@ void ResetPsxGlobals()
 	for(int i = 0; i < 6; i++)
 		sdata->advProgress.rewards[i] = 0xffffffff;
 
-	// 8mb RAM expansion, for emulators that support it.
-	// Needed for 3 or more players on Adv Hub
-	sdata->mempack[0].lastFreeByte = 0x807ff800;
-	sdata->mempack[0].endOfAllocator = 0x807ff800;
+		// Upstream links Gasmods into the main executable and can use the whole
+		// 8 MiB heap. This port loads GASMODSC.BIN at 0x80700000, so expanding
+		// pack0 to 0x807ff800 would make both allocators overwrite live module
+		// code. Keep the allocator below the external module on PS1.
+		#ifdef USE_GASMOXIAN
+		sdata->mempack[0].lastFreeByte = GASMOXIAN_MEMPACK_END;
+		sdata->mempack[0].endOfAllocator = GASMOXIAN_MEMPACK_END;
+		#else
+		sdata->mempack[0].lastFreeByte = 0x807ff800;
+		sdata->mempack[0].endOfAllocator = 0x807ff800;
+		#endif
 
 	sdata->ptrActiveMenu = 0;
 

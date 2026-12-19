@@ -32,9 +32,7 @@ static void GASMOX_LOAD_AppendQueue(struct BigHeader* bigfile, int type, int fil
 {
 	struct LoadQueueSlot* lqs;
 
-#ifdef USE_BIGQUEUE
 	if (sdata->queueLength >= 8) return;
-#endif
 
 	lqs = &sdata->queueSlots[sdata->queueLength];
 	lqs->ptrBigfileCdPos = bigfile;
@@ -45,6 +43,47 @@ static void GASMOX_LOAD_AppendQueue(struct BigHeader* bigfile, int type, int fil
 	lqs->size = 0;
 	lqs->callback.funcPtr = callback;
 	sdata->queueLength++;
+}
+
+// Custom LGP LEVs are larger than the retail tracks. Do not place them at a
+// fixed address inside MEMPACK: the eight-player JIT pools allocated later
+// can grow through that address and overwrite the loaded level. Allocate the
+// destination from the active pack instead. The asynchronous CD pump always
+// reads 64 sectors per chunk, including the final partial chunk, so reserve
+// one extra 0x20000-byte chunk beyond the sector-aligned file size.
+static void* GASMOXIAN_AllocCustomLevBuffer(struct BigHeader* bigfile, int fileIndex)
+{
+	struct BigEntry* entries = (struct BigEntry*)BIG_GETENTRY(bigfile);
+	u_int fileSize = entries[fileIndex].size;
+	u_int allocationSize;
+
+	if ((fileSize == 0) || (fileSize > 0x00200000U)) return 0;
+	allocationSize = (fileSize + 0x7ffU) & 0xfffff800U;
+	allocationSize += 0x20000U;
+	if (DECOMP_MEMPACK_GetFreeBytes() < allocationSize) return 0;
+
+	return DECOMP_MEMPACK_AllocMem(allocationSize);
+}
+
+// The PS1 port keeps GASMODSC.BIN at 0x80700000, so the upstream fixed
+// PrimMem addresses cannot be copied verbatim. Reserve two retail-sized
+// loading buffers in the free RAMEX region after the module and outside
+// MEMPACK. Racing tracks replace these temporary buffers with dynamic heap
+// buffers in stage 8; the level-38 lobby keeps them for its lifetime.
+static void GASMOXIAN_InitExternalPrimMem(struct GameTracker* gGT)
+{
+	int i;
+	for (i = 0; i < 2; i++)
+	{
+		u_int start = GASMOXIAN_PRIMMEM_BASE + ((u_int)i * GASMOXIAN_PRIMMEM_SIZE);
+		u_int end = start + GASMOXIAN_PRIMMEM_SIZE;
+		gGT->db[i].primMem.size = GASMOXIAN_PRIMMEM_SIZE;
+		gGT->db[i].primMem.unk2 = start;
+		gGT->db[i].primMem.curr = (void*)start;
+		gGT->db[i].primMem.start = (void*)start;
+		gGT->db[i].primMem.end = (void*)end;
+		gGT->db[i].primMem.endMin100 = (void*)(end - 0x100);
+	}
 }
 
 // LOAD_TenStages
@@ -87,19 +126,32 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 	}
 #endif
 
+	levelID = gGT->levelID;
+	// Include the actual stage and asynchronous queue state in the boot
+	// diagnostics. The old marker only contained levelID and could not tell
+	// whether the loader was still on stage 0 or had reached stage 7/9.
+	GASMOXIAN_LOAD_DIAG(0x10000000 | (((u_int)loadingStage & 0xFF) << 16) | (levelID & 0xFFFF));
+	*(volatile u_int*)0x8000C3F4 =
+		(((u_int)sdata->load_inProgress & 0xFF) << 24) |
+		(((u_int)sdata->XA_State & 0xFF) << 16) |
+		(((u_int)(u_char)sdata->queueLength & 0xFF) << 8) |
+		((u_int)loadingStage & 0xFF);
+
 	// if game is loading
 	if (sdata->load_inProgress != 0)
 	{
 		return loadingStage;
 	}
-	
-	levelID = gGT->levelID;
-	GASMOXIAN_LOAD_DIAG(0x10000000 | (levelID & 0xFFFF));
 
 	switch(loadingStage)
 	{
 		case 0:
 		{
+			// A new load must never reuse the previous LEV pointer or PTR table.
+			// The asynchronous LEV callback publishes a fresh pointer later.
+			sdata->ptrLEV_DuringLoading = 0;
+			sdata->PatchMem_Ptr = 0;
+			sdata->PatchMem_Size = 0;
 
 #ifndef REBUILD_PS1
 				// if level is not AdvGarage or Naughty Dog Box Scene
@@ -277,21 +329,21 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				}
 #endif
 			
-					// Reserve the two 20 KiB primitive buffers below the module
-					// boundary, leaving the same 0x4400 HighMem gap as the reference.
 				DECOMP_MainInit_OTMem(gGT);
-#ifndef REBUILD_PC
-				int backup = sdata->mempack[0].firstFreeByte;
-				sdata->mempack[0].firstFreeByte =
-						(int)sdata->mempack[0].lastFreeByte - 0xA000 - (0x2200 * 2);
-					DECOMP_MainInit_PrimMem(gGT, 0xA000);
-				sdata->mempack[0].firstFreeByte = backup;
-#else
-					DECOMP_MainInit_PrimMem(gGT, 0xA000);
-#endif
+				GASMOXIAN_InitExternalPrimMem(gGT);
 
-				// JIT pools are initialized after the LEV is loaded (stage 7).
-				// The reference loader deliberately does not initialize them here.
+				// The upstream loader creates JIT pools early for cutscenes,
+				// Adventure Arena and credits. The Gasmoxian lobby is a cutscene
+				// and OnlineInit_Drivers consumes these pools before race stage 7.
+				if (
+					((gGT->gameMode1 & (GAME_CUTSCENE | ADVENTURE_ARENA)) != 0) ||
+					((gGT->gameMode2 & CREDITS) != 0)
+				)
+				{
+					GASMOXIAN_STAGE7_DIAG(0x01000001);
+					MainInit_JitPoolsNew(gGT);
+					GASMOXIAN_STAGE7_DIAG(0x01000002);
+				}
 			break;
 		}
 		case 1:
@@ -413,27 +465,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		}
 		case 5:
 		{
-				#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-				// StateZero can enter this loader before the normal frame loop
-				// services NextQueuedFile. DriverMPK is larger than one 64-sector
-				// CD chunk, so finish its pending callback before stage 5 starts
-				// HOWL bank reads on the same CD drive.
-				int driverLoadAttempts = 0;
-				while ((sdata->load_inProgress != 0) && (driverLoadAttempts < 600))
-				{
-					// DuckStation may not deliver the SPU XA-finished IRQ. Waiting
-					// for XAPauseAtEnd can leave XA_State nonzero and block CdRead.
-					DECOMP_CDSYS_XAPauseForce();
-					DECOMP_LOAD_NextQueuedFile();
-					VSync(0);
-					driverLoadAttempts++;
-				}
-				if (sdata->load_inProgress != 0)
-				{
-					return loadingStage;
-				}
-				#endif
-
+				// Stage 4 queued DriverMPK asynchronously. The common load gate at
+				// function entry keeps this stage pending until its callback runs;
+				// MainMain pumps the CD queue once per frame and keeps rendering.
 			sdata->PLYROBJECTLIST = (unsigned int)sdata->ptrMPK + 4;
 			if (sdata->ptrMPK == 0) sdata->PLYROBJECTLIST = 0;
 			
@@ -475,10 +509,6 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		}
 		case 6:
 		{
-			int parseAttempts;
-			int queueAttempts;
-			parseAttempts = 0;
-			queueAttempts = 0;
 			GASMOXIAN_LOAD_DIAG(0x20000000 | (levelID & 0xFFFF));
 					// Gasmoxian boot skips the retail HOWL parser for intro IDs. It
 					// still passes through model setup and the LEV/VRM/PTR queue below.
@@ -489,29 +519,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				)
 			{
 					GASMOXIAN_LOAD_DIAG(0x21000000 | (levelID & 0xFFFF));
-						#ifdef REBUILD_PS1
-						// Startup can enter this loader from a one-shot init path.
-						// Pump the asynchronous HOWL state machine here, yielding to
-						// VBlank so CD callbacks and SPU DMA can finish even when the
-						// outer frame loop has not started yet.
-						do
-						{
-							iVar9 = DECOMP_Music_AsyncParseBanks();
-							if (iVar9 != 0) break;
-							// This loop temporarily owns the main thread, so service the
-							// shared CD queue here as MainMain normally would each frame.
-							// Without this, a read larger than 64 sectors stalls at
-							// queueReady==2 while HOWL waits for the same CD drive.
-							// Stop startup XA immediately so the shared CD data queue can
-							// finish even when the emulator never signals XA completion.
-							DECOMP_CDSYS_XAPauseForce();
-							DECOMP_LOAD_NextQueuedFile();
-							VSync(0);
-							parseAttempts++;
-						} while (parseAttempts < 600);
-						#else
+						// Advance one asynchronous parse slice per normal frame. The
+						// MainMain queue pump services CD reads and XA pause state.
 						iVar9 = DECOMP_Music_AsyncParseBanks();
-						#endif
 
 				if (iVar9 == 0)
 				{
@@ -636,17 +646,34 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			if(GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID))
 			{
 				int customTrackOffset = (gGT->levelID == GASMOXIAN_TRACK_WUMPA_WORLD) ? 2 : 0;
+					int customLevIndex = 608 + customTrackOffset;
+					void* customLevBuffer;
 				// NTSC-U has 608 retail BIGFILE entries (0-607). The launcher
 				// appends the custom LEV/VRM pairs at 608-611. 221-224 are
 				// retail overlay files, not free custom-track slots.
+					if (sdata->queueLength > 6)
+					{
+						sdata->load_inProgress = 0;
+						GASMOXIAN_LOAD_DIAG(0x6D000000 | (sdata->queueLength & 0xFF));
+						DECOMP_CTR_ErrorScreen(0xFF, 0, 0);
+						return loadingStage;
+					}
+					customLevBuffer = GASMOXIAN_AllocCustomLevBuffer(bigfile, customLevIndex);
+					if (customLevBuffer == 0)
+					{
+						sdata->load_inProgress = 0;
+						GASMOXIAN_LOAD_DIAG(0x6E000000 | (customLevIndex & 0xFFFF));
+						DECOMP_CTR_ErrorScreen(0xFF, 0, 0);
+						return loadingStage;
+					}
 
 				// adds VRAM to loading queue
 				GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, 609 + customTrackOffset, 0, 0);
 			
 				// adds LEV to loading queue
-				GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, 608 + customTrackOffset,
-					(void*)0x80200000,
-					&DECOMP_LOAD_Callback_LEV);
+					GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, customLevIndex,
+						customLevBuffer,
+						&DECOMP_LOAD_Callback_LEV);
 			}
 			
 			else
@@ -681,28 +708,17 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				}
 			}
 
-#ifdef REBUILD_PS1
-				// The startup path can reach this loader before the regular frame
-				// loop begins. Drain the just-enqueued level files here,
-				// using the same queue pump as Hub_SwapNow, so the LEV callback
-				// publishes ptrLEV_DuringLoading before stage 7 dereferences it.
-				if (sdata->queueLength != 0 || sdata->load_inProgress != 0)
+				// Do not drain the queue here. Return stage 7 immediately; the
+				// regular MainMain frame loop pumps the queue while keeping the
+				// loading scene responsive. Its load_inProgress guard holds stage 7
+				// until the LEV callback has published the new pointer.
+				if (sdata->queueLength == 0)
 				{
-					while ((sdata->queueLength != 0 || sdata->load_inProgress != 0) && queueAttempts < 600)
-					{
-						DECOMP_LOAD_NextQueuedFile();
-						VSync(0);
-						queueAttempts++;
-					}
-				}
-				// Never advance to stage 7 with a null LEV, even if queue setup
-				// failed before it could append a CD request.
-				if (sdata->queueLength != 0 || sdata->load_inProgress != 0 || sdata->ptrLEV_DuringLoading == 0)
-				{
+					sdata->load_inProgress = 0;
+					GASMOXIAN_LOAD_DIAG(0x6F000001);
 					return loadingStage;
 				}
-				GASMOXIAN_LOAD_DIAG(0x60000000 | ((u_int)sdata->ptrLEV_DuringLoading & 0x00FFFFFF));
-#endif
+				GASMOXIAN_LOAD_DIAG(0x60000000 | ((u_int)sdata->queueLength & 0xFF));
 			
 			break;
 		}
@@ -711,6 +727,19 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 
 			// get level pointer
 			lev = sdata->ptrLEV_DuringLoading;
+			if (
+				(lev == 0) ||
+				(((u_int)lev & 3) != 0) ||
+				((u_int)lev < 0x80000000) ||
+				((u_int)lev >= GASMOXIAN_MEMPACK_END)
+			)
+			{
+				// Never dereference a missing, stale or out-of-RAM LEV pointer.
+				GASMOXIAN_STAGE7_DIAG(0x7F000001);
+				GASMOXIAN_LOAD_DIAG(0x7F000001);
+				return loadingStage;
+			}
+			iVar9 = (u_int)lev;
 
 			// Set LEV pointer
 			gGT->level1 = lev;
@@ -908,6 +937,15 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			
 			break;
 		case 8:
+			// Retail stage 8 expands PrimMem after all track assets and JIT pools
+			// exist. Restore that step for every racing/battle level (IDs 0-32);
+			// the level-38 lobby keeps its external 120 KiB buffers.
+			if (gGT->levelID <= CITADEL_CITY)
+			{
+				GASMOXIAN_LOAD_DIAG(0x80000000 | (gGT->levelID & 0xFFFF));
+				DECOMP_MainInit_PrimMem(gGT, 0);
+				GASMOXIAN_STAGE7_DIAG(0x80000001);
+			}
 
 			// If you're in Adventure Arena
 			if

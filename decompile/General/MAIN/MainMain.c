@@ -2,6 +2,7 @@
 
 #ifdef USE_GASMOXIAN
 #include "../AltMods/Gasmoxian/global.h"
+#include "../AltMods/Gasmoxian/custom_tracks.h"
 #define GASMOXIAN_MAIN_DIAG(value) (*(volatile u_int*)0x8000C3F4 = (u_int)(value))
 #endif
 
@@ -41,7 +42,16 @@ u_int DECOMP_main()
 		}
 		#endif
 
-		DECOMP_LOAD_NextQueuedFile();
+			#ifdef USE_GASMOXIAN
+			// Keep the custom loader asynchronous. Force the XA pause from the
+			// normal frame loop so queued reads progress without blocking the
+			// loading scene inside LOAD_TenStages.
+			if (sdata->mainGameState == 3 && sdata->XA_State != 0)
+			{
+				DECOMP_CDSYS_XAPauseForce();
+			}
+			#endif
+			DECOMP_LOAD_NextQueuedFile();
 		DECOMP_CDSYS_XAPauseAtEnd();
 
 		switch(sdata->mainGameState)

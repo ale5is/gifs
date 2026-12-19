@@ -1,29 +1,52 @@
-CTR GASMOXIAN LAUNCHER - WINDOWS X64
+CTR Gasmoxian Launcher - Windows x64
 
-INICIO
-1. Extraé el ZIP completo en una carpeta normal (no ejecutes desde dentro del ZIP).
-2. Ejecutá CTR-Gasmoxian-Launcher.exe. Si Windows bloquea el EXE, podés usar Start-GasmoxianLauncher.bat como alternativa.
-3. Seleccioná tu respaldo BIN o CUE NTSC-U y la carpeta de destino en "1. Parchear el juego".
-4. En "2. Jugar online", escribí tu nombre y pulsá "PLAY — preparar y jugar". No hace falta seleccionar DuckStation.
-5. Si todavía no existe una copia parcheada, PLAY prepara automáticamente Python portable, sus módulos, PSX Modding Toolchain, CTR-tools r14 y las pistas Hasty Hedges/Wumpa World; después reconstruye CTR con los segmentos Gasmoxian.
-6. PLAY descarga DuckStation oficial Windows x64 release 9630c98, verifica el ZIP por SHA256 y lo instala en %LOCALAPPDATA%\PavoGasmoxianLauncher\Runtime. No usa instaladores de terceros.
-7. Instala el perfil por juego `SCUS-94426.ini`: `Console.Enable8MBRAM=true`, overclock CPU 4x (400%, recomendado por OnlineCTR: 300–400%) y `Hacks.ExportSharedMemory=true`. La RAM extendida y el overclock solo se aplican a CTR; las preferencias globales de vídeo, audio y controles se conservan.
-8. El orden automático es: inicia GServer y comprueba UDP 64001; abre DuckStation con el CUE parcheado; espera a que el propio módulo Gasmoxian termine `StateZero` y marque `IsBootedPS1=1` en la memoria compartida; recién entonces inicia Gasmoxian Client. Ya no se confunde la creación temprana del mapa de DuckStation con el arranque real del juego.
-9. En el menú Gasmoxian de CTR, elegí PRIVATE SERVER. No hace falta confirmar ventanas entre pasos.
+1. Extract the complete launcher ZIP. Keep build-info.json, Project, Toolchain,
+   plugins and launcher files together in the release folder.
+2. Run CTR-Gasmoxian-Launcher.exe, or Start-GasmoxianLauncher.bat if Windows
+   blocks the EXE.
+3. Select your own clean CTR NTSC-U BIN or a CUE that references one BIN.
+   Multi-BIN CUE layouts are not supported.
+4. Choose an output folder and run Prepare/Patch.
 
-IMPORTANTE
-- Solo se admite una copia propia NTSC-U (SCUS_944.26) en BIN/CUE. No se admite PAL, NTSC-J ni ISO suelta.
-- El respaldo original nunca se modifica. El launcher trabaja sobre una copia y guarda una imagen nueva.
-- Las pistas Hasty Hedges y Wumpa World se descargan localmente desde Project Saphi y se verifican por SHA256. No se incluyen en el paquete porque sus permisos de redistribución no están especificados.
-- El launcher instala el perfil por juego de CTR en `gamesettings\SCUS-94426.ini` y conserva una copia `SCUS-94426.ini.gasmoxian-backup` si ya existía. La configuración global solo activa la exportación de memoria compartida y guarda `settings.ini.gasmoxian-backup` antes del primer cambio.
-- El perfil se basa en la configuración publicada por OnlineCTR: https://www.online-ctr.com/download/duckstation-config/ (SCUS-94426.INI, adaptada aquí para cambiar solo las opciones de compatibilidad necesarias).
-- DuckStation oficial x64 release 9630c98: SHA256 del ZIP `C6053AEB3070496333321BF512E25D9C1A75094625005F904182E20053C54D84`.
-- La primera preparación necesita Internet y espacio libre; las dependencias se descargan automáticamente y quedan en %LOCALAPPDATA%\PavoGasmoxianLauncher para reutilizarlas. No necesitás instalar Python ni CTR-tools manualmente.
-- El servidor privado local usa UDP 64001. Para que se conecten otros equipos de tu LAN, deben usar la IPv4 LAN del host en su propio data/host/host.txt.
-- No se debe compartir ni redistribuir el BIN/CUE original ni la imagen parcheada comercial.
+Before building, the launcher verifies build-info.json schema version 2:
+- CI project commit and workflow run.
+- SHA256 and size for all 15 PS1 sections.
+- SHA256 and size for GClient.exe and GServer.exe.
+- CTR-tools r14 package hash and the PS1 memory layout.
+- Linked GASMODSC memory footprint from __mod_end in mod.elf, including BSS/padding.
 
-REGISTRO
-%LOCALAPPDATA%\PavoGasmoxianLauncher\logs\patch.log
-También se guardan builder.stdout.log, builder.stderr.log y local-host.log en esa misma carpeta. La pestaña de parcheado abre patch.log; la pestaña online abre local-host.log.
+The launcher then applies the official Gasmoxian XDELTA to a temporary copy of
+the clean BIN. It never patches the original in place.
 
-La conexión ENet del servidor fue probada automáticamente. El launcher espera el marcador `IsBootedPS1=1` del módulo PS1 antes de abrir el cliente. La carrera real y la carga de las dos pistas deben validarse en DuckStation.
+For custom tracks, it applies the complete Lolo Racing GP XDELTA to a temporary
+copy of the same clean BIN, extracts the 1P Hasty Hedges and Wumpa World LEV/VRM
+assets, and verifies their fixed SHA256 values. The XDELTA and assets are cached
+locally beside the release package in cache/ and tracks/LGP1P/. The creator does
+not specify redistribution permission; these files are not included in Git or
+public release artifacts.
+
+Before publishing the final BIN/CUE, the constructor verifies the rebuilt
+BIGFILE: 608 base entries, 606 retail entries byte-identical, only overlays
+230/232 rebuilt, and four LGP 1P assets appended at 608-611. It also verifies
+the output CUE, the final BIN SHA256 and that the original BIN SHA256 is intact.
+The output names are CTR-Gasmoxian-LGP.bin and CTR-Gasmoxian-LGP.cue. Old
+timestamped images created by this launcher are removed only after a new image
+passes validation.
+
+PLAY configures DuckStation for CTR only, starts GServer, opens DuckStation with
+fastboot, waits for its shared-memory mapping and then starts GClient. GClient
+keeps its own PS1 boot/version gate. Select PRIVATE SERVER in the Gasmoxian menu.
+When GClient exits, the host closes DuckStation so an orphaned black window is
+not left behind.
+
+Stop Session closes GClient, GServer and DuckStation after validating their
+recorded PIDs and executable paths. ServerOnly can be used to host the server
+without launching DuckStation or GClient.
+
+The launcher does not include the commercial game, BIOS or LGP track assets.
+The first preparation needs Internet access and may take several minutes.
+Logs are stored under:
+%LOCALAPPDATA%\PavoGasmoxianLauncher\logs\
+
+The runtime build is not considered validated until DuckStation reaches the
+Gasmoxian server selector and both custom tracks load in-game.

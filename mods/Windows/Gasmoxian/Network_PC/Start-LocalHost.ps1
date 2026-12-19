@@ -20,11 +20,36 @@ $clientExe = Join-Path $root 'GClient.exe'
 $hostDirectory = Join-Path $root 'data\host'
 $hostFile = Join-Path $hostDirectory 'host.txt'
 $pidFile = Join-Path $root 'local-server.pid'
+$stopFile = Join-Path $root 'local-server.stop'
 $logDirectory = Join-Path $env:LOCALAPPDATA 'PavoGasmoxianLauncher\logs'
 $logPath = Join-Path $logDirectory 'local-host.log'
 $serverProcess = $null
 $clientProcess = $null
+$duckProcess = $null
+$closeDuckStation = $false
 $transcriptStarted = $false
+$duckStationProcessName = ''
+if ($DuckStationExe) { $duckStationProcessName = [IO.Path]::GetFileNameWithoutExtension($DuckStationExe) }
+$sessionState = [ordered]@{
+    hostPid = $PID
+    hostScriptPath = $PSCommandPath
+    serverPid = 0
+    clientPid = 0
+    duckStationPid = 0
+    port = $Port
+    serverPath = $serverExe
+    clientPath = $clientExe
+    duckStationPath = $DuckStationExe
+    duckStationProcessName = $duckStationProcessName
+    startedAt = (Get-Date).ToString('o')
+}
+
+function Save-SessionState {
+    if (Test-Path -LiteralPath $stopFile) {
+        throw 'Se solicitó detener la sesión durante el arranque.'
+    }
+    $sessionState | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $pidFile -Encoding UTF8
+}
 
 if (-not (Test-Path -LiteralPath $serverExe -PathType Leaf)) {
     throw "No se encontró GServer.exe junto a este script. Descargá el artefacto Windows x64 y extraelo completo."
@@ -37,24 +62,55 @@ if (-not $ServerOnly -and -not (Test-Path -LiteralPath $clientExe -PathType Leaf
 if (-not $ServerOnly -and (($DuckStationExe -and -not $GameCue) -or ($GameCue -and -not $DuckStationExe))) {
     throw 'DuckStationExe y GameCue deben proporcionarse juntos.'
 }
-
-if (Test-Path -LiteralPath $pidFile) {
-    $oldPid = 0
-    [void][int]::TryParse((Get-Content -LiteralPath $pidFile -Raw).Trim(), [ref]$oldPid)
-    if ($oldPid -gt 0 -and (Get-Process -Id $oldPid -ErrorAction SilentlyContinue)) {
-        throw "Ya hay un servidor local registrado (PID $oldPid). Usá Stop-LocalHost.ps1 antes de iniciar otro."
-    }
-    Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+if (-not $ServerOnly -and (-not $DuckStationExe -or -not $GameCue)) {
+    throw 'El modo PLAY requiere DuckStationExe y GameCue; usá -ServerOnly para levantar solo el servidor.'
 }
 
+if (Test-Path -LiteralPath $pidFile) {
+    $oldContent = Get-Content -LiteralPath $pidFile -Raw
+    $oldSession = $null
+    try { $oldSession = $oldContent | ConvertFrom-Json } catch { }
+    if ($oldSession -and $oldSession.PSObject.Properties['serverPid']) {
+        foreach ($record in @(
+            @{ Pid = [int]$oldSession.clientPid; Name = 'GClient'; Path = [string]$oldSession.clientPath },
+            @{ Pid = [int]$oldSession.duckStationPid; Name = [string]$oldSession.duckStationProcessName; Path = [string]$oldSession.duckStationPath },
+            @{ Pid = [int]$oldSession.serverPid; Name = 'GServer'; Path = [string]$oldSession.serverPath }
+        )) {
+            if ($record.Pid -gt 0) {
+                $oldProcess = Get-Process -Id $record.Pid -ErrorAction SilentlyContinue
+                if ($oldProcess -and $oldProcess.ProcessName -eq $record.Name) {
+                    $oldInfo = Get-CimInstance Win32_Process -Filter "ProcessId=$($record.Pid)" -ErrorAction SilentlyContinue
+                    if ($oldInfo -and $oldInfo.ExecutablePath -and
+                        [string]::Equals([IO.Path]::GetFullPath([string]$oldInfo.ExecutablePath), [IO.Path]::GetFullPath($record.Path), [StringComparison]::OrdinalIgnoreCase)) {
+                        throw "Ya hay una sesión Gasmoxian activa ($($record.Name), PID $($record.Pid)). Usá Stop-LocalHost.ps1 antes de iniciar otra."
+                    }
+                    throw "El PID $($record.Pid) pertenece a un proceso llamado $($record.Name), pero no se pudo validar su ruta. No se inició otra sesión ni se cerró ese proceso."
+                }
+            }
+        }
+    }
+    else {
+        $oldPid = 0
+        [void][int]::TryParse($oldContent.Trim(), [ref]$oldPid)
+        if ($oldPid -gt 0 -and (Get-Process -Id $oldPid -ErrorAction SilentlyContinue)) {
+            throw "Ya hay un servidor local registrado (PID $oldPid). Usá Stop-LocalHost.ps1 antes de iniciar otro."
+        }
+    }
+    Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $stopFile -Force -ErrorAction SilentlyContinue
+}
+
+Remove-Item -LiteralPath $stopFile -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $hostDirectory -Force | Out-Null
 Set-Content -LiteralPath $hostFile -Value @('127.0.0.1', [string]$Port) -Encoding Ascii
 
-Write-Host "Iniciando servidor Gasmoxian local en UDP $Port ..." -ForegroundColor Cyan
-$serverProcess = Start-Process -FilePath $serverExe -ArgumentList @('-p', [string]$Port) -WorkingDirectory $root -PassThru
-Set-Content -LiteralPath $pidFile -Value ([string]$serverProcess.Id) -Encoding Ascii
-
 try {
+    Save-SessionState
+    Write-Host "Iniciando servidor Gasmoxian local en UDP $Port ..." -ForegroundColor Cyan
+    $serverProcess = Start-Process -FilePath $serverExe -ArgumentList @('-p', [string]$Port) -WorkingDirectory $root -PassThru
+    $sessionState.serverPid = $serverProcess.Id
+    Save-SessionState
+
     New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
     Start-Transcript -LiteralPath $logPath -Append -Force | Out-Null
     $transcriptStarted = $true
@@ -95,12 +151,18 @@ try {
     }
 
     if ($DuckStationExe) {
+        if (Test-Path -LiteralPath $stopFile) { throw 'Se solicitó detener la sesión antes de abrir DuckStation.' }
         if (-not (Test-Path -LiteralPath $DuckStationExe -PathType Leaf)) { throw "No se encontró DuckStation: $DuckStationExe" }
         if (-not (Test-Path -LiteralPath $GameCue -PathType Leaf)) { throw "No se encontró la imagen CUE parcheada: $GameCue" }
         Write-Host 'Abriendo DuckStation con el CUE parcheado...' -ForegroundColor Cyan
         # Skip the PS1 BIOS splash on every test boot; the PS1 test build also
         # skips CTR's later title animation without changing retail behavior.
         $duckProcess = Start-Process -FilePath $DuckStationExe -ArgumentList ('-fastboot -- "{0}"' -f $GameCue) -PassThru
+        $closeDuckStation = $true
+        $sessionState.duckStationPath = $DuckStationExe
+        $sessionState.duckStationProcessName = $duckProcess.ProcessName
+        $sessionState.duckStationPid = $duckProcess.Id
+        Save-SessionState
     }
 
     # Match the official Gasmoxian launcher: wait for DuckStation's shared
@@ -130,6 +192,7 @@ namespace Gasmoxian {
     $nextWaitLog = (Get-Date).AddSeconds(10)
     $deadline = (Get-Date).AddSeconds(180)
     do {
+        if (Test-Path -LiteralPath $stopFile) { throw 'Se solicitó detener la sesión mientras se esperaba DuckStation.' }
         if (-not $duckProcess -or $duckProcess.HasExited) {
             throw 'DuckStation se cerró antes de crear su memoria compartida.'
         }
@@ -150,12 +213,51 @@ namespace Gasmoxian {
     }
 
     Write-Host "Memoria compartida $mappingName disponible. Abriendo Gasmoxian Client..." -ForegroundColor Green
+    if (Test-Path -LiteralPath $stopFile) { throw 'Se solicitó detener la sesión antes de iniciar GClient.' }
     $clientStdout = Join-Path $logDirectory 'gclient.stdout.log'
     $clientStderr = Join-Path $logDirectory 'gclient.stderr.log'
     $clientProcess = Start-Process -FilePath $clientExe -ArgumentList @($Nickname) -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput $clientStdout -RedirectStandardError $clientStderr -PassThru
-    Wait-Process -Id $clientProcess.Id
+    $sessionState.clientPid = $clientProcess.Id
+    Save-SessionState
+    while ($true) {
+        $clientProcess.Refresh()
+        $serverProcess.Refresh()
+        if ($clientProcess.HasExited) { break }
+        if (Test-Path -LiteralPath $stopFile) {
+            Write-Host 'Detención solicitada desde el launcher.' -ForegroundColor Yellow
+            $closeDuckStation = $true
+            Stop-Process -Id $clientProcess.Id -Force -ErrorAction SilentlyContinue
+            break
+        }
+        if ($serverProcess.HasExited) {
+            Write-Host 'GServer terminó inesperadamente; cerrando cliente y DuckStation.' -ForegroundColor Red
+            $closeDuckStation = $true
+            Stop-Process -Id $clientProcess.Id -Force -ErrorAction SilentlyContinue
+            break
+        }
+        if ($duckProcess) {
+            $duckProcess.Refresh()
+            if ($duckProcess.HasExited) {
+                Write-Host 'DuckStation se cerró; cerrando Gasmoxian Client.' -ForegroundColor Yellow
+                Stop-Process -Id $clientProcess.Id -Force -ErrorAction SilentlyContinue
+                break
+            }
+        }
+        Start-Sleep -Milliseconds 250
+    }
     $clientProcess.Refresh()
     Write-Host "Gasmoxian Client terminó (código $($clientProcess.ExitCode))." -ForegroundColor Yellow
+    # The online session is no longer usable after GClient exits, even when
+    # it returns zero. Close DuckStation too so no orphaned black game window
+    # remains after the host session has ended.
+    $closeDuckStation = $true
+    if ($closeDuckStation -and $duckProcess) {
+        $duckProcess.Refresh()
+        if (-not $duckProcess.HasExited) {
+            Write-Host 'Cerrando DuckStation tras el fallo del cliente para no dejar CTR en pantalla negra.' -ForegroundColor Yellow
+            Stop-Process -Id $duckProcess.Id -Force -ErrorAction SilentlyContinue
+        }
+    }
     if (Test-Path -LiteralPath $clientStdout) {
         Write-Host 'Última salida de GClient:' -ForegroundColor DarkCyan
         Get-Content -LiteralPath $clientStdout -Tail 40 | Out-Host
@@ -167,9 +269,15 @@ namespace Gasmoxian {
 }
 finally {
     if ($transcriptStarted) { try { Stop-Transcript | Out-Null } catch { } }
+    if ($clientProcess -and -not $clientProcess.HasExited) {
+        Stop-Process -Id $clientProcess.Id -Force -ErrorAction SilentlyContinue
+    }
     if ($serverProcess -and -not $serverProcess.HasExited) {
         Write-Host 'Cerrando el servidor local...' -ForegroundColor Yellow
         Stop-Process -Id $serverProcess.Id -Force -ErrorAction SilentlyContinue
+    }
+    if ($closeDuckStation -and $duckProcess -and -not $duckProcess.HasExited) {
+        Stop-Process -Id $duckProcess.Id -Force -ErrorAction SilentlyContinue
     }
     Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
 }

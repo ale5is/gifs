@@ -30,12 +30,10 @@ void DECOMP_VehBirth_TeleportSelf(struct Driver *d, u_char spawnFlag, int spawnP
     struct GameTracker *gGT = sdata->gGT;
     struct Level* level1 = gGT->level1;
 
-#ifndef REBUILD_PS1
-    struct ScratchpadStruct* sps = 0x1f800108;
-#else
-    char scratchpad[0x1000];
-    struct ScratchpadStruct* sps = &scratchpad[0];
-#endif
+    // The PS1 has a dedicated 1 KiB scratchpad at 0x1f800000.
+    // Keep collision scratch data there instead of reserving a 4 KiB local
+    // array on the main thread stack during the first player spawn.
+    struct ScratchpadStruct* sps = (struct ScratchpadStruct*)0x1f800108;
 
     // cheat flags
     gameMode2 = gGT->gameMode2;

@@ -1,6 +1,7 @@
 #include <common.h>
 #include "global.h"
 #include "utils.h"
+#include "custom_tracks.h"
 
 #ifdef USE_GASMOXIAN
 #define GASMOXIAN_DRIVER_INIT_DIAG(value) (*(volatile u_int*)0x8000C3FC = (u_int)(value))
@@ -43,6 +44,13 @@ void octr_entryHook()
 
 	// default for first LEV, before gameplay
 	memset(octr, 0, sizeof(struct OnlineCTR));
+	// Clear the reserved diagnostic tail on every boot. It is outside OnlineCTR
+	// and therefore is not covered by the memset above; stale values otherwise
+	// make a previous launch look like the current one reached player creation.
+	*(volatile u_int*)0x8000C3F0 = 0;
+	*(volatile u_int*)0x8000C3F4 = 0;
+	*(volatile u_int*)0x8000C3F8 = 0;
+	*(volatile u_int*)0x8000C3FC = 0;
 	octr->IsBootedPS1 = 1;
 	octr->ver_psx = GASMOXIAN_VER;
 }
@@ -78,7 +86,11 @@ void OnlineInit_Drivers(struct GameTracker* gGT)
 	for(i = 0; i < 8; i++)
 	{
 		gGT->drivers[i] = 0;
-		sdata->kartSpawnOrderArray[i] = (USE_ITEMLESS) ? 1 : i; //use time trial spawn for itemless mode
+		// Itemless disables pickups, not grid placement. LGP 1P LEVs contain
+		// eight online start positions, so custom tracks must keep 0..7 even
+		// when the host selects the itemless game mode.
+		sdata->kartSpawnOrderArray[i] =
+			(USE_ITEMLESS && !GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID)) ? 1 : i;
 	}
 	#ifdef USE_GASMOXIAN
 	GASMOXIAN_DRIVER_INIT_DIAG(0x80000002);

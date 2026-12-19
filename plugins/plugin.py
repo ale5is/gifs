@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -6,11 +7,15 @@ from pathlib import Path
 
 
 BASE_BIGFILE_ENTRY_COUNT = 608
+RETAIL_BIGFILE_MANIFEST = ".ctr-gasmoxian-retail-bigfile.json"
+# The PS1 buildList intentionally patches these retail overlays. All other
+# retail BIGFILE records must remain byte-identical during custom-track insertion.
+RETAIL_BIGFILE_PATCHED_INDICES = frozenset({230, 232})
 CUSTOM_TRACK_ENTRIES = (
-    ("hastyhedges.lev", "levels\\tracks\\gasmoxian\\hastyhedges\\data.lev", "35604e3c299ad6dbb8e67eba43a659646a3cefc4ff80ba0005cd2074704edc51"),
-    ("hastyhedges.vrm", "levels\\tracks\\gasmoxian\\hastyhedges\\data.vrm", "d58a44cb6e32d7a924ab55767b65006954d87fe0a0264dce2cbe7299c397afb8"),
-    ("wumpaworld.lev", "levels\\tracks\\gasmoxian\\wumpaworld\\data.lev", "bbab52f2c65c9c1ad7b697e168013fd849d7fe6ae8f0911ae361999f7c37a132"),
-    ("wumpaworld.vrm", "levels\\tracks\\gasmoxian\\wumpaworld\\data.vrm", "27fe7959a7798c42ead15015a78c9a38f3212507a154f66bec9bc79b79c11ca9"),
+    ("hastyhedges.lev", "levels\\tracks\\gasmoxian\\hastyhedges\\data.lev", "cb3f11a9e457e92cd118d28661923291e65c980b0f757a164ff71aa4425add0a"),
+    ("hastyhedges.vrm", "levels\\tracks\\gasmoxian\\hastyhedges\\data.vrm", "6dc4dfbce2ba1f380ec80fc1ef97aa7f0d0980885888a4e780ac0f7825c11cbb"),
+    ("wumpaworld.lev", "levels\\tracks\\gasmoxian\\wumpaworld\\data.lev", "a0d91706532b52ea177505b5e5d575f3270b78621caeaf7871e885cc80bda647"),
+    ("wumpaworld.vrm", "levels\\tracks\\gasmoxian\\wumpaworld\\data.vrm", "161262f9ebc8b306e3d8fd83eeb66d427e438a9efe7e1fda672142a806651ea5"),
 )
 
 
@@ -71,6 +76,80 @@ def _ensure_custom_track_entries(game_path: str, plugin_path: str) -> list[str]:
     return lines
 
 
+def _bigfile_entry_path(root: Path, entry: str) -> Path:
+    return root.joinpath(*entry.replace("/", "\\").split("\\"))
+
+
+def _capture_retail_bigfile_manifest(game_path: str) -> None:
+    game_root = Path(game_path)
+    bigfile_root = game_root / "bigfile"
+    file_list = game_root / "bigfile.txt"
+    if not bigfile_root.is_dir() or not file_list.is_file():
+        raise FileNotFoundError("Cannot snapshot retail BIGFILE entries without bigfile/ and bigfile.txt.")
+
+    lines = [line.strip() for line in file_list.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
+    if len(lines) < BASE_BIGFILE_ENTRY_COUNT:
+        raise RuntimeError(f"Retail BIGFILE has only {len(lines)} entries; expected at least {BASE_BIGFILE_ENTRY_COUNT}.")
+
+    entries = []
+    for index, relative_path in enumerate(lines[:BASE_BIGFILE_ENTRY_COUNT]):
+        source = _bigfile_entry_path(bigfile_root, relative_path)
+        if source.is_file() and source.stat().st_size > 0:
+            size = source.stat().st_size
+            digest = _sha256(source)
+        else:
+            # bigtool represents zero-byte BIGFILE entries as missing files.
+            size = 0
+            digest = None
+        entries.append({"index": index, "path": relative_path, "size": size, "sha256": digest})
+
+    manifest = {
+        "entry_count": BASE_BIGFILE_ENTRY_COUNT,
+        "entries": entries,
+    }
+    (game_root / RETAIL_BIGFILE_MANIFEST).write_text(
+        json.dumps(manifest, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _verify_retail_bigfile_manifest(game_path: str, verify_root: Path, lines: list[str]) -> None:
+    game_root = Path(game_path)
+    manifest_path = game_root / RETAIL_BIGFILE_MANIFEST
+    if not manifest_path.is_file():
+        raise RuntimeError("Retail BIGFILE manifest is missing; refusing to accept an unverified rebuild.")
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    entries = manifest.get("entries")
+    if manifest.get("entry_count") != BASE_BIGFILE_ENTRY_COUNT or not isinstance(entries, list) or len(entries) != BASE_BIGFILE_ENTRY_COUNT:
+        raise RuntimeError("Retail BIGFILE manifest is malformed or has the wrong entry count.")
+
+    verify_folder = verify_root / "bigfile"
+    for index, expected in enumerate(entries):
+        expected_path = expected.get("path")
+        if not isinstance(expected_path, str) or expected.get("index") != index:
+            raise RuntimeError(f"Retail BIGFILE manifest has an invalid entry at index {index}.")
+        # bigtool keeps the retail entry order but may rename every extracted
+        # entry to file_XXXX.bin when the expanded BIGFILE signature is unknown.
+        # The game addresses these records by index, so compare their bytes at
+        # that index rather than relying on extraction-only filenames.
+        extracted = _bigfile_entry_path(verify_folder, lines[index])
+        if index in RETAIL_BIGFILE_PATCHED_INDICES:
+            if expected.get("size", 0) > 0 and (not extracted.is_file() or extracted.stat().st_size == 0):
+                raise RuntimeError(f"Patched retail overlay {index} is missing after BIGFILE rebuild: {expected_path}.")
+            continue
+
+        if extracted.is_file() and extracted.stat().st_size > 0:
+            actual_size = extracted.stat().st_size
+            actual_hash = _sha256(extracted)
+        else:
+            actual_size = 0
+            actual_hash = None
+
+        if actual_size != expected.get("size") or actual_hash != expected.get("sha256"):
+            raise RuntimeError(f"Rebuilt retail BIGFILE entry {index} changed: {expected_path}.")
+
+
 def _verify_rebuilt_bigfile(bigtool: str, game_path: str) -> None:
     game_root = Path(game_path)
     bigfile = game_root / "BIGFILE.BIG"
@@ -90,6 +169,7 @@ def _verify_rebuilt_bigfile(bigtool: str, game_path: str) -> None:
         expected_tail = list(range(BASE_BIGFILE_ENTRY_COUNT, BASE_BIGFILE_ENTRY_COUNT + len(expected_paths)))
         if len(lines) != BASE_BIGFILE_ENTRY_COUNT + len(expected_paths):
             raise RuntimeError(f"Rebuilt BIGFILE has {len(lines)} entries; expected {BASE_BIGFILE_ENTRY_COUNT + len(expected_paths)}.")
+        _verify_retail_bigfile_manifest(game_path, verify_root, lines)
         if [lines[index].lower() for index in expected_tail] == [path.lower() for path in expected_paths]:
             extracted_paths = [verify_folder.joinpath(*path.split("\\")) for path in expected_paths]
         elif [lines[index].lower() for index in expected_tail] == [f"file_{index:04}.bin" for index in expected_tail]:
@@ -128,6 +208,7 @@ def extract(plugin_path: str, game_path: str, game_version: str) -> None:
         raise RuntimeError("CTR-tools did not produce the BIGFILE file list and extracted folder.")
     if game_version.lower() not in ("ntsc-u", "usa", "us"):
         raise RuntimeError(f"Custom Gasmoxian tracks are only mapped for NTSC-U (build 926), not {game_version}.")
+    _capture_retail_bigfile_manifest(game_path)
     lines = _ensure_custom_track_entries(game_path, plugin_path)
     if len(lines) != BASE_BIGFILE_ENTRY_COUNT + len(CUSTOM_TRACK_ENTRIES):
         raise RuntimeError("Custom track BIGFILE insertion produced an unexpected entry count.")

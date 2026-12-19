@@ -36,9 +36,15 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Set up Python for source contract tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Test DuckStation profile and startup order
         shell: pwsh
         run: |
+          python -m unittest discover -s launcher/tests -p 'test_*.py' -v
           & .\launcher\tests\test_duckstation_config.ps1
           & .\launcher\tests\test_mkpsxiso_toolchain.ps1
           & .\launcher\tests\test_local_host_order.ps1
@@ -192,6 +198,25 @@ jobs:
           test -s output/mainc.bin
           test -s output/GASMODSC.bin
           test -s output/battle_runtimec.bin
+          test -s debug/mod.elf
+          module_end=$(mipsel-linux-gnu-nm -n debug/mod.elf | awk '$3 == "__mod_end" { print $1; exit }')
+          test -n "$module_end"
+          module_end_addr=$((0x$module_end))
+          module_base_addr=$((0x80700000))
+          module_memory_size=$((module_end_addr - module_base_addr))
+          module_file_size=$(stat -c%s output/GASMODSC.bin)
+          test "$module_memory_size" -ge "$module_file_size"
+          test "$module_memory_size" -le $((0xA0000))
+          module_bss_and_padding_size=$((module_memory_size - module_file_size))
+          cat > output/module-memory.json <<EOF
+          {
+            "module_base": "0x80700000",
+            "module_end": "0x$module_end",
+            "module_memory_size": $module_memory_size,
+            "module_file_size": $module_file_size,
+            "module_bss_and_padding_size": $module_bss_and_padding_size
+          }
+          EOF
 
       - name: Show MIPS compiler diagnostics
         if: failure()
@@ -208,6 +233,7 @@ jobs:
           name: ctr-gasmoxian-ps1-sections
           path: |
             psx-modding-toolchain/games/CrashTeamRacing/rebuild_PS1/output/*.bin
+            psx-modding-toolchain/games/CrashTeamRacing/rebuild_PS1/output/module-memory.json
             psx-modding-toolchain/games/CrashTeamRacing/rebuild_PS1/debug/mod.elf
             psx-modding-toolchain/games/CrashTeamRacing/rebuild_PS1/debug/gcc_out.txt
           if-no-files-found: warn
@@ -310,11 +336,58 @@ jobs:
           call "%~dp0launcher\Start-GasmoxianLauncher.bat" %*
           '@ | Set-Content -LiteralPath (Join-Path $package 'Start-GasmoxianLauncher.bat') -Encoding ASCII
           Copy-Item -LiteralPath (Join-Path $launcherSource 'README.txt') -Destination (Join-Path $package 'LEEME.txt') -Force
+          $sectionManifest = @()
+          foreach ($name in $required) {
+            $file = Join-Path $output $name
+            $sectionManifest += [ordered]@{
+              name = $name
+              size = (Get-Item -LiteralPath $file).Length
+              sha256 = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToUpperInvariant()
+            }
+          }
+          $module = $sectionManifest | Where-Object { $_.name -ieq 'GASMODSC.bin' }
+          if (-not $module -or $module.size -gt 0xA0000) { throw 'GASMODSC.bin exceeds its reserved 0xA0000-byte PS1 module window.' }
+          $moduleMemoryPath = Join-Path $sections 'module-memory.json'
+          if (-not (Test-Path -LiteralPath $moduleMemoryPath -PathType Leaf)) { throw 'The MIPS linker module-memory.json report is missing.' }
+          $moduleMemory = Get-Content -LiteralPath $moduleMemoryPath -Raw | ConvertFrom-Json
+          $moduleEnd = [Convert]::ToInt64(([string]$moduleMemory.module_end).Substring(2), 16)
+          if ($moduleMemory.module_base -ne '0x80700000' -or
+              $moduleMemory.module_file_size -ne $module.size -or
+              $moduleMemory.module_memory_size -lt $moduleMemory.module_file_size -or
+              $moduleMemory.module_memory_size -gt 0xA0000 -or
+              $moduleMemory.module_bss_and_padding_size -ne ($moduleMemory.module_memory_size - $moduleMemory.module_file_size) -or
+              $moduleEnd -ne (0x80700000 + $moduleMemory.module_memory_size)) {
+            throw 'The linked GASMODSC memory footprint does not fit the reserved 0xA0000-byte module window.'
+          }
+          $hostManifest = @()
+          foreach ($name in @('GClient.exe','GServer.exe')) {
+            $file = Join-Path $network $name
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -le 0) { throw "Missing host binary: $name" }
+            $hostManifest += [ordered]@{
+              name = $name
+              size = (Get-Item -LiteralPath $file).Length
+              sha256 = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToUpperInvariant()
+            }
+          }
           @{
             project_commit = '${{ github.sha }}'
             workflow_run = '${{ github.run_id }}'
             ctr_tools_version = 'r14'
             required_sections = $required
+            schema_version = 2
+            ctr_tools_sha256 = $ctrToolsHash
+            section_manifest = $sectionManifest
+            module_memory = $moduleMemory
+            host_binaries = $hostManifest
+            memory_layout = @{
+              mempack_end = '0x80700000'
+              module_base = '0x80700000'
+              module_max_size = '0x000A0000'
+              primmem_base = '0x807A0000'
+              primmem_size = '0x0001E000'
+              primmem_buffers = 2
+              stack_guard = '0x00024000'
+            }
           } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $package 'build-info.json') -Encoding UTF8
 
           $zipOut = Join-Path $env:RUNNER_TEMP 'CTR-Gasmoxian-Launcher-Windows-x64.zip'

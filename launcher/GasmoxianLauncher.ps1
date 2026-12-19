@@ -18,6 +18,7 @@ $script:SettingsPath = Join-Path $script:StateRoot 'settings.json'
 $script:ResultPath = Join-Path $script:StateRoot 'last-build.json'
 $script:LogPath = Join-Path $script:StateRoot 'logs\patch.log'
 $script:BuildProcess = $null
+$script:HostProcess = $null
 $script:PatchedCue = $null
 $script:LaunchAfterBuild = $false
 . (Join-Path $script:LauncherDirectory 'DuckStationConfig.ps1')
@@ -41,6 +42,55 @@ function Save-Settings {
     $settings.DuckStationPath = $txtDuckStation.Text
     $settings.Nickname = $txtNickname.Text
     $settings | ConvertTo-Json | Set-Content -LiteralPath $script:SettingsPath -Encoding UTF8
+}
+
+function Get-VerifiedBuildResult {
+    if (-not (Test-Path -LiteralPath $script:ResultPath -PathType Leaf)) {
+        throw 'No existe el registro de una imagen construida y verificada.'
+    }
+    $result = Get-Content -LiteralPath $script:ResultPath -Raw | ConvertFrom-Json
+    if ($result.originalPreserved -ne $true -or $result.projectCommit -notmatch '^[0-9a-f]{40}$' -or
+        [string]::IsNullOrWhiteSpace([string]$result.workflowRun) -or $result.ctrToolsVersion -ne 'r14') {
+        throw 'El registro de parcheado es antiguo o no contiene procedencia CI verificable.'
+    }
+    if ($result.moduleSize -le 0 -or $result.moduleSize -gt 0xA0000 -or
+        $result.moduleFileSize -le 0 -or $result.moduleBssAndPaddingSize -lt 0 -or
+        $result.moduleSize -ne ($result.moduleFileSize + $result.moduleBssAndPaddingSize) -or
+        $result.originalBigfileEntriesPreserved -ne 606 -or @($result.rebuiltOverlayEntries).Count -ne 2 -or
+        $result.rebuiltOverlayEntries[0] -ne 230 -or $result.rebuiltOverlayEntries[1] -ne 232 -or
+        $result.appendedBigfileEntries -ne 4) {
+        throw 'El registro no demuestra el mapa de memoria y la paridad BIGFILE requeridos.'
+    }
+    $moduleMemory = $result.moduleMemory
+    $moduleEnd = [Convert]::ToInt64(([string]$moduleMemory.module_end).Substring(2), 16)
+    if ($moduleMemory.module_base -ne '0x80700000' -or
+        $moduleMemory.module_memory_size -ne $result.moduleSize -or
+        $moduleMemory.module_file_size -ne $result.moduleFileSize -or
+        $moduleMemory.module_bss_and_padding_size -ne $result.moduleBssAndPaddingSize -or
+        $moduleEnd -ne (0x80700000 + $result.moduleSize) -or $moduleEnd -gt 0x807A0000) {
+        throw 'El linker footprint registrado para GASMODSC no coincide con el resultado.'
+    }
+    if ($result.lgpPatchSha256 -ne 'A26B20D8A93518A2A32112B5B8120DCBE3AE19B97F4D29E94111402D5617448D' -or
+        @($result.lgpTrackAssets).Count -ne 4 -or @($result.sectionManifest).Count -ne 15 -or @($result.hostManifest).Count -ne 2) {
+        throw 'El registro no corresponde al LGP completo y a los artefactos CI actuales.'
+    }
+    if ($result.memoryLayout.mempack_end -ne '0x80700000' -or $result.memoryLayout.primmem_base -ne '0x807A0000' -or
+        $result.memoryLayout.primmem_size -ne '0x0001E000') {
+        throw 'El mapa de memoria registrado no coincide con la reserva PS1.'
+    }
+    foreach ($path in @([string]$result.outputBin, [string]$result.outputCue, [string]$result.originalPath)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Falta un archivo del resultado verificado: $path" }
+    }
+    $outputHash = (Get-FileHash -LiteralPath $result.outputBin -Algorithm SHA256).Hash.ToUpperInvariant()
+    $originalHash = (Get-FileHash -LiteralPath $result.originalPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($outputHash -ne [string]$result.outputSha256 -or $originalHash -ne [string]$result.originalSha256) {
+        throw 'El BIN parcheado o el respaldo original cambió desde la última verificación.'
+    }
+    $cueText = Get-Content -LiteralPath $result.outputCue -Raw
+    if ($cueText -notmatch [regex]::Escape([IO.Path]::GetFileName($result.outputBin))) {
+        throw 'El CUE no apunta al BIN registrado.'
+    }
+    return $result
 }
 
 function Add-UiLog([string]$Message) {
@@ -220,7 +270,8 @@ $btnPlay = Add-Button $tabPlay 'PLAY — preparar y jugar' 22 237 300
 $btnPlay.BackColor = [System.Drawing.Color]::FromArgb(32, 105, 165)
 $btnPlay.ForeColor = [System.Drawing.Color]::White
 $btnPlay.FlatAppearance.BorderSize = 0
-$btnStop = Add-Button $tabPlay 'Detener servidor' 340 237 150
+$btnStop = Add-Button $tabPlay 'Detener sesión' 340 237 150
+$btnStop.Enabled = Test-Path -LiteralPath (Join-Path (Get-HostDirectory) 'local-server.pid')
 $btnHostLog = Add-Button $tabPlay 'Abrir log de conexión' 505 237 190
 $btnHostLog.Add_Click({
     $hostLog = Join-Path $script:StateRoot 'logs\local-host.log'
@@ -232,7 +283,16 @@ $btnHostLog.Add_Click({
 })
 
 $playNote = New-Object System.Windows.Forms.Label
-$playNote.Text = "Flujo PLAY automático:`r`n1. Verifica/parchea CTR y prepara todas las dependencias que falten.`r`n2. Descarga DuckStation oficial x64 (release 9630c98), verifica SHA256 y lo instala en AppData.`r`n3. Configura 8 MiB de RAM y exportación de memoria compartida; conserva tu BIOS y ajustes de usuario.`r`n4. Inicia GServer y comprueba UDP 64001.`r`n5. Abre DuckStation directamente con el CUE parcheado.`r`n6. Espera a que exista duckstation_PID (memoria compartida); recién entonces inicia Gasmoxian Client.`r`n7. En el menú Gasmoxian de CTR elegí PRIVATE SERVER.`r`n`r`nNo hay que confirmar ventanas ni abrir programas manualmente. El servidor se cierra cuando termina el cliente."
+$playNote.Text = @"
+Flujo PLAY automático:
+1. Verifica el BIN original, el manifiesto CI y las variantes 1P del LGP completo.
+2. Aplica la base oficial, reconstruye el BIGFILE y valida 606 entradas intactas, overlays 230/232 y cuatro assets anexados.
+3. Configura DuckStation para CTR, conserva BIOS/controles y abre el CUE con fastboot.
+4. Inicia GServer, espera el mapa compartido de DuckStation y después abre GClient.
+5. GClient valida su propio estado de boot/versión. En CTR elegí PRIVATE SERVER.
+
+Detener sesión cierra GClient, GServer y DuckStation. Si GClient termina, el emulador se cierra para no dejar una pantalla negra.
+"@
 $playNote.Location = New-Object System.Drawing.Point(22, 294)
 $playNote.Size = New-Object System.Drawing.Size(750, 180)
 $playNote.BackColor = [System.Drawing.Color]::FromArgb(241, 245, 249)
@@ -266,9 +326,8 @@ $btnBuild.Add_Click({
 
 function Start-GasmoxianPlay {
     Save-Settings
-    if (-not $script:PatchedCue -or -not (Test-Path -LiteralPath $script:PatchedCue -PathType Leaf)) {
-        throw 'No existe una imagen parcheada válida. Volvé a ejecutar PLAY para prepararla.'
-    }
+    $verifiedBuild = Get-VerifiedBuildResult
+    $script:PatchedCue = [string]$verifiedBuild.outputCue
     if ($txtNickname.Text -notmatch '^[A-Za-z0-9_-]{1,11}$') { throw 'El nombre debe tener de 1 a 11 letras, números, guion o guion bajo.' }
     $existingDuck = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'duckstation*' })
     if ($existingDuck.Count -gt 0) {
@@ -294,7 +353,27 @@ function Start-GasmoxianPlay {
         throw "No se pudo configurar DuckStation: $($_.Exception.Message)"
     }
     $argLine = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "{0}" -Nickname "{1}" -DuckStationExe "{2}" -GameCue "{3}"' -f $startScript, $txtNickname.Text, $txtDuckStation.Text, $script:PatchedCue
-    Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argLine -WorkingDirectory $hostDir -WindowStyle Hidden | Out-Null
+    $script:HostProcess = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argLine -WorkingDirectory $hostDir -WindowStyle Hidden -PassThru
+    $sessionFile = Join-Path $hostDir 'local-server.pid'
+    $sessionRegistered = $false
+    for ($attempt = 0; $attempt -lt 50; $attempt++) {
+        if ($script:HostProcess.HasExited) { break }
+        if (Test-Path -LiteralPath $sessionFile -PathType Leaf) {
+            try {
+                $session = Get-Content -LiteralPath $sessionFile -Raw | ConvertFrom-Json
+                if ([int]$session.hostPid -eq $script:HostProcess.Id) {
+                    $sessionRegistered = $true
+                    break
+                }
+            } catch { }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    if (-not $sessionRegistered) {
+        if (-not $script:HostProcess.HasExited) { Stop-Process -Id $script:HostProcess.Id -Force -ErrorAction SilentlyContinue }
+        throw 'El host no registró su sesión de forma segura; no se dejó DuckStation abierto.'
+    }
+    $btnStop.Enabled = $true
     Add-UiLog 'Orden de inicio: servidor UDP 64001 → DuckStation con CTR → detección de duckstation_PID → Gasmoxian Client.'
 }
 
@@ -319,8 +398,9 @@ $btnPlay.Add_Click({
 $btnStop.Add_Click({
     $stopScript = Join-Path (Get-HostDirectory) 'Stop-LocalHost.ps1'
     if (Test-Path -LiteralPath $stopScript) {
-        Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList ('-NoLogo -NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $stopScript) -WorkingDirectory (Get-HostDirectory) | Out-Null
-        Add-UiLog 'Se solicitó detener el servidor local.'
+        $btnStop.Enabled = $false
+        Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList ('-NoLogo -NoProfile -ExecutionPolicy Bypass -File "{0}" -CloseDuckStation' -f $stopScript) -WorkingDirectory (Get-HostDirectory) | Out-Null
+        Add-UiLog 'Se solicitó detener GClient, GServer y DuckStation.'
     } else {
         [System.Windows.Forms.MessageBox]::Show('No se encontró Stop-LocalHost.ps1.', 'Servidor', 'OK', 'Warning') | Out-Null
     }
@@ -337,22 +417,34 @@ $timer.Add_Tick({
         $timer.Stop()
         $btnBuild.Enabled = $true
         if ($script:BuildProcess.ExitCode -eq 0 -and (Test-Path -LiteralPath $script:ResultPath)) {
-            $result = Get-Content -LiteralPath $script:ResultPath -Raw | ConvertFrom-Json
-            $script:PatchedCue = [string]$result.outputCue
-            $lblBuildStatus.Text = 'Estado: parcheado correctamente.'
-            Add-UiLog ('Imagen lista: ' + $result.outputBin)
-            Add-UiLog ('SHA256: ' + $result.outputSha256)
-            if ($script:LaunchAfterBuild) {
-                $script:LaunchAfterBuild = $false
-                $tabs.SelectedTab = $tabPlay
-                try { Start-GasmoxianPlay } catch {
-                    Add-UiLog ('ERROR PLAY: ' + $_.Exception.Message)
-                    [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Parcheado listo; falta iniciar PLAY', 'OK', 'Warning') | Out-Null
+            try {
+                $result = Get-VerifiedBuildResult
+                $script:PatchedCue = [string]$result.outputCue
+                $lblBuildStatus.Text = 'Estado: parcheado y validado correctamente.'
+                Add-UiLog ('Imagen lista: ' + $result.outputBin)
+                Add-UiLog ('SHA256: ' + $result.outputSha256)
+                Add-UiLog ('CI commit/run: ' + $result.projectCommit + ' / ' + $result.workflowRun)
+                Add-UiLog ('GASMODSC: memoria ' + $result.moduleSize + ' bytes (BIN ' + $result.moduleFileSize + ', BSS/padding ' + $result.moduleBssAndPaddingSize + '); BIGFILE: 606 intactos + overlays 230/232 + 4 LGP.')
+                Add-UiLog ('LGP patch SHA256: ' + $result.lgpPatchSha256)
+                if ($script:LaunchAfterBuild) {
+                    $script:LaunchAfterBuild = $false
+                    $tabs.SelectedTab = $tabPlay
+                    try { Start-GasmoxianPlay } catch {
+                        Add-UiLog ('ERROR PLAY: ' + $_.Exception.Message)
+                        [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Parcheado listo; falta iniciar PLAY', 'OK', 'Warning') | Out-Null
+                    }
+                } else {
+                    [System.Windows.Forms.MessageBox]::Show("CTR Gasmoxian quedó preparado y verificado. Ahora podés pulsar PLAY.", 'Parcheado terminado', 'OK', 'Information') | Out-Null
                 }
-            } else {
-                [System.Windows.Forms.MessageBox]::Show("CTR Gasmoxian quedó preparado. Ahora podés pulsar PLAY.", 'Parcheado terminado', 'OK', 'Information') | Out-Null
+            } catch {
+                $script:PatchedCue = $null
+                $script:LaunchAfterBuild = $false
+                $lblBuildStatus.Text = 'Estado: el resultado no superó la verificación.'
+                Add-UiLog ('ERROR DE VERIFICACIÓN: ' + $_.Exception.Message)
+                [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Resultado no validado', 'OK', 'Error') | Out-Null
             }
         } else {
+            $script:LaunchAfterBuild = $false
             $lblBuildStatus.Text = 'Estado: el parcheado falló. Revisá el registro.'
             Add-UiLog 'El proceso terminó con error. El respaldo original no fue modificado.'
             [System.Windows.Forms.MessageBox]::Show("No se pudo crear la imagen. Revisá el registro en:`r`n$script:LogPath", 'Error de parcheado', 'OK', 'Error') | Out-Null
@@ -363,13 +455,15 @@ $timer.Add_Tick({
 
 if (Test-Path -LiteralPath $script:ResultPath) {
     try {
-        $previous = Get-Content -LiteralPath $script:ResultPath -Raw | ConvertFrom-Json
-        if (Test-Path -LiteralPath $previous.outputCue) {
-            $script:PatchedCue = [string]$previous.outputCue
-            $lblBuildStatus.Text = 'Estado: ya existe una copia parcheada.'
-            Add-UiLog ('Copia parcheada encontrada: ' + $script:PatchedCue)
-        }
-    } catch { }
+        $previous = Get-VerifiedBuildResult
+        $script:PatchedCue = [string]$previous.outputCue
+        $lblBuildStatus.Text = 'Estado: ya existe una copia parcheada verificada.'
+        Add-UiLog ('Copia parcheada encontrada: ' + $script:PatchedCue)
+        Add-UiLog ('CI commit/run: ' + $previous.projectCommit + ' / ' + $previous.workflowRun)
+    } catch {
+        $script:PatchedCue = $null
+        Add-UiLog ('Se ignoró un resultado previo no verificado: ' + $_.Exception.Message)
+    }
 }
 
 $txtOriginal.Add_Leave({ Save-Settings })

@@ -8,6 +8,7 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $ProgressPreference = 'SilentlyContinue'
 $script:AppRoot = Split-Path -Parent $PSScriptRoot
+$script:CacheRoot = $script:AppRoot
 $StateRoot = Join-Path $env:LOCALAPPDATA 'PavoGasmoxianLauncher'
 $LogPath = Join-Path $StateRoot 'logs\patch.log'
 $ResultPath = Join-Path $StateRoot 'last-build.json'
@@ -37,6 +38,41 @@ function Get-Download([string]$Uri, [string]$Destination) {
     Write-Log "Descargando $Uri"
     Invoke-WebRequest -Uri $Uri -OutFile $Destination -UseBasicParsing -Headers @{ 'User-Agent' = 'CTR-Gasmoxian-Launcher' }
     if (-not (Test-Path -LiteralPath $Destination -PathType Leaf)) { throw "No se pudo descargar $Uri" }
+}
+
+function Ensure-GasmoxianXdelta([string]$AppRoot) {
+    $downloadRoot = Join-Path $StateRoot 'downloads'
+    New-Item -ItemType Directory -Path $downloadRoot -Force | Out-Null
+
+    $patch = Join-Path $downloadRoot 'octr_gasmoxian.xdelta'
+    $patchHash = 'D4E9BA448369B9AC6CB179D16E19052C74763D0ECA619599ECBE9529C9485AE8'
+    if (-not (Test-Path -LiteralPath $patch -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToUpperInvariant() -ne $patchHash) {
+        Get-Download 'https://github.com/kkv0n/Penguin-MODSK/releases/download/Patch/octr_gasmoxian.xdelta' $patch
+    }
+    if ((Get-Item -LiteralPath $patch).Length -ne 2164811 -or
+        (Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToUpperInvariant() -ne $patchHash) {
+        Remove-Item -LiteralPath $patch -Force -ErrorAction SilentlyContinue
+        throw 'El parche oficial octr_gasmoxian.xdelta no coincide con el SHA256 publicado por Gasmoxian.'
+    }
+
+    $xdeltaDirectory = Join-Path $StateRoot 'Runtime\Tools\xdelta3-3.0.12'
+    $xdelta = Join-Path $xdeltaDirectory 'xdelta3.exe'
+    $xdeltaHash = '00DD3399D8D7B16F2D1670733285F4C1BBA2C9B1A143FCA9C538C6BB9F01C279'
+    if (-not (Test-Path -LiteralPath $xdelta -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $xdelta -Algorithm SHA256).Hash.ToUpperInvariant() -ne $xdeltaHash) {
+        New-Item -ItemType Directory -Path $xdeltaDirectory -Force | Out-Null
+        $temporary = "$xdelta.download"
+        Get-Download 'https://raw.githubusercontent.com/kkv0n/Gasmox-Launcher/b796ab884e4248b7e8242f03e671bedb5cabd82f/third_party/xdelta.native.3.0.11.1/build/Windows/xdelta3.exe' $temporary
+        if ((Get-FileHash -LiteralPath $temporary -Algorithm SHA256).Hash.ToUpperInvariant() -ne $xdeltaHash) {
+            Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue
+            throw 'El ejecutable xdelta3 del launcher oficial no coincide con su SHA256 verificado.'
+        }
+        Move-Item -LiteralPath $temporary -Destination $xdelta -Force
+    }
+
+    Write-Log 'Parche oficial Gasmoxian y xdelta3 3.0.11.1 verificados por SHA256.'
+    return @{ Patch = $patch; Xdelta = $xdelta }
 }
 
 function Ensure-Toolchain([string]$AppRoot) {
@@ -117,17 +153,49 @@ function Ensure-Mkpsxiso {
 function Configure-Mkpsxiso([string]$ToolchainRoot) {
     $module = Join-Path $ToolchainRoot 'tools\mod-builder\mkpsxiso.py'
     if (-not (Test-Path -LiteralPath $module -PathType Leaf)) { throw 'No se encontró tools\mod-builder\mkpsxiso.py.' }
-    $source = Get-Content -LiteralPath $module -Raw
+    $source = (Get-Content -LiteralPath $module -Raw).Replace("`r`n", "`n")
     $oldCall = 'ok = pymkpsxiso.run(str(build_bin), str(build_cue), str(new_xml))'
     $newCall = 'ok = subprocess.run([os.environ["PAVO_MKPSXISO_EXE"], "-y", "-o", str(build_bin), "-c", str(build_cue), str(new_xml)], cwd=str(ISO_PATH), check=False).returncode == 0'
+    $discBlockPattern = '(?ms)^ {20}elif instance_cl\.no_file == False:\n.*?^ {24}iso_changed = True\n'
+    $newDiscBlock = @'
+                    elif instance_cl.no_file == False:
+                        filename = (instance_cl.section_name + ".bin").upper()
+                        filename_len = len(filename)
+                        if filename_len > 12:
+                            filename = filename[(filename_len - 12):] # truncate
+                        mod_file = OUTPUT_FOLDER + instance_cl.section_name + ".bin"
+                        dst = dir_in_build / filename
+                        shutil.copyfile(mod_file, dst)
+                        # The official Gasmoxian XDELTA already contains this
+                        # root module. Replace its XML record instead of adding
+                        # a duplicate file entry with the same disc name.
+                        for existing in list(dir_tree):
+                            if existing.tag == "file" and existing.attrib.get("name", "").upper() == filename:
+                                dir_tree.remove(existing)
+                        contents = {
+                            "name": filename,
+                            "source": modified_rom_name + "/" + filename,
+                            "type": "data"
+                        }
+                        element = et.Element("file", contents)
+                        dir_tree.insert(-1, element)
+                        iso_changed = True
+'@
+    $newDiscBlock = $newDiscBlock.TrimEnd("`r", "`n")
     if ($source.Contains($oldCall)) {
         $source = $source.Replace('import pymkpsxiso', 'import subprocess')
         $source = $source.Replace($oldCall, $newCall)
-        Set-Content -LiteralPath $module -Value $source -Encoding UTF8 -NoNewline
-        Write-Log 'Constructor Python configurado para usar mkpsxiso oficial v2.30 (sin pymkpsxiso 0.3.0).'
     } elseif (-not $source.Contains($newCall)) {
         throw 'La versión del toolchain no contiene el punto de integración esperado para mkpsxiso; se cancela sin construir una ISO.'
     }
+    $discMatches = [regex]::Matches($source, $discBlockPattern)
+    if ($discMatches.Count -eq 1) {
+        $source = [regex]::Replace($source, $discBlockPattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($match) $newDiscBlock }, 1)
+    } elseif ($discMatches.Count -ne 0 -or -not $source.Contains('for existing in list(dir_tree):')) {
+        throw 'No se encontró el bloque del constructor esperado para reemplazar GASMODSC.BIN sin duplicarlo.'
+    }
+    Set-Content -LiteralPath $module -Value $source -Encoding UTF8 -NoNewline
+    Write-Log 'Constructor configurado para mkpsxiso 2.30 y reemplazo del GASMODSC.BIN existente.'
 }
 
 function Ensure-Python {
@@ -136,7 +204,7 @@ function Ensure-Python {
     $sitePackages = Join-Path $pythonRoot 'Lib\site-packages'
     $readyMarker = Join-Path $pythonRoot '.gasmoxian-dependencies-ready'
     if ((Test-Path -LiteralPath $pythonExe) -and (Test-Path -LiteralPath $readyMarker)) {
-        & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+        & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pymkpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
         if ($LASTEXITCODE -eq 0) {
             Write-Log 'Python portable y todas sus dependencias superaron la verificación.'
             return $pythonExe
@@ -172,7 +240,7 @@ function Ensure-Python {
     }
 
     $env:PYTHONPATH = $sitePackages
-    & $pythonExe -m pip install --upgrade --disable-pip-version-check --no-warn-script-location --target $sitePackages setuptools wheel requests opencv-python==4.12.0.88 pillow pyxdelta==0.3.0 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+    & $pythonExe -m pip install --upgrade --disable-pip-version-check --no-warn-script-location --target $sitePackages setuptools wheel requests opencv-python==4.12.0.88 pillow pymkpsxiso==0.3.0 pyxdelta==0.3.0 2>&1 | ForEach-Object { Write-Log ([string]$_) }
     if ($LASTEXITCODE -ne 0) { throw "No se pudieron instalar las dependencias Python (código $LASTEXITCODE)." }
     & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
     if ($LASTEXITCODE -ne 0) { throw 'Las dependencias Python no pasaron la prueba de importación.' }
@@ -308,34 +376,111 @@ try {
     $sectionsDestination = Join-Path $gameRoot 'rebuild_PS1\output'
     New-Item -ItemType Directory -Path $sectionsDestination -Force | Out-Null
     $requiredSections = @('psyq_startc.bin','mainc.bin','GASMODSC.bin','return1c.bin','return3c.bin','disableQueueLevInstc.bin','battle_hookUpdates.bin','battle_hookInits.bin','battle_runtimec.bin','zGlobal_DATAc.bin','zGlobal_SDATAc.bin','R230c.bin','D230c.bin','R232c.bin','D232c.bin')
+    $buildInfoPath = Join-Path $script:AppRoot 'build-info.json'
+    if (-not (Test-Path -LiteralPath $buildInfoPath -PathType Leaf)) {
+        throw 'El paquete no contiene build-info.json. Descargá el launcher completo más reciente de GitHub Actions.'
+    }
+    $buildInfo = Get-Content -LiteralPath $buildInfoPath -Raw | ConvertFrom-Json
+    if ($buildInfo.schema_version -ne 2 -or [string]::IsNullOrWhiteSpace([string]$buildInfo.project_commit) -or [string]::IsNullOrWhiteSpace([string]$buildInfo.workflow_run)) {
+        throw 'El manifiesto del launcher es antiguo o incompleto; se exige schema_version 2 con commit y workflow_run.'
+    }
+    if ($buildInfo.ctr_tools_version -ne 'r14' -or $buildInfo.ctr_tools_sha256 -ne 'E4FA5DB31E61883823BEB55250BF2D59BA3EF7F70062977EC6C37CFA0158FAE9') {
+        throw 'El paquete no contiene el CTR-tools r14 fijado por SHA256.'
+    }
+    if ($buildInfo.required_sections.Count -ne $requiredSections.Count) { throw 'La lista de segmentos del manifiesto no coincide con buildList.txt.' }
+    for ($index = 0; $index -lt $requiredSections.Count; $index++) {
+        if (-not [string]::Equals([string]$buildInfo.required_sections[$index], $requiredSections[$index], [StringComparison]::OrdinalIgnoreCase)) {
+            throw "El orden/lista de segmentos del manifiesto no coincide en el índice $index."
+        }
+    }
+    $memory = $buildInfo.memory_layout
+    if ($memory.mempack_end -ne '0x80700000' -or $memory.module_base -ne '0x80700000' -or
+        $memory.module_max_size -ne '0x000A0000' -or $memory.primmem_base -ne '0x807A0000' -or
+        $memory.primmem_size -ne '0x0001E000' -or $memory.primmem_buffers -ne 2 -or
+        $memory.stack_guard -ne '0x00024000') {
+        throw 'El mapa de memoria del paquete no coincide con las reservas del módulo y PrimMem.'
+    }
+    $sectionManifest = @($buildInfo.section_manifest)
+    if ($sectionManifest.Count -ne $requiredSections.Count) { throw 'El manifiesto SHA256 no contiene todos los segmentos PS1.' }
+
     foreach ($section in $requiredSections) {
         $sourceFile = Join-Path $sectionsSource $section
         if (-not (Test-Path -LiteralPath $sourceFile -PathType Leaf)) { throw "Falta el segmento compilado $section. Usá el paquete launcher completo generado por Actions." }
-        if ((Get-Item -LiteralPath $sourceFile).Length -le 0) { throw "El segmento $section está vacío; se cancela para evitar una imagen incompleta." }
+        $manifestEntry = $sectionManifest | Where-Object { [string]::Equals([string]$_.name, $section, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+        if ($null -eq $manifestEntry) { throw "El manifiesto no contiene el segmento $section." }
+        $sourceInfo = Get-Item -LiteralPath $sourceFile
+        $sourceHash = (Get-FileHash -LiteralPath $sourceFile -Algorithm SHA256).Hash.ToUpperInvariant()
+        if ($sourceInfo.Length -le 0 -or $sourceInfo.Length -ne [long]$manifestEntry.size -or $sourceHash -ne [string]$manifestEntry.sha256) {
+            throw "El segmento $section no coincide con el manifiesto de la compilación CI (size/hash)."
+        }
         Copy-Item -LiteralPath $sourceFile -Destination (Join-Path $sectionsDestination $section) -Force
     }
-    Write-Log "Segmentos MIPS verificados: $($requiredSections.Count)."
+    $modulePath = Join-Path $sectionsDestination 'GASMODSC.bin'
+    $moduleFileSize = (Get-Item -LiteralPath $modulePath).Length
+    $moduleMemory = $buildInfo.module_memory
+    $moduleSize = [long]$moduleMemory.module_memory_size
+    $moduleEnd = [Convert]::ToInt64(([string]$moduleMemory.module_end).Substring(2), 16)
+    if ($moduleMemory.module_base -ne '0x80700000' -or
+        [long]$moduleMemory.module_file_size -ne $moduleFileSize -or
+        $moduleSize -lt $moduleFileSize -or $moduleSize -gt 0xA0000 -or
+        [long]$moduleMemory.module_bss_and_padding_size -ne ($moduleSize - $moduleFileSize) -or
+        $moduleEnd -ne (0x80700000 + $moduleSize) -or
+        (0x80700000 + $moduleSize) -gt 0x807A0000) {
+        throw "GASMODSC.BIN file/memory footprint ($moduleFileSize/$moduleSize bytes) no coincide con el linker map o invade PrimMem."
+    }
+    $primEnd = 0x807A0000 + (2 * 0x1E000)
+    if ($primEnd -gt (0x80800000 - 0x24000)) { throw 'Los buffers PrimMem invaden la reserva de pila PS1.' }
+    Write-Log "Segmentos MIPS verificados por SHA256: $($requiredSections.Count); GASMODSC=$moduleSize bytes."
 
     $hostSource = Join-Path $projectSource 'mods\Windows\Gasmoxian\Network_PC'
     $hostDestination = Join-Path $gameRoot 'mods\Windows\Gasmoxian\Network_PC'
+    $hostManifest = @($buildInfo.host_binaries)
+    if ($hostManifest.Count -ne 2) { throw 'El manifiesto no contiene GClient.exe y GServer.exe.' }
     foreach ($exe in @('GServer.exe','GClient.exe')) {
         $sourceExe = Join-Path $hostSource $exe
         if (-not (Test-Path -LiteralPath $sourceExe -PathType Leaf)) { throw "Falta $exe. Descargá el paquete completo del launcher." }
+        $hostEntry = $hostManifest | Where-Object { [string]::Equals([string]$_.name, $exe, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+        if ($null -eq $hostEntry) { throw "El manifiesto no contiene $exe." }
+        $hostInfo = Get-Item -LiteralPath $sourceExe
+        $hostHash = (Get-FileHash -LiteralPath $sourceExe -Algorithm SHA256).Hash.ToUpperInvariant()
+        if ($hostInfo.Length -ne [long]$hostEntry.size -or $hostHash -ne [string]$hostEntry.sha256) {
+            throw "$exe no coincide con el binario compilado y registrado por CI."
+        }
         Copy-Item -LiteralPath $sourceExe -Destination (Join-Path $hostDestination $exe) -Force
     }
     Write-Log 'Servidor y cliente Gasmoxian Windows x64 verificados.'
 
-    $tracksScript = Join-Path $gameRoot 'mods\Levels\PS1_TrackROM\Download-LgpTracks.ps1'
-    Write-Log 'Descargando/verificando Hasty Hedges y Wumpa World…'
-    & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $tracksScript 2>&1 | ForEach-Object { Write-Log ([string]$_) }
-    if ($LASTEXITCODE -ne 0) { throw "No se pudieron descargar/verificar las pistas LGP (código $LASTEXITCODE)." }
-
     Ensure-CtrTools $gameRoot
+    $officialPatch = Ensure-GasmoxianXdelta $appRoot
+    $tracksScript = Join-Path $gameRoot 'mods\Levels\PS1_TrackROM\Download-LgpTracks.ps1'
+    $tracksOutput = Join-Path $gameRoot 'mods\Levels\PS1_TrackROM\src\tracks'
+    $bigtoolPath = Join-Path $gameRoot 'plugins\ctr-tools\bigtool.exe'
+    Write-Log 'Extrayendo las variantes 1P del parche Lolo Racing GP completo…'
+    try {
+        & $tracksScript -OriginalBinPath $binPath -OutputDirectory $tracksOutput -CacheDirectory $script:CacheRoot -Xdelta3Path $officialPatch.Xdelta -PythonExe $pythonExe -BigtoolPath $bigtoolPath 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+    }
+    catch {
+        throw "No se pudieron extraer/verificar las pistas del LGP completo: $($_.Exception.Message)"
+    }
 
     $buildDirectory = Join-Path $gameRoot 'build'
     New-Item -ItemType Directory -Path $buildDirectory -Force | Out-Null
     $stagedBin = Join-Path $buildDirectory 'ctr-u.bin'
-    Copy-Item -LiteralPath $binPath -Destination $stagedBin -Force
+    Write-Log 'Aplicando octr_gasmoxian.xdelta oficial sobre el BIN NTSC-U limpio…'
+    $xdeltaStdout = Join-Path (Split-Path -Parent $LogPath) 'xdelta.stdout.log'
+    $xdeltaStderr = Join-Path (Split-Path -Parent $LogPath) 'xdelta.stderr.log'
+    Remove-Item -LiteralPath $xdeltaStdout, $xdeltaStderr -Force -ErrorAction SilentlyContinue
+    $xdeltaArguments = '-d -f -s "{0}" "{1}" "{2}"' -f $binPath, $officialPatch.Patch, $stagedBin
+    $xdeltaProcess = Start-Process -FilePath $officialPatch.Xdelta -ArgumentList $xdeltaArguments -WorkingDirectory $buildDirectory -PassThru -Wait -NoNewWindow -RedirectStandardOutput $xdeltaStdout -RedirectStandardError $xdeltaStderr
+    foreach ($line in @(Get-Content -LiteralPath $xdeltaStdout -ErrorAction SilentlyContinue)) { Write-Log "XDELTA: $line" }
+    foreach ($line in @(Get-Content -LiteralPath $xdeltaStderr -ErrorAction SilentlyContinue)) { Write-Log "XDELTA STDERR: $line" }
+    if ($xdeltaProcess.ExitCode -ne 0) { throw "No se pudo aplicar el parche oficial Gasmoxian (xdelta3 código $($xdeltaProcess.ExitCode)). El BIN debe ser NTSC-U limpio." }
+    $officialOutput = Get-Item -LiteralPath $stagedBin
+    $officialOutputHash = (Get-FileHash -LiteralPath $stagedBin -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($officialOutput.Length -ne 606366768 -or $officialOutputHash -ne 'CC03EEB8EB36E848A978564A53C073234E07544E0E0B94A762DD81561B7C4E07') {
+        throw "La salida de xdelta no coincide con la imagen oficial Gasmoxian esperada (bytes=$($officialOutput.Length), SHA256=$officialOutputHash)."
+    }
+    Write-Log "Parche oficial aplicado y verificado: $($officialOutput.Length) bytes, SHA256 $officialOutputHash."
     if ($cuePath) {
         $stagedCue = Join-Path $buildDirectory 'ctr-u.cue'
         $cueContents = Get-Content -LiteralPath $cuePath -Raw
@@ -371,30 +516,129 @@ try {
     if (-not (Test-Path -LiteralPath $builtCue -PathType Leaf)) { throw 'El constructor no produjo el CUE de la imagen parcheada.' }
     if (-not (Test-Path -LiteralPath $serial -PathType Leaf)) { throw 'La extracción no encontró SCUS_944.26. El respaldo no parece ser CTR NTSC-U compatible.' }
 
+    # Compare the complete BIGFILE against the official Gasmoxian base before
+    # publishing. Entries 230 and 232 are the two intentional rebuilt overlays;
+    # the other 606 retail entries must remain byte-identical. Four LGP 1P
+    # assets are appended at 608-611.
+    $verifyRoot = Join-Path $buildDirectory 'bigfile-verify'
+    if (Test-Path -LiteralPath $verifyRoot) { Remove-Item -LiteralPath $verifyRoot -Recurse -Force }
+    New-Item -ItemType Directory -Path $verifyRoot -Force | Out-Null
+    $verifyImages = @(
+        @{ Name = 'base'; Path = $stagedBin },
+        @{ Name = 'final'; Path = $builtBin }
+    )
+    foreach ($verifyImage in $verifyImages) {
+        $discDirectory = Join-Path $verifyRoot ($verifyImage.Name + '-disc')
+        $xmlPath = Join-Path $verifyRoot ($verifyImage.Name + '.xml')
+        $pythonImage = ConvertTo-Json -InputObject $verifyImage.Path -Compress
+        $pythonDisc = ConvertTo-Json -InputObject $discDirectory -Compress
+        $pythonXml = ConvertTo-Json -InputObject $xmlPath -Compress
+        $pythonCode = "import pydumpsxiso; pydumpsxiso.run($pythonImage, $pythonDisc, $pythonXml)"
+        $dumpLog = Join-Path $verifyRoot ($verifyImage.Name + '-dump.log')
+        & $pythonExe -c $pythonCode *> $dumpLog
+        if ($LASTEXITCODE -ne 0) { throw "pydumpsxiso falló al verificar la imagen $($verifyImage.Name)." }
+        $bigfileSource = Join-Path $discDirectory 'BIGFILE.BIG'
+        if (-not (Test-Path -LiteralPath $bigfileSource -PathType Leaf)) { throw "La imagen $($verifyImage.Name) no contiene BIGFILE.BIG." }
+        $bigtoolDirectory = Join-Path $verifyRoot ($verifyImage.Name + '-bigtool')
+        New-Item -ItemType Directory -Path $bigtoolDirectory -Force | Out-Null
+        Copy-Item -LiteralPath $bigfileSource -Destination (Join-Path $bigtoolDirectory 'BIGFILE.BIG') -Force
+        Push-Location $bigtoolDirectory
+        try {
+            & $bigtoolPath 'BIGFILE.BIG' *> (Join-Path $bigtoolDirectory 'bigtool.log')
+            if ($LASTEXITCODE -ne 0) { throw "bigtool falló al extraer el BIGFILE de $($verifyImage.Name)." }
+        }
+        finally {
+            Pop-Location
+        }
+        $verifyImage.Directory = $bigtoolDirectory
+        $verifyImage.Entries = @(Get-Content -LiteralPath (Join-Path $bigtoolDirectory 'bigfile.txt'))
+    }
+    $baseEntries = $verifyImages[0].Entries
+    $finalEntries = $verifyImages[1].Entries
+    $rebuiltOverlayEntries = @(230, 232)
+    if ($baseEntries.Count -ne 608 -or $finalEntries.Count -ne 612) {
+        throw "Conteo BIGFILE inesperado: base=$($baseEntries.Count), final=$($finalEntries.Count); esperado 608/612."
+    }
+    for ($index = 0; $index -lt 608; $index++) {
+        if ($baseEntries[$index] -ne $finalEntries[$index]) { throw "Cambió el orden BIGFILE en el índice $index." }
+        $baseFile = Join-Path (Join-Path $verifyImages[0].Directory 'bigfile') ('file_{0:D4}.bin' -f $index)
+        $finalFile = Join-Path (Join-Path $verifyImages[1].Directory 'bigfile') ('file_{0:D4}.bin' -f $index)
+        if (-not (Test-Path -LiteralPath $baseFile) -or -not (Test-Path -LiteralPath $finalFile)) { throw "Falta el BIGFILE entry $index durante la comparación." }
+        if ($index -in $rebuiltOverlayEntries) {
+            if ((Get-Item -LiteralPath $finalFile).Length -le 0) { throw "El overlay reconstruido $index está vacío." }
+            continue
+        }
+        if ((Get-Item -LiteralPath $baseFile).Length -ne (Get-Item -LiteralPath $finalFile).Length -or
+            (Get-FileHash -LiteralPath $baseFile -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $finalFile -Algorithm SHA256).Hash) {
+            throw "El BIGFILE entry retail $index cambió fuera de los overlays 230/232 permitidos."
+        }
+    }
+    $appendedAssets = @(
+        @{ Index = 608; Name = 'hastyhedges.lev' },
+        @{ Index = 609; Name = 'hastyhedges.vrm' },
+        @{ Index = 610; Name = 'wumpaworld.lev' },
+        @{ Index = 611; Name = 'wumpaworld.vrm' }
+    )
+    foreach ($asset in $appendedAssets) {
+        $actual = Join-Path (Join-Path $verifyImages[1].Directory 'bigfile') ('file_{0:D4}.bin' -f $asset.Index)
+        $expected = Join-Path $tracksOutput $asset.Name
+        if ((Get-FileHash -LiteralPath $actual -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $expected -Algorithm SHA256).Hash) {
+            throw "El BIGFILE entry $($asset.Index) no coincide con el asset LGP $($asset.Name)."
+        }
+    }
+    Remove-Item -LiteralPath $verifyRoot -Recurse -Force
+    Write-Log 'BIGFILE verificado: 606 entradas retail byte-identical, overlays 230/232 reconstruidos y cuatro assets LGP 1P añadidos.'
+    $lgpManifestPath = Join-Path $script:CacheRoot 'tracks\LGP1P\manifest.json'
+    if (-not (Test-Path -LiteralPath $lgpManifestPath -PathType Leaf)) { throw 'No se encontró el manifiesto local de los assets LGP 1P.' }
+    $lgpManifest = Get-Content -LiteralPath $lgpManifestPath -Raw | ConvertFrom-Json
+    if ($lgpManifest.patchSha256 -ne 'A26B20D8A93518A2A32112B5B8120DCBE3AE19B97F4D29E94111402D5617448D' -or
+        $lgpManifest.bigfileSha256 -ne 'F2F87BEDBF355DD307AE3CF4A01680DD17CEC8DADC50D0EBDBFF5A54465BD9FA' -or
+        @($lgpManifest.trackAssets).Count -ne 4) {
+        throw 'El manifiesto LGP no corresponde al parche completo verificado.'
+    }
+
     New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
     $destinationBin = Join-Path $OutputDirectory 'CTR-Gasmoxian-LGP.bin'
     $destinationCue = Join-Path $OutputDirectory 'CTR-Gasmoxian-LGP.cue'
-    if ((Test-Path -LiteralPath $destinationBin) -or (Test-Path -LiteralPath $destinationCue)) {
-        $suffix = Get-Date -Format 'yyyyMMdd-HHmmss'
-        $destinationBin = Join-Path $OutputDirectory "CTR-Gasmoxian-LGP-$suffix.bin"
-        $destinationCue = Join-Path $OutputDirectory "CTR-Gasmoxian-LGP-$suffix.cue"
-    }
-    Copy-Item -LiteralPath $builtBin -Destination $destinationBin
+    $stagedDestinationBin = Join-Path $OutputDirectory '.CTR-Gasmoxian-LGP.bin.new'
+    $stagedDestinationCue = Join-Path $OutputDirectory '.CTR-Gasmoxian-LGP.cue.new'
+    Remove-Item -LiteralPath $stagedDestinationBin, $stagedDestinationCue -Force -ErrorAction SilentlyContinue
+    Copy-Item -LiteralPath $builtBin -Destination $stagedDestinationBin
     $cueText = Get-Content -LiteralPath $builtCue -Raw
     $cueText = [regex]::Replace($cueText, [regex]::Escape([IO.Path]::GetFileName($builtBin)), [IO.Path]::GetFileName($destinationBin), [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-    Set-Content -LiteralPath $destinationCue -Value $cueText -Encoding ASCII
+    Set-Content -LiteralPath $stagedDestinationCue -Value $cueText -Encoding ASCII
 
-    $outputHash = (Get-FileHash -LiteralPath $destinationBin -Algorithm SHA256).Hash.ToUpperInvariant()
+    $outputHash = (Get-FileHash -LiteralPath $stagedDestinationBin -Algorithm SHA256).Hash.ToUpperInvariant()
     $originalHashAfter = (Get-FileHash -LiteralPath $binPath -Algorithm SHA256).Hash.ToUpperInvariant()
     if ($originalHashAfter -ne $originalHash) { throw 'El hash del respaldo original cambió inesperadamente; detené el proceso y conservá ambos archivos.' }
+    Move-Item -LiteralPath $stagedDestinationBin -Destination $destinationBin -Force
+    Move-Item -LiteralPath $stagedDestinationCue -Destination $destinationCue -Force
+    Get-ChildItem -LiteralPath $OutputDirectory -File -Filter 'CTR-Gasmoxian-LGP-*.bin' | Remove-Item -Force
+    Get-ChildItem -LiteralPath $OutputDirectory -File -Filter 'CTR-Gasmoxian-LGP-*.cue' | Remove-Item -Force
     $result = [ordered]@{
         version = 'CTR NTSC-U / Gasmoxian v3 / LGP Hasty Hedges + Wumpa World'
         builtAt = (Get-Date).ToString('o')
+        projectCommit = $buildInfo.project_commit
+        workflowRun = $buildInfo.workflow_run
+        ctrToolsVersion = $buildInfo.ctr_tools_version
         originalPath = $binPath
         originalSha256 = $originalHash
         outputBin = $destinationBin
         outputCue = $destinationCue
         outputSha256 = $outputHash
+        moduleSize = $moduleSize
+        moduleFileSize = $moduleFileSize
+        moduleBssAndPaddingSize = [long]$moduleMemory.module_bss_and_padding_size
+        moduleMemory = $moduleMemory
+        memoryLayout = $memory
+        sectionManifest = $sectionManifest
+        hostManifest = $hostManifest
+        lgpSourcePage = $lgpManifest.sourcePage
+        lgpPatchSha256 = $lgpManifest.patchSha256
+        lgpTrackAssets = $lgpManifest.trackAssets
+        originalBigfileEntriesPreserved = 606
+        rebuiltOverlayEntries = $rebuiltOverlayEntries
+        appendedBigfileEntries = 4
         originalPreserved = $true
     }
     $result | ConvertTo-Json | Set-Content -LiteralPath $ResultPath -Encoding UTF8
@@ -404,6 +648,9 @@ try {
     Write-Log 'El archivo original conserva el mismo SHA256.'
     exit 0
 } catch {
+    foreach ($temporaryPath in @($stagedDestinationBin, $stagedDestinationCue)) {
+        if ($temporaryPath) { Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue }
+    }
     Write-Log "ERROR: $($_.Exception.Message)"
     Write-Log 'El respaldo original no se modifica; no se publica ninguna imagen incompleta.'
     exit 1

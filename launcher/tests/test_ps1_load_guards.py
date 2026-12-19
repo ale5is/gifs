@@ -66,11 +66,13 @@ class Ps1LoadGuardTests(unittest.TestCase):
     def test_gasmoxian_level_initialization_runs_after_lev_load(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
         stage = source.index("case 7:")
+        pointer_guard = source.index("Never dereference a missing, stale or out-of-RAM LEV pointer.", stage)
         set_level = source.index("gGT->level1 = lev;", stage)
-        guard = source.index("#ifdef USE_GASMOXIAN", set_level)
-        init = source.index("Load_Gasmox(gGT, lev);", guard)
-        self.assertLess(set_level, guard)
-        self.assertLess(guard, init)
+        gasmoxian_guard = source.index("#ifdef USE_GASMOXIAN", set_level)
+        init = source.index("Load_Gasmox(gGT, lev);", gasmoxian_guard)
+        self.assertLess(pointer_guard, set_level)
+        self.assertLess(set_level, gasmoxian_guard)
+        self.assertLess(gasmoxian_guard, init)
 
     def test_ps1_audio_restore_and_mpk_icon_lookup_use_ps1_safe_paths(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
@@ -84,21 +86,50 @@ class Ps1LoadGuardTests(unittest.TestCase):
         scan = source.index("struct Icon* firstIcon = piVar15;", ps1_icon_branch)
         self.assertLess(ps1_icon_branch, scan)
 
-    def test_prim_memory_matches_reference_stage_zero_reservation(self):
+    def test_prim_memory_uses_external_lobby_buffers_then_dynamic_race_buffers(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
-        memory_setup = source.index("// Reserve the two 20 KiB primitive buffers below the module")
-        self.assertIn("sdata->mempack[0].lastFreeByte - 0xA000 - (0x2200 * 2)", source[memory_setup:])
-        self.assertIn("DECOMP_MainInit_PrimMem(gGT, 0xA000);", source[memory_setup:])
-        memory_block = source[memory_setup:source.index("case 1:", memory_setup)]
-        self.assertNotIn("void* pvVar1 = 0x80600000", memory_block)
-        self.assertNotIn("i*0x100000", memory_block)
+        custom = (ROOT / "decompile/General/AltMods/Gasmoxian/custom_tracks.h").read_text(encoding="utf-8")
+        memory_setup = source[source.index("static void GASMOXIAN_InitExternalPrimMem"):source.index("// LOAD_TenStages")]
+        stage_zero = source[source.index("case 0:"):source.index("case 1:")]
+        stage_eight = source[source.index("case 8:"):source.index("case 9:")]
+        self.assertIn("GASMOXIAN_PRIMMEM_BASE", memory_setup)
+        self.assertIn("GASMOXIAN_PRIMMEM_SIZE", memory_setup)
+        self.assertIn("GASMOXIAN_InitExternalPrimMem(gGT);", stage_zero)
+        self.assertIn("DECOMP_MainInit_PrimMem(gGT, 0);", stage_eight)
+        self.assertIn("GASMOXIAN_PRIMMEM_BASE      0x807A0000", custom)
+        self.assertIn("GASMOXIAN_PRIMMEM_SIZE      0x0001E000", custom)
+        self.assertIn("GASMOXIAN_MODULE_MAX_SIZE   0x000A0000", custom)
+        self.assertNotIn("firstFreeByte =", stage_zero)
 
-    def test_jit_pools_are_not_initialized_before_level_load(self):
+    def test_jit_pools_initialize_early_for_lobby_and_after_load_for_races(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
         stage_zero = source[source.index("case 0:"):source.index("case 1:")]
-        self.assertNotIn("MainInit_JitPoolsNew(gGT);", stage_zero)
+        self.assertIn("GAME_CUTSCENE | ADVENTURE_ARENA", stage_zero)
+        self.assertIn("MainInit_JitPoolsNew(gGT);", stage_zero)
         stage_seven = source[source.index("case 7:"):source.index("case 8:")]
         self.assertIn("MainInit_JitPoolsNew(gGT);", stage_seven)
+
+    def test_ps1_gasmoxian_heap_never_expands_over_external_module(self):
+        states = (ROOT / "decompile/General/AltMods/Gasmoxian/states.c").read_text(encoding="utf-8")
+        custom = (ROOT / "decompile/General/AltMods/Gasmoxian/custom_tracks.h").read_text(encoding="utf-8")
+        self.assertIn("sdata->mempack[0].lastFreeByte = GASMOXIAN_MEMPACK_END;", states)
+        self.assertIn("sdata->mempack[0].endOfAllocator = GASMOXIAN_MEMPACK_END;", states)
+        self.assertIn("GASMOXIAN_MEMPACK_END       0x80700000", custom)
+        self.assertIn("GASMOXIAN_MODULE_BASE       0x80700000", custom)
+        self.assertIn("GASMOXIAN_RAM_END - GASMOXIAN_STACK_GUARD", custom)
+
+    def test_itemless_custom_tracks_keep_eight_distinct_online_spawns(self):
+        hooks = (ROOT / "decompile/General/AltMods/Gasmoxian/hooks.c").read_text(encoding="utf-8")
+        self.assertIn("USE_ITEMLESS && !GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID)", hooks)
+        self.assertIn("? 1 : i;", hooks)
+
+    def test_lgp_custom_tracks_use_ctr_modsdk_clip_buffer_capacity(self):
+        source = (ROOT / "decompile/General/MAIN/MainDB_GetClipSize.c").read_text(encoding="utf-8")
+        self.assertIn('#include "../AltMods/Gasmoxian/custom_tracks.h"', source)
+        self.assertIn("if (GASMOXIAN_IS_CUSTOM_TRACK(levelID)) return 0x4000;", source)
+        self.assertIn("return 3000;", source)
+        main = (ROOT / "rebuild_PS1/main.c").read_text(encoding="utf-8")
+        self.assertIn('#include "../decompile/General/MAIN/MainDB_GetClipSize.c"', main)
 
     def test_stage_zero_calls_decompiled_xa_pause_request(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
@@ -172,10 +203,13 @@ class Ps1LoadGuardTests(unittest.TestCase):
         stage_six = source[stage_six_start:stage_six_end]
         self.assertIn("DECOMP_Music_AsyncParseBanks();", stage_six)
         self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, 609 + customTrackOffset, 0, 0);", stage_six)
-        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, 608 + customTrackOffset,", stage_six)
+        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, customLevIndex,", stage_six)
         self.assertIn("&DECOMP_LOAD_Callback_LEV", stage_six)
         self.assertNotIn("iVar9 = Music_AsyncParseBanks();", stage_six)
         self.assertNotIn("\t\t\t\t\tLOAD_AppendQueue(", stage_six)
+        self.assertNotIn("while (", stage_six)
+        self.assertNotIn("DECOMP_LOAD_NextQueuedFile();", stage_six)
+        self.assertNotIn("VSync(0);", stage_six)
 
     def test_lev_callback_keeps_loading_gate_until_ptr_map_finishes(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
@@ -208,12 +242,14 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("sdata->queueSlots[sdata->queueLength]", helper)
         self.assertIn("lqs->callback.funcPtr = callback;", helper)
         self.assertIn("sdata->queueLength++;", helper)
+        self.assertIn("if (sdata->queueLength >= 8) return;", helper)
         self.assertNotIn("Oxide_HookAppendLoadingQueue", helper)
 
     def test_custom_tracks_use_appended_bigfile_entries_not_retail_overlay_slots(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
         self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, 609 + customTrackOffset", source)
-        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, 608 + customTrackOffset", source)
+        self.assertIn("int customLevIndex = 608 + customTrackOffset;", source)
+        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, customLevIndex", source)
         self.assertNotIn("LT_VRAM, 222 + customTrackOffset", source)
         self.assertNotIn("LT_DRAM, 221 + customTrackOffset", source)
 
@@ -226,6 +262,40 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("BASE_BIGFILE_ENTRY_COUNT = 608", plugin)
         self.assertIn("_ensure_custom_track_entries(game_path, plugin_path)", plugin)
         self.assertIn("_verify_rebuilt_bigfile(_bigtool(plugin_path), game_path)", plugin)
+
+    def test_custom_lev_uses_heap_owned_buffer_with_full_async_cd_chunk_padding(self):
+        source = CUSTOM_LOADER.read_text(encoding="utf-8")
+        helper_start = source.index("static void* GASMOXIAN_AllocCustomLevBuffer")
+        helper_end = source.index("// The PS1 port keeps GASMODSC.BIN", helper_start)
+        helper = source[helper_start:helper_end]
+        stage_six = source.split("case 6:", 1)[1].split("case 7:", 1)[0]
+
+        self.assertIn("entries[fileIndex].size", helper)
+        self.assertIn("(fileSize + 0x7ffU) & 0xfffff800U", helper)
+        self.assertIn("allocationSize += 0x20000U", helper)
+        self.assertIn("DECOMP_MEMPACK_GetFreeBytes() < allocationSize", helper)
+        self.assertIn("DECOMP_MEMPACK_AllocMem(allocationSize)", helper)
+        self.assertIn("GASMOXIAN_AllocCustomLevBuffer(bigfile, customLevIndex)", stage_six)
+        self.assertIn("customLevBuffer,", stage_six)
+        self.assertIn("if (sdata->queueLength > 6)", stage_six)
+        self.assertNotIn("(void*)0x80200000", source)
+
+    def test_ps1_driver_spawn_uses_hardware_scratchpad_not_a_large_stack_buffer(self):
+        source = (ROOT / "decompile/General/Vehicle/VehBirth_TeleportSelf.c").read_text(encoding="utf-8")
+        collision_header = (ROOT / "include/namespace_Coll.h").read_text(encoding="utf-8")
+        self.assertIn("struct ScratchpadStruct* sps = (struct ScratchpadStruct*)0x1f800108;", source)
+        self.assertNotIn("char scratchpad[0x1000];", source)
+        self.assertIn("_Static_assert(sizeof(struct ScratchpadStruct) == 0x20C);", collision_header)
+
+    def test_gasmoxian_loader_diagnostics_reset_and_encode_stage_and_queue_state(self):
+        hooks = (ROOT / "decompile/General/AltMods/Gasmoxian/hooks.c").read_text(encoding="utf-8")
+        loader = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
+        for offset in ("0x8000C3F0", "0x8000C3F4", "0x8000C3F8", "0x8000C3FC"):
+            self.assertIn(f"*(volatile u_int*){offset} = 0;", hooks)
+        self.assertIn("(((u_int)loadingStage & 0xFF) << 16)", loader)
+        self.assertIn("((u_int)sdata->load_inProgress & 0xFF) << 24", loader)
+        self.assertIn("((u_int)sdata->XA_State & 0xFF) << 16", loader)
+        self.assertIn("((u_int)(u_char)sdata->queueLength & 0xFF) << 8", loader)
 
     def test_gasmoxian_ps1_reads_are_chunked_and_completed_without_blocking(self):
         source = (ROOT / "decompile/General/LOAD/LOAD_A22_ReadFile.c").read_text(encoding="utf-8")
@@ -245,24 +315,27 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("CdReadSync(1, (u_char *)0x0)", end_source)
         self.assertIn("DECOMP_LOAD_HowlCallback(CdlComplete);", end_source)
 
-    def test_startup_music_wait_services_the_shared_cd_queue(self):
+    def test_startup_music_parser_and_cd_queue_are_serviced_by_the_frame_loop(self):
         source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
-        parse_loop = source.split("parseAttempts = 0;", 1)[1].split("while (parseAttempts < 600)", 1)[0]
-        self.assertIn("DECOMP_Music_AsyncParseBanks()", parse_loop)
-        self.assertIn("DECOMP_LOAD_NextQueuedFile();", parse_loop)
-        self.assertIn("DECOMP_CDSYS_XAPauseForce();", parse_loop)
-        self.assertNotIn("DECOMP_CDSYS_XAPauseAtEnd();", parse_loop)
-        self.assertLess(parse_loop.index("DECOMP_LOAD_NextQueuedFile();"), parse_loop.index("VSync(0);"))
+        main = (ROOT / "decompile/General/MAIN/MainMain.c").read_text(encoding="utf-8")
+        stage_six = source.split("case 6:", 1)[1].split("case 7:", 1)[0]
+        queue_pump = main.split("DECOMP_CDSYS_XAPauseForce();", 1)[1].split("DECOMP_CDSYS_XAPauseAtEnd();", 1)[0]
+        self.assertIn("DECOMP_Music_AsyncParseBanks();", stage_six)
+        self.assertIn("if (iVar9 == 0)", stage_six)
+        self.assertNotIn("parseAttempts", stage_six)
+        self.assertNotIn("while (", stage_six)
+        self.assertIn("sdata->mainGameState == 3 && sdata->XA_State != 0", main)
+        self.assertIn("DECOMP_LOAD_NextQueuedFile();", queue_pump)
 
-    def test_driver_mpk_queue_is_drained_before_howl_bank_loading(self):
+    def test_driver_mpk_queue_is_frame_pumped_before_howl_bank_loading(self):
         source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
         stage_five = source.split("case 5:", 1)[1].split("case 6:", 1)[0]
-        self.assertIn("while ((sdata->load_inProgress != 0) && (driverLoadAttempts < 600))", stage_five)
-        self.assertIn("DECOMP_LOAD_NextQueuedFile();", stage_five)
-        self.assertIn("DECOMP_CDSYS_XAPauseForce();", stage_five)
-        self.assertNotIn("DECOMP_CDSYS_XAPauseAtEnd();", stage_five)
-        self.assertIn("if (sdata->load_inProgress != 0)", stage_five)
-        self.assertLess(stage_five.index("DECOMP_LOAD_NextQueuedFile();"), stage_five.index("DECOMP_Music_LoadBanks();"))
+        main = (ROOT / "decompile/General/MAIN/MainMain.c").read_text(encoding="utf-8")
+        self.assertIn("DECOMP_LOAD_DriverMPK(bigfile, sdata->levelLOD, &DECOMP_LOAD_Callback_DriverModels);", source)
+        self.assertNotIn("while (", stage_five)
+        self.assertNotIn("driverLoadAttempts", stage_five)
+        self.assertIn("DECOMP_Music_LoadBanks();", stage_five)
+        self.assertIn("DECOMP_LOAD_NextQueuedFile();", main)
 
     def test_lev_swap_allocates_ptr_map_before_queueing_the_lev(self):
         source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
@@ -305,21 +378,15 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("DECOMP_MEMPACK_SwapPacks(gGT->activeMempackIndex);", allocation)
         self.assertNotIn("MEMPACK_GetFreeBytes", allocation)
         self.assertNotIn("MEMPACK_AllocHighMem", allocation)
-        self.assertIn("sdata->ptrLEV_DuringLoading == 0", stage_six)
-        queue_if = stage_six.index("if (sdata->queueLength != 0 || sdata->load_inProgress != 0)")
-        queue_open = stage_six.index("{", queue_if)
-        depth = 1
-        queue_end = queue_open
-        for queue_end in range(queue_open + 1, len(stage_six)):
-            if stage_six[queue_end] == "{":
-                depth += 1
-            elif stage_six[queue_end] == "}":
-                depth -= 1
-                if depth == 0:
-                    break
-        ptr_guard = stage_six.index("if (sdata->queueLength != 0 || sdata->load_inProgress != 0 || sdata->ptrLEV_DuringLoading == 0)")
-        self.assertGreater(ptr_guard, queue_end, "The null-LEV guard must run even when queue setup did not append anything.")
-        self.assertNotIn("return loadingStage + 1;", stage_six)
+        stage_zero = source.split("case 0:", 1)[1].split("case 1:", 1)[0]
+        stage_seven = source.split("case 7:", 1)[1].split("case 8:", 1)[0]
+        self.assertIn("sdata->ptrLEV_DuringLoading = 0;", stage_zero)
+        self.assertIn("sdata->PatchMem_Ptr = 0;", stage_zero)
+        self.assertIn("Never dereference a missing, stale or out-of-RAM LEV pointer.", stage_seven)
+        self.assertLess(stage_seven.index("Never dereference a missing, stale or out-of-RAM LEV pointer."), stage_seven.index("gGT->level1 = lev;"))
+        self.assertNotIn("while (", stage_six)
+        self.assertNotIn("DECOMP_LOAD_NextQueuedFile();", stage_six)
+        self.assertIn("if (sdata->queueLength == 0)", stage_six)
 
     def test_gasmoxian_lobby_finishes_without_retail_raceflag_transition(self):
         source = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
@@ -342,10 +409,87 @@ class Ps1LoadGuardTests(unittest.TestCase):
     def test_startup_force_pause_clears_xa_gate_for_duckstation_cd_reads(self):
         force_pause = (ROOT / "decompile/General/CDSYS/CDSYS_c18_XAPauseForce.c").read_text(encoding="utf-8")
         pause_at_end = (ROOT / "decompile/General/CDSYS/CDSYS_c19_XAPauseAtEnd.c").read_text(encoding="utf-8")
+        main = (ROOT / "decompile/General/MAIN/MainMain.c").read_text(encoding="utf-8")
         self.assertIn("sdata->XA_State = 0;", force_pause)
         self.assertIn("sdata->XA_boolFinished = 0;", force_pause)
         self.assertIn("CdControl(CdlPause, 0, 0);", force_pause)
         self.assertIn("if(sdata->XA_boolFinished == 0) return;", pause_at_end)
+        self.assertIn("sdata->mainGameState == 3 && sdata->XA_State != 0", main)
+        self.assertLess(main.index("DECOMP_CDSYS_XAPauseForce();"), main.index("DECOMP_LOAD_NextQueuedFile();"))
+
+    def test_lgp_track_extractor_uses_full_lolo_1p_variants_and_pinned_hashes(self):
+        source = (ROOT / "mods/Levels/PS1_TrackROM/Download-LgpTracks.ps1").read_text(encoding="utf-8")
+        self.assertIn("LoloRacingGP.xdelta", source)
+        self.assertIn("https://www.mediafire.com/file/hm4lpcredjqwagn/LoloRacingGP.xdelta/file", source)
+        self.assertIn("levels\\tracks\\island1\\1P\\data.lev", source)
+        self.assertIn("levels\\tracks\\temple1\\1P\\data.lev", source)
+        self.assertIn("A26B20D8A93518A2A32112B5B8120DCBE3AE19B97F4D29E94111402D5617448D", source)
+        self.assertIn("F2F87BEDBF355DD307AE3CF4A01680DD17CEC8DADC50D0EBDBFF5A54465BD9FA", source)
+        self.assertIn("Not specified by the creator", source)
+        self.assertNotIn("download.project-saphi.com", source)
+
+    def test_lgp_track_extractor_validates_embedded_ptr_maps_and_eight_spawns(self):
+        source = (ROOT / "mods/Levels/PS1_TrackROM/Download-LgpTracks.ps1").read_text(encoding="utf-8")
+        self.assertIn("function Assert-LgpLevStructure", source)
+        self.assertIn("$levelWord -band 0x80000000", source)
+        self.assertIn("$pointerMapOffset = 4 + $levelDataSize", source)
+        self.assertIn("$pointerMapBytes % 4", source)
+        self.assertIn("$spawnOffset = 4 + 0x6C", source)
+        self.assertIn("$spawnIndex -lt 8", source)
+        self.assertIn("Assert-LgpLevStructure $cachedAsset $asset.Name", source)
+
+    def test_launcher_build_requires_ci_hash_manifest_and_bigfile_parity(self):
+        source = (ROOT / "launcher/Build-GasmoxianBackup.ps1").read_text(encoding="utf-8")
+        self.assertIn("$buildInfo.schema_version -ne 2", source)
+        self.assertIn("$sectionManifest", source)
+        self.assertIn("$hostManifest", source)
+        self.assertIn("GASMODSC.bin", source)
+        self.assertIn("608", source)
+        self.assertIn("612", source)
+        self.assertIn("rebuiltOverlayEntries = @(230, 232)", source)
+        self.assertIn("originalBigfileEntriesPreserved = 606", source)
+        self.assertIn("file_{0:D4}.bin", source)
+        self.assertIn("CTR-Gasmoxian-LGP.bin.new", source)
+        self.assertIn("CTR-Gasmoxian-LGP-*.bin", source)
+        self.assertIn("pymkpsxiso==0.3.0", source)
+        self.assertIn("import cv2, PIL, pydumpsxiso, pymkpsxiso, pyxdelta", source)
+        self.assertIn("$buildInfo.module_memory", source)
+        self.assertIn("module_bss_and_padding_size", source)
+
+    def test_ci_measures_linked_module_memory_including_bss(self):
+        workflow = (ROOT / ".github/workflows/build-gasmoxian-local-host.yml").read_text(encoding="utf-8")
+        self.assertIn("mipsel-linux-gnu-nm -n debug/mod.elf", workflow)
+        self.assertIn('"__mod_end"', workflow)
+        self.assertIn("module-memory.json", workflow)
+        self.assertIn("module_memory_size", workflow)
+        self.assertIn("module_bss_and_padding_size", workflow)
+
+    def test_local_host_session_stops_orphaned_emulator_and_records_process_paths(self):
+        start = (ROOT / "mods/Windows/Gasmoxian/Network_PC/Start-LocalHost.ps1").read_text(encoding="utf-8")
+        stop = (ROOT / "mods/Windows/Gasmoxian/Network_PC/Stop-LocalHost.ps1").read_text(encoding="utf-8")
+        self.assertIn("serverPid", start)
+        self.assertIn("clientPid", start)
+        self.assertIn("duckStationPid", start)
+        self.assertIn("hostPid", start)
+        self.assertIn("local-server.stop", start)
+        self.assertIn("Save-SessionState", start)
+        self.assertIn("while ($true)", start)
+        self.assertIn("$closeDuckStation = $true", start)
+        self.assertNotIn("Wait-Process -Id $clientProcess.Id", start)
+        self.assertIn("[switch]$CloseDuckStation", stop)
+        self.assertIn("local-server.stop", stop)
+        self.assertIn("hostScriptPath", stop)
+        self.assertIn("Get-CimInstance Win32_Process", stop)
+        self.assertIn("ExecutablePath", stop)
+
+    def test_launcher_only_accepts_verified_build_and_stop_button_closes_session(self):
+        source = (ROOT / "launcher/GasmoxianLauncher.ps1").read_text(encoding="utf-8")
+        self.assertIn("function Get-VerifiedBuildResult", source)
+        self.assertIn("originalBigfileEntriesPreserved", source)
+        self.assertIn("$result.moduleMemory", source)
+        self.assertIn("lgpPatchSha256", source)
+        self.assertIn("-CloseDuckStation", source)
+        self.assertIn("Detener sesión", source)
 
 
 if __name__ == "__main__":

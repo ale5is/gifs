@@ -1,94 +1,106 @@
-# CTR Online + Custom Tracks (PS1)
+# CTR Online Custom Tracks (NTSC-U)
 
-Rama de trabajo independiente para reconstruir el proyecto CTR PS1 con el cliente online Gasmoxian y pistas personalizadas. `main` continúa reservado para PavoKick; esta rama no debe mezclarse con el proyecto Android ni con el host Android LAN.
+Proyecto de integración de pistas custom Hasty Hedges y Wumpa World en CTR NTSC-U para Gasmoxian/OnlineCTR, con servidor local de PC y launcher Windows.
 
-## Base técnica
+## Objetivo y estado
 
-- Base de código: `kkv0n/Penguin-MODSK`, rama `gasmoxian`, snapshot `27726063fc6a7ba1259f8141387df33d9d448e79`.
-- ENet: submódulo fijado en `2662c0de09e36f2a2030ccc2c528a3e4c9e8138a`.
-- Cliente de PC y servidor: `mods/Windows/Gasmoxian/Network_PC/`.
-- Código PS1: `decompile/General/AltMods/Gasmoxian/`.
-- Mod de carga de pistas: `mods/Levels/PS1_TrackROM/`.
-- Protocolo Gasmoxian: versión 3, ENet/UDP.
-- Servidor: 16 salas; 8 jugadores por sala normal y 4 en torneo.
+- Base: Crash Team Racing NTSC-U, serial SCUS-94426.
+- Layout custom: cuatro assets LEV/VRM anexados al BIGFILE, índices 608-611.
+- IDs de pista: 20 y 21, usados por el menú Gasmoxian.
+- No reemplazar el BIN original del usuario.
+- La nueva revisión del loader y del constructor está en desarrollo. Las pruebas estáticas pasan; falta compilar los últimos cambios y probar el arranque/carga de pistas en DuckStation. No declarar resuelta la pantalla negra hasta llegar al selector y completar una carrera.
 
-Se conserva el código fuente y sus avisos de autoría. Gasmoxian identifica en su código a Penta3, Anzu y Anfrost como autores del mod. El ModSDK original está publicado bajo GPL-3.0; ver `LICENSE`.
+## Launcher Windows
 
-## Servidor local en el mismo PC
+El workflow Build Gasmoxian local host genera el paquete ctr-gasmoxian-launcher-windows-x64. Incluye launcher WinForms, GClient/GServer, segmentos PS1 compilados, CTR-tools r14, toolchain y un manifiesto CI con commit, workflow run, tamaños y SHA256.
 
-El servidor oficial de Gasmoxian ya permite elegir el puerto con `-p`. El cliente tiene un modo de servidor privado que lee `data/host/host.txt`. El paquete Windows x64 generado por GitHub Actions une ambos programas con un lanzador local.
+1. Descargá el artefacto completo del último workflow exitoso y extraé el ZIP.
+2. Ejecutá CTR-Gasmoxian-Launcher.exe. Start-GasmoxianLauncher.bat es una alternativa si Windows bloquea el EXE.
+3. En Parchear el juego, seleccioná tu BIN NTSC-U propio o el CUE que referencia un único BIN.
+4. Elegí la carpeta de salida y pulsá Preparar y parchear.
+5. El launcher valida el manifiesto CI, los 15 segmentos MIPS, GClient/GServer, CTR-tools r14 y el mapa de memoria. No compila MIPS en el PC del usuario.
+6. Aplica el parche oficial Gasmoxian al BIN limpio, extrae las variantes 1P de Lolo Racing GP, reconstruye la imagen y verifica el BIGFILE.
+7. La salida usa CTR-Gasmoxian-LGP.bin y CTR-Gasmoxian-LGP.cue. Las imágenes timestamped anteriores de este launcher se limpian solo después de validar la nueva.
+8. En Jugar online, escribí tu nickname y pulsá PLAY. El host inicia GServer, abre DuckStation con fastboot, espera el mapa compartido y después inicia GClient. En el menú Gasmoxian de CTR elegí PRIVATE SERVER.
 
-1. Descargá el artefacto `gasmoxian-local-host-windows-x64` de la ejecución de **Build Gasmoxian local host (Windows x64)** y extraé el ZIP completo.
-2. Abrí DuckStation, cargá la ROM con el mod Gasmoxian y asegurate de que el cliente pueda acceder a la memoria compartida de DuckStation (el cliente inspecciona un mapa de memoria de 8 MiB).
-3. Ejecutá desde PowerShell:
+DuckStation usa un perfil específico para SCUS-94426 con 8 MiB de RAM, overclock CPU 4× y exportación de memoria compartida. Los cambios son por juego y conservan BIOS, vídeo, audio y controles globales. El perfil parte de la configuración publicada por OnlineCTR.
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\Start-LocalHost.ps1 -Nickname Player
-   ```
+GClient mantiene su propia compuerta de boot/versión. Si GClient termina, el host cierra DuckStation para no dejar una ventana negra huérfana. Detener sesión cierra cliente, servidor y emulador con PID/rutas validados.
 
-4. En el menú de servidores de Gasmoxian elegí **PRIVATE SERVER / SERVIDOR PRIVADO**. El lanzador configura `127.0.0.1` y UDP `64001`, inicia `GServer.exe` y abre `GClient.exe`.
-5. Cuando cerrás Gasmoxian Client, el lanzador detiene el servidor. Si necesitás detenerlo manualmente, ejecutá `Stop-LocalHost.ps1`.
+## Parcheo de pistas LGP
 
-El servidor escucha en todas las interfaces de red; el cliente del mismo PC usa `127.0.0.1`. Para que entren otros equipos de la misma LAN, compartiles la IP LAN que muestra el lanzador y configurá esa IP en su propio `data/host/host.txt`, manteniendo el puerto UDP `64001`. Para jugar desde Internet se necesita además permitir/reenviar ese puerto UDP en el router y el firewall; no se configura automáticamente.
+La fuente es el parche completo Lolo Racing GP:
 
-El modo `-ServerOnly` inicia el servidor sin abrir el cliente:
+- Página: https://www.mediafire.com/file/hm4lpcredjqwagn/LoloRacingGP.xdelta/file
+- XDELTA: 85,740,124 bytes.
+- SHA256 XDELTA: A26B20D8A93518A2A32112B5B8120DCBE3AE19B97F4D29E94111402D5617448D.
+- SHA256 BIN original esperado: F780BF2331476AABFC00772FA758B12DD95EBFBC907968132CBD3CDD4E2C07C0.
+- BIN LGP temporal: 573,584,592 bytes, SHA256 E16F47C4A1028940995CD50EFEFB1BFAC3AE1941F3B4B0A25B7CD9F6631B3EB0.
+- BIGFILE.BIG: 278,501,376 bytes, 608 entradas, SHA256 F2F87BEDBF355DD307AE3CF4A01680DD17CEC8DADC50D0EBDBFF5A54465BD9FA.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\Start-LocalHost.ps1 -ServerOnly
-```
+El extractor toma los archivos 1P de island1 y temple1:
 
-## Launcher de Windows: parchear y jugar
+| Pista | Archivo | Tamaño | SHA256 |
+|---|---|---:|---|
+| Hasty Hedges | hastyhedges.lev | 1,154,660 | CB3F11A9E457E92CD118D28661923291E65C980B0F757A164FF71AA4425ADD0A |
+| Hasty Hedges | hastyhedges.vrm | 458,808 | 6DC4DFBCE2BA1F380EC80FC1EF97AA7F0D0980885888A4E780AC0F7825C11CBB |
+| Wumpa World | wumpaworld.lev | 1,194,264 | A0D91706532B52EA177505B5E5D575F3270B78621CAEAF7871E885CC80BDA647 |
+| Wumpa World | wumpaworld.vrm | 458,808 | 161262F9EBC8B306E3D8FD83EEB66D427E438A9EFE7E1FDA672142A806651EA5 |
 
-El workflow también genera el artefacto `ctr-gasmoxian-launcher-windows-x64`, un paquete para usuarios finales que incluye el launcher gráfico, el cliente/servidor Gasmoxian, los segmentos PS1 ya compilados y las herramientas de reconstrucción. No incluye el juego comercial ni los archivos de las pistas.
+El script mods/Levels/PS1_TrackROM/Download-LgpTracks.ps1 aplica el parche completo en un directorio temporal, extrae BIGFILE con pydumpsxiso/bigtool, valida los cuatro SHA256 y guarda un manifiesto local. El XDELTA y los assets quedan en Downloads/CTR-Gasmoxian-Launcher-Windows-x64/cache y tracks/LGP1P. El autor no especifica permisos de redistribución: no subir el parche ni los assets a Git o a artefactos públicos.
 
-1. Descargá ese artefacto desde la ejecución exitosa de **Build Gasmoxian local host** y extraé el ZIP completo.
-2. Ejecutá `CTR-Gasmoxian-Launcher.exe`. Si Windows bloquea el EXE, `Start-GasmoxianLauncher.bat` sirve como alternativa.
-3. En **Parchear el juego**, seleccioná tu copia propia de CTR NTSC-U (`SCUS_944.26`) en BIN o CUE y elegí una carpeta de salida. Los CUE que contienen varios BIN no están admitidos.
-4. Pulsá **Preparar y parchear**. La primera ejecución descarga Python portable y sus dependencias; también verifica CTR-tools y descarga Hasty Hedges/Wumpa World localmente. El launcher usa los segmentos compilados incluidos en el ZIP, por lo que no compila código MIPS en tu PC.
-5. El resultado se guarda como `CTR-Gasmoxian-LGP.bin` y `CTR-Gasmoxian-LGP.cue`. El BIN original se copia al espacio de trabajo y nunca se modifica.
-6. En **Jugar online**, escribí tu nickname y pulsá **PLAY**. El launcher descarga y configura DuckStation automáticamente, abre el CUE parcheado y espera a que Gasmoxian esté inicializado. Después abre Gasmoxian Client; en el menú del juego, elegí **PRIVATE SERVER**.
+## Integridad del BIGFILE
 
-Al pulsar **Abrir CTR parcheado**, el launcher configura DuckStation automáticamente con un perfil por juego `gamesettings/SCUS-94426.ini`: `Console.Enable8MBRAM=true`, overclock de CPU 4× (400%, dentro del rango recomendado por OnlineCTR: 300–400%) y `Hacks.ExportSharedMemory=true`. La RAM ampliada y el overclock se aplican solo a CTR; las preferencias globales de vídeo, audio y controles se conservan. El perfil está basado en la configuración publicada por [OnlineCTR](https://www.online-ctr.com/download/duckstation-config/). El launcher espera a que el módulo Gasmoxian complete `StateZero` y marque `IsBootedPS1=1` antes de iniciar Gasmoxian Client; crear el mapa de memoria compartida por sí solo ya no se considera suficiente. Cerrá DuckStation antes de pulsar PLAY. La primera preparación puede tardar varios minutos y necesita conexión a Internet. El registro se guarda en `%LOCALAPPDATA%\PavoGasmoxianLauncher\logs\patch.log`.
+La base retail tiene 608 entradas. El layout final conserva el orden original y añade:
 
-El launcher validó el serial NTSC-U y reconstruyó una imagen desde un respaldo real sin modificar el original. La corrección que elimina la llamada prematura a `MainInit_JitPoolsNew(gGT)` en stage 0 permite avanzar hasta `LoadingStage=6`; la prueba actual queda esperando durante `Music_AsyncParseBanks` mientras procesa el primer banco HOWL. La lectura de memoria muestra `bankLoadStage=2`, `howlChainState=0` y `audioAllocSize=0x154F0`. El cliente Gasmoxian no se inicia durante esta prueba. Se añadieron marcadores temporales `0xD0`–`0xDA` en `Bank_AssignSpuAddrs` para localizar si el bloqueo ocurre en la lectura HOWL, `SpuWrite` o la transferencia SPU. El manifiesto está en `%LOCALAPPDATA%\\PavoGasmoxianLauncher\\last-build.json`.
+| Índice | Contenido |
+|---:|---|
+| 608 | Hasty Hedges LEV |
+| 609 | Hasty Hedges VRM |
+| 610 | Wumpa World LEV |
+| 611 | Wumpa World VRM |
 
-## Compilación del cliente y servidor
+Los overlays 230 y 232 se recompilan intencionalmente para el código PS1. Las otras 606 entradas retail deben ser byte-identical. plugins/plugin.py captura tamaños/SHA256 antes de insertar los assets y verifica la reconstrucción. Build-GasmoxianBackup.ps1 hace una segunda comparación independiente antes de publicar.
 
-El workflow `build-gasmoxian-local-host.yml` compila `GServer.vcxproj` y `GClient.vcxproj` en Windows x64, comprueba que el servidor reserve UDP `64001` y publica un artefacto de CI (no una Release). No compila PavoKick.
+La muestra pública CTR-ModSDK PS1_TrackROM reutiliza overlays 221/222 junto con un cargador y flujo de menú específicos para una pista custom. No es un layout intercambiable con Gasmoxian. Este proyecto preserva las entradas retail y usa 608-611.
 
-Para compilar manualmente desde Visual Studio 2022:
+## Loader y memoria PS1
 
-```powershell
-msbuild mods/Windows/Gasmoxian/Network_PC/GServer/GServer.vcxproj /m /p:Configuration=Release /p:Platform=x64
-msbuild mods/Windows/Gasmoxian/Network_PC/GClient/GClient.vcxproj /m /p:Configuration=Release /p:Platform=x64
-```
+GASMODSC.BIN se carga como módulo externo en 0x80700000. MEMPACK queda limitado a esa dirección para no sobrescribir el módulo. CI calcula el footprint de memoria desde __mod_end en mod.elf, incluyendo BSS/padding, y lo limita a 0xA0000; no se fía solo del tamaño del BIN. Dos buffers PrimMem externos de 0x1E000 bytes viven desde 0x807A0000 hasta 0x807DC000 y se reserva 0x24000 para stack. El build debe fallar si hay solapamiento.
 
-## ROM y pistas LGP
+- Stage 0 configura buffers PrimMem e inicializa JIT pools temprano para cutscenes, arena y créditos.
+- Las carreras inicializan JIT pools después del LEV, en stage 7.
+- Stage 8 restaura PrimMem dinámica.
+- El LEV custom se reserva en MEMPACK a partir del tamaño real de su entrada BIGFILE, alineado a sector y con 0x20000 bytes extra para el último bloque CD asíncrono de 64 sectores. No usa una dirección fija que pueda ser pisada por los JIT pools de ocho jugadores; el bookmark del nivel recupera esa memoria en la siguiente carga.
+- DriverMPK, HOWL, LEV y VRM avanzan por frame desde MainMain; LOAD_TenStages no drena la cola con bucles VSync bloqueantes.
+- MainMain fuerza la pausa XA durante la carga si XA_State sigue activo, antes de bombear la cola CD.
+- Stage 7 valida el puntero LEV antes de dereferenciarlo.
+- Los IDs custom 20/21 reservan el clip buffer de 0x4000 words por jugador, como la muestra PS1_TrackROM de CTR-ModSDK; los demás niveles conservan su capacidad retail.
+- VehBirth_TeleportSelf usa el scratchpad PS1 0x1F800108 y no reserva 4 KiB en la pila.
+- Itemless desactiva pickups, pero las pistas custom mantienen ocho posiciones de spawn distintas.
 
-El objetivo inicial sigue siendo integrar **Hasty Hedges** y **Wumpa World**, y no añadir otras pistas hasta validar esas dos. Ambas versiones publicadas en Project Saphi declaran compatibilidad de modo **Time Trial**; por eso el cliente online fuerza ese modo (sin objetos) para estos dos IDs, manteniendo el sincronizado de jugadores. Todavía falta validar la carrera dentro de DuckStation.
+## Servidor local
 
-Descargá los cuatro archivos `.lev` y `.vrm` en `src/tracks/` y verificá sus SHA256 con:
+El workflow Windows x64 compila GServer.exe y GClient.exe y prueba ENet/SG_ROOMS v3 con 16 salas. Esto valida handshake y lista de salas, no una carrera real.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\Download-LgpTracks.ps1
-```
+Start-LocalHost.ps1 inicia servidor, DuckStation y GClient en ese orden. local-server.pid registra PID y rutas exactas. Stop-LocalHost.ps1 valida el nombre y la ruta de cada proceso antes de detenerlo; CloseDuckStation permite cerrar la sesión completa. ServerOnly permite levantar solo GServer para otros clientes LAN.
 
-El `.sca` de Saphi no se inyecta: la guía de CTR Custom Tracks usa el par LEV/VRM para construir la pista de PS1. Los assets descargados quedan ignorados por Git porque sus permisos de redistribución no están especificados.
+## Herramientas y validación pendiente
 
-El estado técnico y las validaciones pendientes están en [`TRACK-VALIDATION.md`](TRACK-VALIDATION.md).
+- Creación de mapas: Blender/OBJ, CrashTeamEditor para geometría/colisión/rutas LEV, CTR-tools para VRM y CTR-ModSDK para buildList/BIN/CUE.
+- Herramientas de reconstrucción fijadas: pymkpsxiso 0.3.0 (bindings pydumpsxiso/pymkpsxiso), CTR-tools bigtool r14 y mkpsxiso 2.30.
+- El parser CTR-tools puede no comprender todas las extensiones LEV; un error de parser no demuestra por sí solo que el juego no pueda cargarlo.
 
-## Gasmoxian PS1 y servidor local
+~~~powershell
+python -m unittest discover -s launcher/tests -p 'test_*.py' -v
+~~~
 
-`rebuild_PS1/buildList.txt` compila el módulo Gasmoxian como `GASMODSC.BIN` en `0x80700000`, la dirección desde la que `StateZero` lo carga. `rebuild_PS1/main.c` usa el cargador de pistas LGP, y el mismo build list incorpora los cuatro recursos LEV/VRM y los hooks de compatibilidad para los IDs `0x14` y `0x15`. El flag `USE_GASMOXIAN` se activa desde `config.json` para que los hooks del ejecutable y el módulo externo se compilen juntos.
+Pendiente antes de declarar terminado:
 
-El job `compile-ps1` del workflow **Build Gasmoxian local host (Windows x64)** ya compila y enlaza los segmentos MIPS, incluido `GASMODSC.bin`; no necesita incluir una copia del juego ni redistribuir los assets. Para construir la ISO final se necesita una copia propia NTSC-U en `build/ctr-u.bin` y los cuatro archivos LEV/VRM en `mods/Levels/PS1_TrackROM/src/tracks/`.
+1. Ejecutar toda la suite Python y el workflow CI con los cambios actuales.
+2. Descargar el nuevo paquete CI y construir una imagen desde el BIN original.
+3. Confirmar 606 entradas retail intactas, overlays 230/232 reconstruidos y cuatro assets LGP anexados.
+4. Probar que DuckStation llega al selector Gasmoxian y carga Hasty Hedges y Wumpa World.
+5. Probar dos clientes y completar una carrera.
 
-El workflow **Build Gasmoxian local host (Windows x64)** genera el servidor y cliente de PC. Su prueba ENet se conecta al servidor y verifica la respuesta `SG_ROOMS` v3 con 16 salas. El host espera `IsBootedPS1=1` (marcador de `octr_entryHook` dentro de `OnlineCTR`) antes de abrir `GClient.exe`. `Start-LocalHost.bat -ServerOnly` permite dejar solo el servidor activo para otros jugadores de la LAN.
-
-Para el flujo manual del toolchain, el build final requiere una copia propia de CTR NTSC-U (`ctr-u.bin`) en `build/`, los cuatro archivos LEV/VRM y el entorno `psx-modding-toolchain`. El launcher gráfico automatiza esa preparación usando los segmentos compilados del artefacto. No se incluye ni se redistribuye una ROM comercial. Tampoco se publican los assets LGP: Project Saphi muestra los permisos como no especificados.
-
-## Separación de proyectos
-
-- `main`: PavoKick. No modificar desde esta rama.
-- `work/pavo-ctr-online`: host Android LAN separado. No mezclar.
-- `work/ctr-online-customtracks`: CTR PS1 + Gasmoxian + servidor PC local + pistas LGP.
+Hasta completar las pruebas runtime, no declarar resuelta la pantalla negra ni distribuir la imagen como validada.
