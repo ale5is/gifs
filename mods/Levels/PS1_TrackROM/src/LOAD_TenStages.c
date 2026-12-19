@@ -519,6 +519,8 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		}
 		case 6:
 		{
+				int parseAttempts;
+				parseAttempts = 0;
 #ifdef REBUILD_PS1
 					LOAD_STAGE6_CALL_COUNTER++;
 				LOAD_STAGE0_DEBUG_MARKER = 0xB0;
@@ -526,13 +528,30 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			// if level is not AdvGarage or Naughty Dog Box Scene
 			if ((levelID != ADVENTURE_CHARACTER_SELECT) && (levelID != NAUGHTY_DOG_CRATE))
 			{
-					iVar9 = DECOMP_Music_AsyncParseBanks();
+						#ifdef REBUILD_PS1
+						// Startup can enter this loader from a one-shot init path.
+						// Pump the asynchronous HOWL state machine here, yielding to
+						// VBlank so CD callbacks and SPU DMA can finish even when the
+						// outer frame loop has not started yet.
+						do
+						{
+							iVar9 = DECOMP_Music_AsyncParseBanks();
+							if (iVar9 != 0) break;
+							VSync(0);
+							parseAttempts++;
+						} while (parseAttempts < 600);
+						#else
+						iVar9 = DECOMP_Music_AsyncParseBanks();
+						#endif
 #ifdef REBUILD_PS1
 					LOAD_STAGE0_DEBUG_MARKER = 0xB1;
 #endif
 
 				if (iVar9 == 0)
 				{
+							#ifdef REBUILD_PS1
+							LOAD_STAGE0_DEBUG_MARKER = 0xBE;
+							#endif
 					// quit and restart stage 6 next frame
 					return loadingStage;
 				}
