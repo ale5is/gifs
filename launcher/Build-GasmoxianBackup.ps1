@@ -418,6 +418,9 @@ try {
     $modulePath = Join-Path $sectionsDestination 'GASMODSC.bin'
     $moduleFileSize = (Get-Item -LiteralPath $modulePath).Length
     $moduleMemory = $buildInfo.module_memory
+    $moduleBaseAddress = [Convert]::ToInt64('80700000', 16)
+    $moduleReservedEndAddress = [Convert]::ToInt64('807A0000', 16)
+    $ramEndAddress = [Convert]::ToInt64('80800000', 16)
     $moduleSize = [long]$moduleMemory.module_memory_size
     $moduleLinkedSize = [long]$moduleMemory.module_linked_memory_size
     $moduleEnd = [Convert]::ToInt64(([string]$moduleMemory.module_end).Substring(2), 16)
@@ -431,13 +434,13 @@ try {
         $moduleSize -ne $expectedModuleSize -or $moduleSize -gt 0xA0000 -or
         [long]$moduleMemory.module_bss_and_padding_size -ne $expectedBssSize -or
         [long]$moduleMemory.module_file_overhang_size -ne $expectedFileOverhang -or
-        $moduleEnd -ne (0x80700000 + $moduleLinkedSize) -or
-        $moduleReservedEnd -ne (0x80700000 + $moduleSize) -or
-        $moduleReservedEnd -gt 0x807A0000) {
+        $moduleEnd -ne ($moduleBaseAddress + $moduleLinkedSize) -or
+        $moduleReservedEnd -ne ($moduleBaseAddress + $moduleSize) -or
+        $moduleReservedEnd -gt $moduleReservedEndAddress) {
         throw "GASMODSC.BIN file/memory footprint ($moduleFileSize/$moduleSize bytes) no coincide con el linker map o invade PrimMem."
     }
-    $primEnd = 0x807A0000 + (2 * 0x1E000)
-    if ($primEnd -gt (0x80800000 - 0x24000)) { throw 'Los buffers PrimMem invaden la reserva de pila PS1.' }
+    $primEnd = $moduleReservedEndAddress + (2 * 0x1E000)
+    if ($primEnd -gt ($ramEndAddress - 0x24000)) { throw 'Los buffers PrimMem invaden la reserva de pila PS1.' }
     Write-Log "Segmentos MIPS verificados por SHA256: $($requiredSections.Count); GASMODSC=$moduleSize bytes."
 
     $hostSource = Join-Path $projectSource 'mods\Windows\Gasmoxian\Network_PC'

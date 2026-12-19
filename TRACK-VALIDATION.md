@@ -86,7 +86,9 @@ GASMODSC.BIN se carga como módulo externo en 0x80700000. Por eso ResetPsxGlobal
 | Fin de los dos buffers | 0x807DC000 |
 | Reserva de stack | 0x00024000 bytes, hasta 0x80800000 |
 
-El build debe fallar si el footprint enlazado de GASMODSC supera 0xA0000 o si invade el área PrimMem. CI mide __mod_end en debug/mod.elf y lo compara con la base 0x80700000; no usa solamente el tamaño del BIN, porque el BSS/padding también ocupa RAM. Los buffers externos permiten que el lobby use primitivas antes de cargar una pista; stage 8 vuelve a crear PrimMem dinámica para las carreras.
+El build debe fallar si la reserva real de GASMODSC supera 0xA0000 o si invade el área PrimMem. CI calcula el tamaño enlazado desde __mod_end en debug/mod.elf, lo compara con el tamaño del BIN y reserva el máximo de ambos; registra por separado BSS y bytes finales del BIN fuera de __mod_end. Los buffers externos permiten que el lobby use primitivas antes de cargar una pista; stage 8 vuelve a crear PrimMem dinámica para las carreras.
+
+Para el bloqueo anterior a IsBootedPS1, StateZero registra 0xB0070001 antes de leer GASMODSC.BIN, 0xB0070002 al terminar la lectura, 0xB00700FF si devuelve null y octr_entryHook registra 0xB0070003 al alcanzar el hook. GClient informa el marcador, tamaño del módulo, estado principal y estado de drivers; mientras IsBootedPS1 siga en cero repite el diagnóstico cada cinco segundos. Es diagnóstico, no una declaración de que el arranque ya esté corregido.
 
 ## Loader y orden de inicialización
 
@@ -125,7 +127,8 @@ El test ENet del workflow valida la respuesta SG_ROOMS v3 con 16 salas. Esto no 
 
 Comprobado localmente en esta revisión:
 
-- 51 pruebas Python de loader, BIGFILE, parche base, estructura LEV y launcher pasaron en la suite completa.
+- 52 pruebas Python de loader, BIGFILE, parche base, estructura LEV y launcher pasaron en la suite completa.
+- GClient ahora lee el tail de diagnóstico `0x8000C3F0..0x8000C3FC` fuera de `OnlineCTR`: marcador de arranque, tamaño del módulo, estado principal y estado de inicialización de drivers. Esto permite distinguir fallo de lectura CD, hook no alcanzado y bloqueo posterior sin escribir en la estructura de red.
 - Los cinco scripts PowerShell modificados pasaron el parser de PowerShell.
 - xdelta3 3.0.11.1 aplicó el parche completo LGP y produjo exactamente el tamaño y SHA256 esperados.
 - Los cuatro assets LGP 1P en src/tracks coinciden con el manifiesto y los hashes fijados.
@@ -133,7 +136,7 @@ Comprobado localmente en esta revisión:
 
 Pendiente:
 
-1. Confirmar el workflow Actions #127: compilación/link MIPS, cliente/servidor Windows, prueba ENet y manifiesto schema 2. El #126 compiló MIPS y pasó los tests, pero MSVC detectó los `_Static_assert` del header compartido; ahora quedan protegidos por `REBUILD_PS1`.
+1. Confirmar el workflow Actions #128: compilación/link MIPS, cliente/servidor Windows, prueba ENet y validación del manifiesto schema 2. El #127 compiló MIPS y GServer/GClient, pero el empaquetado detectó aritmética PowerShell con direcciones hexadecimales de 32 bits; ahora se convierten a Int64 antes de comparar.
 2. Descargar el nuevo paquete CI y construir una imagen nueva desde el BIN original.
 3. Confirmar que la comparación BIGFILE da 606 entradas intactas, overlays 230/232 reconstruidos y cuatro assets anexados.
 4. Probar en DuckStation que el loader llega al selector Gasmoxian, inicia GClient y permite cargar Hasty Hedges y Wumpa World.

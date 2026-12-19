@@ -44,15 +44,13 @@ void octr_entryHook()
 
 	// default for first LEV, before gameplay
 	memset(octr, 0, sizeof(struct OnlineCTR));
-	// Clear the reserved diagnostic tail on every boot. It is outside OnlineCTR
-	// and therefore is not covered by the memset above; stale values otherwise
-	// make a previous launch look like the current one reached player creation.
-	*(volatile u_int*)0x8000C3F0 = 0;
-	*(volatile u_int*)0x8000C3F4 = 0;
-	*(volatile u_int*)0x8000C3F8 = 0;
+	// StateZero records the external module read result in the reserved tail.
+	// Preserve its size/destination fields until GClient observes the boot.
 	*(volatile u_int*)0x8000C3FC = 0;
 	octr->IsBootedPS1 = 1;
 	octr->ver_psx = GASMOXIAN_VER;
+	if (*(volatile u_int*)0x8000C3F0 != 0xB00700FF)
+		*(volatile u_int*)0x8000C3F0 = 0xB0070003;
 }
 
 // this runs after the end of MainInit_FinalizeInit,

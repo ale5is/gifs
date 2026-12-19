@@ -132,6 +132,26 @@ class Ps1LoadGuardTests(unittest.TestCase):
         main = (ROOT / "rebuild_PS1/main.c").read_text(encoding="utf-8")
         self.assertIn('#include "../decompile/General/MAIN/MainDB_GetClipSize.c"', main)
 
+    def test_gasmoxian_boot_wait_exposes_statezero_module_load_progress(self):
+        main = (ROOT / "decompile/General/MAIN/MainMain.c").read_text(encoding="utf-8")
+        hooks = (ROOT / "decompile/General/AltMods/Gasmoxian/hooks.c").read_text(encoding="utf-8")
+        client = (ROOT / "mods/Windows/Gasmoxian/Network_PC/GClient/GASMOX_CLIENT.cpp").read_text(encoding="utf-8")
+        self.assertIn("0xB0070001", main)
+        self.assertIn("0xB0070002", main)
+        self.assertIn("0xB00700FF", main)
+        self.assertIn("(u_int)ramSize <= GASMOXIAN_MODULE_MAX_SIZE", main)
+        self.assertIn("moduleLoad == (void*)GASMOXIAN_MODULE_BASE", main)
+        self.assertIn("for (;;) VSync(0);", main)
+        self.assertNotIn("DECOMP_CTR_ErrorScreen(0xFF, 0, 0)", main)
+        self.assertIn("GASMOXIAN_MAIN_DIAG(value) (*(volatile u_int*)0x8000C3F8", main)
+        self.assertIn("GASMOXIAN_BOOT_SIZE(value) (*(volatile u_int*)0x8000C3F4", main)
+        self.assertNotIn("GASMOXIAN_BOOT_DEST", main)
+        self.assertIn("0xB0070003", hooks)
+        self.assertIn("!= 0xB00700FF", hooks)
+        self.assertIn("pBuf + 0xC3F0", client)
+        self.assertIn("PS1 boot marker=0x%08X", client)
+        self.assertIn("fflush(stdout)", client)
+
     def test_stage_zero_calls_decompiled_xa_pause_request(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
         reference = REFERENCE_LOADER.read_text(encoding="utf-8")
@@ -288,11 +308,14 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertNotIn("char scratchpad[0x1000];", source)
         self.assertIn("_Static_assert(sizeof(struct ScratchpadStruct) == 0x20C);", collision_header)
 
-    def test_gasmoxian_loader_diagnostics_reset_and_encode_stage_and_queue_state(self):
+    def test_gasmoxian_loader_diagnostics_preserve_boot_result_and_encode_stage_state(self):
         hooks = (ROOT / "decompile/General/AltMods/Gasmoxian/hooks.c").read_text(encoding="utf-8")
+        main = (ROOT / "decompile/General/MAIN/MainMain.c").read_text(encoding="utf-8")
         loader = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
-        for offset in ("0x8000C3F0", "0x8000C3F4", "0x8000C3F8", "0x8000C3FC"):
-            self.assertIn(f"*(volatile u_int*){offset} = 0;", hooks)
+        self.assertIn("0xB0070003", hooks)
+        self.assertIn("*(volatile u_int*)0x8000C3FC = 0;", hooks)
+        self.assertIn("GASMOXIAN_BOOT_SIZE(0);", main)
+        self.assertIn("GASMOXIAN_MAIN_DIAG(0);", main)
         self.assertIn("(((u_int)loadingStage & 0xFF) << 16)", loader)
         self.assertIn("((u_int)sdata->load_inProgress & 0xFF) << 24", loader)
         self.assertIn("((u_int)sdata->XA_State & 0xFF) << 16", loader)
@@ -441,6 +464,9 @@ class Ps1LoadGuardTests(unittest.TestCase):
 
     def test_launcher_build_requires_ci_hash_manifest_and_bigfile_parity(self):
         source = (ROOT / "launcher/Build-GasmoxianBackup.ps1").read_text(encoding="utf-8")
+        self.assertIn("$moduleBaseAddress = [Convert]::ToInt64('80700000', 16)", source)
+        self.assertIn("$moduleReservedEndAddress = [Convert]::ToInt64('807A0000', 16)", source)
+        self.assertIn("$primEnd = $moduleReservedEndAddress + (2 * 0x1E000)", source)
         self.assertIn("$buildInfo.schema_version -ne 2", source)
         self.assertIn("$sectionManifest", source)
         self.assertIn("$hostManifest", source)
@@ -471,8 +497,10 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("module_file_overhang_size", workflow)
         self.assertIn('if [ "$module_file_size" -gt "$module_linked_memory_size" ]; then', workflow)
         self.assertIn('module_file_overhang_size=$((module_file_size - module_linked_memory_size))', workflow)
+        self.assertIn("$moduleBaseAddress = [Convert]::ToInt64('80700000', 16)", workflow)
+        self.assertIn("$moduleReservedEndAddress = [Convert]::ToInt64('807A0000', 16)", workflow)
         self.assertIn("$expectedModuleSize = [Math]::Max($moduleLinkedSize, $moduleFileSize)", workflow)
-        self.assertIn("$moduleReservedEnd -ne (0x80700000 + $moduleMemorySize)", workflow)
+        self.assertIn("$moduleReservedEnd -ne ($moduleBaseAddress + $moduleMemorySize)", workflow)
 
     def test_local_host_session_stops_orphaned_emulator_and_records_process_paths(self):
         start = (ROOT / "mods/Windows/Gasmoxian/Network_PC/Start-LocalHost.ps1").read_text(encoding="utf-8")
@@ -494,6 +522,9 @@ class Ps1LoadGuardTests(unittest.TestCase):
 
     def test_launcher_only_accepts_verified_build_and_stop_button_closes_session(self):
         source = (ROOT / "launcher/GasmoxianLauncher.ps1").read_text(encoding="utf-8")
+        self.assertIn("$moduleBaseAddress = [Convert]::ToInt64('80700000', 16)", source)
+        self.assertIn("$moduleReservedEndAddress = [Convert]::ToInt64('807A0000', 16)", source)
+        self.assertIn("$moduleReservedEnd -ne ($moduleBaseAddress + $result.moduleSize)", source)
         self.assertIn("function Get-VerifiedBuildResult", source)
         self.assertIn("originalBigfileEntriesPreserved", source)
         self.assertIn("$result.moduleMemory", source)

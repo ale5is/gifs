@@ -1913,6 +1913,8 @@ int main(int argc, char* argv[])
 
 	octr = (OnlineCTR*)&pBuf[0x8000C000 & 0xffffff];
 	octr->autoRetryJoinRoomIndex = -1;
+	volatile unsigned int* bootDiag = (volatile unsigned int*)(pBuf + 0xC3F0);
+	unsigned int lastBootDiag[4] = { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF };
 
 	// initialize enet
 	if (enet_initialize() != 0)
@@ -1923,10 +1925,27 @@ int main(int argc, char* argv[])
 	}
 
 	atexit(enet_deinitialize);
-	printf("Client: Waiting for the Gasmoxian binary to load...  ");
+	printf("Client: DuckStation RAM attached; waiting for PS1 boot...  ");
+	fflush(stdout);
 
 	while (1)
 	{
+		unsigned int bootMarker = bootDiag[0];
+		unsigned int moduleBytes = bootDiag[1];
+		unsigned int mainState = bootDiag[2];
+		unsigned int driverState = bootDiag[3];
+		if ((bootMarker != lastBootDiag[0]) || (moduleBytes != lastBootDiag[1]) ||
+			(mainState != lastBootDiag[2]) || (driverState != lastBootDiag[3]))
+		{
+			printf("\nPS1 boot marker=0x%08X, moduleBytes=%u, mainState=0x%08X, driver=0x%08X\n",
+				bootMarker, moduleBytes, mainState, driverState);
+			fflush(stdout);
+			lastBootDiag[0] = bootMarker;
+			lastBootDiag[1] = moduleBytes;
+			lastBootDiag[2] = mainState;
+			lastBootDiag[3] = driverState;
+		}
+
 		// To do: Check for PS1 system clock tick then run the client update
 
 		//technechally windowsClientSync just needs to *change* every frame.
@@ -1983,12 +2002,28 @@ int gGT_timer = 0;
 void FrameStall()
 {
 	static bool startupWakeUsed = false;
+	static DWORD nextStartupDiagLog = 0;
 
 	// Wait for the next PS1 frame, but do not deadlock if GClient was
 	// attached as soon as DuckStation created its mapping. That mapping can
 	// exist before the Gasmoxian PS1 module has finished booting.
 	while (octr->readyToSend == 0)
 	{
+		if (octr->IsBootedPS1 == 0)
+		{
+			DWORD now = GetTickCount();
+			if (nextStartupDiagLog == 0 || now >= nextStartupDiagLog)
+			{
+				volatile unsigned int* bootDiag = (volatile unsigned int*)(pBuf + 0xC3F0);
+				printf(
+					"Client: waiting for PS1 module; boot=0x%08X size=%u mainState=0x%08X version=%u state=%u\n",
+					bootDiag[0], bootDiag[1], bootDiag[2], octr->ver_psx, octr->CurrState
+				);
+				fflush(stdout);
+				nextStartupDiagLog = now + 5000;
+			}
+		}
+
 		if (
 			!startupWakeUsed &&
 			(octr->CurrState <= LAUNCH_PICK_SERVER) &&

@@ -66,7 +66,7 @@ La muestra pública CTR-ModSDK PS1_TrackROM reutiliza overlays 221/222 junto con
 
 ## Loader y memoria PS1
 
-GASMODSC.BIN se carga como módulo externo en 0x80700000. MEMPACK queda limitado a esa dirección para no sobrescribir el módulo. CI calcula el footprint de memoria desde __mod_end en mod.elf, incluyendo BSS/padding, y lo limita a 0xA0000; no se fía solo del tamaño del BIN. Dos buffers PrimMem externos de 0x1E000 bytes viven desde 0x807A0000 hasta 0x807DC000 y se reserva 0x24000 para stack. El build debe fallar si hay solapamiento.
+GASMODSC.BIN se carga como módulo externo en 0x80700000. MEMPACK queda limitado a esa dirección para no sobrescribir el módulo. CI calcula el tamaño enlazado desde __mod_end, lo compara con el tamaño real del BIN y reserva el máximo de ambos (incluyendo BSS y cualquier cola del BIN); la reserva debe caber en 0xA0000. Dos buffers PrimMem externos de 0x1E000 bytes viven desde 0x807A0000 hasta 0x807DC000 y se reserva 0x24000 para stack. El build debe fallar si hay solapamiento.
 
 - Stage 0 configura buffers PrimMem e inicializa JIT pools temprano para cutscenes, arena y créditos.
 - Las carreras inicializan JIT pools después del LEV, en stage 7.

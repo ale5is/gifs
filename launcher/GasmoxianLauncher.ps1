@@ -65,6 +65,8 @@ function Get-VerifiedBuildResult {
         throw 'El registro no demuestra el mapa de memoria y la paridad BIGFILE requeridos.'
     }
     $moduleMemory = $result.moduleMemory
+    $moduleBaseAddress = [Convert]::ToInt64('80700000', 16)
+    $moduleReservedEndAddress = [Convert]::ToInt64('807A0000', 16)
     $moduleEnd = [Convert]::ToInt64(([string]$moduleMemory.module_end).Substring(2), 16)
     $moduleReservedEnd = [Convert]::ToInt64(([string]$moduleMemory.module_reserved_end).Substring(2), 16)
     if ($moduleMemory.module_base -ne '0x80700000' -or
@@ -73,8 +75,8 @@ function Get-VerifiedBuildResult {
         $moduleMemory.module_file_size -ne $result.moduleFileSize -or
         $moduleMemory.module_bss_and_padding_size -ne $result.moduleBssAndPaddingSize -or
         $moduleMemory.module_file_overhang_size -ne $result.moduleFileOverhangSize -or
-        $moduleEnd -ne (0x80700000 + $result.moduleLinkedSize) -or
-        $moduleReservedEnd -ne (0x80700000 + $result.moduleSize) -or $moduleReservedEnd -gt 0x807A0000) {
+        $moduleEnd -ne ($moduleBaseAddress + $result.moduleLinkedSize) -or
+        $moduleReservedEnd -ne ($moduleBaseAddress + $result.moduleSize) -or $moduleReservedEnd -gt $moduleReservedEndAddress) {
         throw 'El linker footprint registrado para GASMODSC no coincide con el resultado.'
     }
     if ($result.lgpPatchSha256 -ne 'A26B20D8A93518A2A32112B5B8120DCBE3AE19B97F4D29E94111402D5617448D' -or

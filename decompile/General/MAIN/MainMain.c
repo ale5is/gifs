@@ -3,7 +3,9 @@
 #ifdef USE_GASMOXIAN
 #include "../AltMods/Gasmoxian/global.h"
 #include "../AltMods/Gasmoxian/custom_tracks.h"
-#define GASMOXIAN_MAIN_DIAG(value) (*(volatile u_int*)0x8000C3F4 = (u_int)(value))
+#define GASMOXIAN_MAIN_DIAG(value) (*(volatile u_int*)0x8000C3F8 = (u_int)(value))
+#define GASMOXIAN_BOOT_DIAG(value) (*(volatile u_int*)0x8000C3F0 = (u_int)(value))
+#define GASMOXIAN_BOOT_SIZE(value) (*(volatile u_int*)0x8000C3F4 = (u_int)(value))
 #endif
 
 void StateZero();
@@ -655,7 +657,8 @@ void StateZero()
 	
 	#ifdef USE_GASMOXIAN
 	//this is filled with the size of our gasmods.bin later
-	int ramSize;
+	int ramSize = 0;
+	void* moduleLoad;
 	sdata->unused_8008d700 = 10;
 	gGT->gameMode2 |= LNG_CHANGE;
 	#endif
@@ -705,9 +708,27 @@ void StateZero()
 	
 	#ifdef USE_GASMOXIAN
 	//load mods from an external file to avoid byte budget
-	DECOMP_LOAD_ReadFile_NoCallback("\\GASMODSC.BIN;1", (void*)(MEMPACK_SIZE ADD_PSX_ADDRESS), &ramSize);
-	void octr_entryHook();
-	octr_entryHook();
+	// Keep a boot marker outside OnlineCTR so GClient can distinguish a
+	// missing StateZero call, a stalled/failed CD read, and a completed hook.
+	GASMOXIAN_BOOT_DIAG(0xB0070001);
+	GASMOXIAN_BOOT_SIZE(0);
+	GASMOXIAN_MAIN_DIAG(0);
+	moduleLoad = DECOMP_LOAD_ReadFile_NoCallback("\\GASMODSC.BIN;1", (void*)(MEMPACK_SIZE ADD_PSX_ADDRESS), &ramSize);
+	GASMOXIAN_BOOT_SIZE(ramSize);
+	if ((moduleLoad == (void*)GASMOXIAN_MODULE_BASE) &&
+		(ramSize > 0) && ((u_int)ramSize <= GASMOXIAN_MODULE_MAX_SIZE))
+	{
+		GASMOXIAN_BOOT_DIAG(0xB0070002);
+		void octr_entryHook();
+		octr_entryHook();
+	}
+	else
+	{
+		GASMOXIAN_BOOT_DIAG(0xB00700FF);
+		// gGT/frontBuffer are not initialized yet, so CTR_ErrorScreen is not
+		// safe here. Park the PS1 loop while GClient reports the boot marker.
+		for (;;) VSync(0);
+	}
 	#endif
 	
 
