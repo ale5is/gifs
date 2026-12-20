@@ -1973,3 +1973,4 @@ HandleMirrorMode(ot, USE_MIRROR);
 void __attribute__ ((section (".end"))) Mods7_EndOfFile()
 {
 	// leave empty
+}
