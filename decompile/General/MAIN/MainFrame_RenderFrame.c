@@ -8,13 +8,13 @@
 #if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 #define GASMOXIAN_RENDER_DIAG(value) (*(volatile u_int*)0x8000C3F8 = (u_int)(value))
 #define GASMOXIAN_CAPTURE_IRQ_STATE() do { \
-	u_int cp0Status; \
-	asm volatile("mfc0 %0, $12" : "=r"(cp0Status)); \
 	*(volatile u_int*)0x8000C3E0 = \
 		((u_int)*(volatile u_short*)0x1f801070) | \
 		(((u_int)*(volatile u_short*)0x1f801074) << 16); \
-	*(volatile u_int*)0x8000C3E4 = cp0Status; \
-	*(volatile u_int*)0x8000C3E8 = *(volatile u_int*)0x1F801814; \
+	*(volatile u_int*)0x8000C3E4 = \
+		((u_int)*(volatile u_short*)0x1f801110) | \
+		(((u_int)*(volatile u_short*)0x1f801114) << 16); \
+	*(volatile u_int*)0x8000C3E8 = *(volatile u_int*)0x8008c754; \
 } while(0)
 #else
 #define GASMOXIAN_RENDER_DIAG(value) ((void)0)
@@ -224,7 +224,8 @@ void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem*
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 	// Keep SPU channel updates out of the PsyQ VBlank callback, where
 	// interrupts are masked. Run the audio tick on the main thread instead.
-	DECOMP_howl_PlayAudio_Update();
+	for (int audioTick = 0; audioTick < FPS_HALF(2); audioTick++)
+		DECOMP_howl_PlayAudio_Update();
 	// Audio/library code may reset the single PsyQ VSync callback slot.
 	// Reassert the game callback before entering the frame's VSync wait.
 	VSyncCallback(DECOMP_MainDrawCb_Vsync);
@@ -1806,10 +1807,18 @@ void RenderVSYNC(struct GameTracker* gGT)
 	#ifdef USE_GASMOXIAN
 	int boolFirstFrame = 1;
 	#endif
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+	u_int diagPollCounter = 0;
+	#endif
 
 	while(1)
 	{
 		GASMOXIAN_RENDER_DIAG(0x30000021);
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+		// Sample PsyQ's HSync timer and VSync counter while the wait is stalled.
+		if ((++diagPollCounter & 0xffff) == 0)
+			GASMOXIAN_CAPTURE_IRQ_STATE();
+	#endif
 
 #ifdef REBUILD_PC
 		// must be called in the loop,

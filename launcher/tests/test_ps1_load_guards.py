@@ -416,19 +416,22 @@ class Ps1LoadGuardTests(unittest.TestCase):
         audio_tick = frame.index("DECOMP_howl_PlayAudio_Update();")
         callback_rearm = frame.index("VSyncCallback(DECOMP_MainDrawCb_Vsync);")
         render_wait = frame.index("RenderVSYNC(gGT);")
+        self.assertIn("audioTick < FPS_HALF(2)", frame)
         self.assertLess(audio_tick, callback_rearm)
         self.assertLess(callback_rearm, render_wait)
 
-    def test_gasmoxian_render_vsync_diagnostics_capture_irq_and_gpu_state(self):
+    def test_gasmoxian_render_vsync_diagnostics_capture_irq_and_psx_timers(self):
         source = (ROOT / "decompile/General/MAIN/MainFrame_RenderFrame.c").read_text(encoding="utf-8")
         capture = source[source.index("#define GASMOXIAN_CAPTURE_IRQ_STATE()"):source.index("#else", source.index("#define GASMOXIAN_CAPTURE_IRQ_STATE()"))]
-        self.assertIn('asm volatile("mfc0 %0, $12"', capture)
         self.assertIn("0x1f801070", capture)
         self.assertIn("0x1f801074", capture)
-        self.assertIn("0x1F801814", capture)
+        self.assertIn("0x1f801110", capture)
+        self.assertIn("0x1f801114", capture)
+        self.assertIn("0x8008c754", capture)
         self.assertIn("GASMOXIAN_CAPTURE_IRQ_STATE();", source)
         self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000021);", source)
         self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000023);", source)
+        self.assertIn("diagPollCounter & 0xffff", source)
 
     def test_gasmoxian_ps1_howl_sector_chains_complete_asynchronously(self):
         source = (ROOT / "decompile/General/LOAD/LOAD_A27_HowlSectorChainStart.c").read_text(encoding="utf-8")
