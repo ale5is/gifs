@@ -463,6 +463,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
     def test_gasmoxian_init_hook_diagnostics_split_thread_and_camera(self):
         hooks = (ROOT / "decompile/General/AltMods/Gasmoxian/hooks.c").read_text(encoding="utf-8")
         header = (ROOT / "decompile/General/AltMods/Gasmoxian/global.h").read_text(encoding="utf-8")
+        thread = (ROOT / "decompile/General/AltMods/Gasmoxian/thread.c").read_text(encoding="utf-8")
         init_hook = hooks.split("void octr_initHook()", 1)[1].split("bool HasRaceEnded()", 1)[0]
         markers = ("0x22000001", "0x22000002", "0x22000003", "0x22000004", "0x22000005")
         for marker in markers:
@@ -474,6 +475,9 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertLess(init_hook.index("DECOMP_PROC_BirthWithObject"), init_hook.index("0x22000002"))
         self.assertLess(init_hook.index("0x22000002"), init_hook.index("DECOMP_CAM_StartOfRace"))
         self.assertLess(init_hook.index("DECOMP_CAM_StartOfRace"), init_hook.index("0x22000004"))
+        self.assertIn("pauseThread != 0", init_hook)
+        self.assertIn("GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID) && gGT->levelID != LOBBY_LEVEL_ID", init_hook)
+        self.assertIn("octr->initHookDiag |= 0x10000000;", thread)
 
     def test_ps1_gasmoxian_lobby_skips_pc_only_skybox_layout(self):
         source = (ROOT / "decompile/General/AltMods/Gasmoxian/Gasmods.c").read_text(encoding="utf-8")
