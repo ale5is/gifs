@@ -326,7 +326,7 @@ $btnPlay = Add-Button $tabPlay 'INICIAR CARRERA' 390 304 180
 $btnPlay.BackColor = [System.Drawing.Color]::FromArgb(32, 105, 165)
 $btnPlay.ForeColor = [System.Drawing.Color]::White
 $btnPlay.FlatAppearance.BorderSize = 0
-$btnStop = Add-Button $tabPlay 'Detener sesion' 583 304 125
+$btnStop = Add-Button $tabPlay 'Detener sesión' 583 304 125
 $btnStop.Enabled = Test-Path -LiteralPath (Join-Path (Get-HostDirectory) 'local-server.pid')
 $btnHostLog = Add-Button $tabPlay 'Log de conexion' 640 344 132
 $btnHostLog.Add_Click({
