@@ -1814,7 +1814,8 @@ void RenderVSYNC(struct GameTracker* gGT)
 			vblankPendingCount++;
 		  *(volatile u_int*)0x8000C3C8 = irqCause;
 		  *(volatile u_int*)0x8000C3CC = irqStatus;
-		  *(volatile u_int*)0x8000C3E4 = vblankPendingCount; }
+		  *(volatile u_int*)0x8000C3E4 = vblankPendingCount;
+		  *(volatile u_int*)0x8000C3E8 = *(volatile u_int*)0x1f801814; }
 	#endif
 		GASMOXIAN_FLIP_DIAG(0x32000010);
 #ifdef REBUILD_PC
