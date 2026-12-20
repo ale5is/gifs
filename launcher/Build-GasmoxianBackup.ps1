@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 12797)
-Total output lines: 772
-
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$InputPath,
@@ -326,7 +323,165 @@ function Ensure-CtrTools([string]$GameRoot) {
     if (-not (Test-Path -LiteralPath (Join-Path $source 'bigtool.exe'))) { throw 'El paquete CTR-tools descargado no contiene bigtool.exe.' }
     if (Test-Path -LiteralPath $toolsDirectory) { Remove-Item -LiteralPath $toolsDirectory -Recurse -Force }
     New-Item -ItemType Directory -Path $toolsDirectory -Force | Out-Null
-    Copy-Item -Path (Join-Path $source '*') -Destinati…2797 tokens truncated…) -or
+    Copy-Item -Path (Join-Path $source '*') -Destination $toolsDirectory -Recurse -Force
+    Set-Content -LiteralPath $marker -Value $hash -Encoding ASCII
+    Write-Log 'CTR-tools r14 instalado y verificado.'
+}
+
+function Copy-ProjectSource([string]$Source, [string]$Destination) {
+    New-Item -ItemType Directory -Path $Destination -Force | Out-Null
+    $excludeDirs = @('.git', '.github', 'externals', 'build', 'debug', 'backup', 'packages', 'x64')
+    $excludeFiles = @('*.exe', '*.dll', '*.pdb', '*.lib', '*.o', '*.dep', '*.iso', '*.cue', '*.bin', '*.log')
+    $args = @($Source, $Destination, '/E', '/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+    if ($excludeDirs.Count -gt 0) { $args += '/XD'; $args += $excludeDirs }
+    if ($excludeFiles.Count -gt 0) { $args += '/XF'; $args += $excludeFiles }
+    & robocopy.exe @args | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "No se pudo preparar la copia de trabajo (robocopy $LASTEXITCODE)." }
+}
+
+try {
+    Write-Log '=== CTR Gasmoxian: inicio del parcheado ==='
+    $resolvedInput = (Resolve-Path -LiteralPath $InputPath).Path
+    if (-not (Test-Path -LiteralPath $resolvedInput -PathType Leaf)) { throw 'El archivo seleccionado no existe.' }
+    $extension = [IO.Path]::GetExtension($resolvedInput).ToLowerInvariant()
+    $cuePath = $null
+    $binPath = $null
+    if ($extension -eq '.cue') {
+        $cuePath = $resolvedInput
+        $cueText = Get-Content -LiteralPath $cuePath -Raw
+        $fileLines = [regex]::Matches($cueText, '(?im)^\s*FILE\s+"?([^"\r\n]+)"?\s+\w+')
+        $fileNames = @($fileLines | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+        if ($fileNames.Count -ne 1) { throw 'El CUE debe referenciar un único archivo BIN. Los CUE multipista con varios BIN todavía no están admitidos.' }
+        $binPath = Join-Path (Split-Path -Parent $cuePath) $fileNames[0]
+        if (-not (Test-Path -LiteralPath $binPath -PathType Leaf)) { throw "El BIN referenciado por el CUE no existe: $binPath" }
+    } elseif ($extension -eq '.bin') {
+        $binPath = $resolvedInput
+        $candidateCue = [IO.Path]::ChangeExtension($resolvedInput, '.cue')
+        if (Test-Path -LiteralPath $candidateCue -PathType Leaf) {
+            $cuePath = $candidateCue
+            $cueText = Get-Content -LiteralPath $cuePath -Raw
+            $fileLines = [regex]::Matches($cueText, '(?im)^\s*FILE\s+"?([^"\r\n]+)"?\s+\w+')
+            $fileNames = @($fileLines | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+            if ($fileNames.Count -ne 1) { throw 'El CUE debe referenciar un único archivo BIN. Los CUE multipista con varios BIN todavía no están admitidos.' }
+            $cueBin = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $cuePath) $fileNames[0]))
+            if (-not [string]::Equals($cueBin, [IO.Path]::GetFullPath($binPath), [StringComparison]::OrdinalIgnoreCase)) {
+                throw 'El CUE compañero no referencia el BIN que seleccionaste.'
+            }
+        }
+    } else {
+        throw 'Formato no admitido. Seleccioná el archivo BIN o su CUE correspondiente; no selecciones ISO.'
+    }
+
+    $inputInfo = Get-Item -LiteralPath $binPath
+    if ($inputInfo.Length -lt 100MB -or $inputInfo.Length -gt 900MB) { throw "El BIN no parece una imagen completa de CTR (tamaño: $($inputInfo.Length) bytes)." }
+    $originalHash = (Get-FileHash -LiteralPath $binPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    Write-Log "Respaldo seleccionado: $binPath"
+    Write-Log "Tamaño: $($inputInfo.Length) bytes; SHA256: $originalHash"
+
+    if (Test-Path -LiteralPath (Join-Path $script:AppRoot 'Project\config.json')) { $projectSource = Join-Path $script:AppRoot 'Project' }
+    elseif (Test-Path -LiteralPath (Join-Path $script:AppRoot 'config.json')) { $projectSource = $script:AppRoot }
+    else { throw 'No se encontró el proyecto CTR dentro del paquete del launcher.' }
+
+    $appRoot = $script:AppRoot
+    $toolchainRoot = Ensure-Toolchain $appRoot
+    $mkpsxisoExe = Ensure-Mkpsxiso
+    Configure-Mkpsxiso $toolchainRoot
+    $pythonExe = Ensure-Python
+    $builder = Join-Path $toolchainRoot 'tools\mod-builder\main.py'
+    $builderDirectory = Split-Path -Parent $builder
+    $pythonPth = Join-Path (Split-Path -Parent $pythonExe) 'python312._pth'
+    $pthLines = @(Get-Content -LiteralPath $pythonPth)
+    if (-not ($pthLines | Where-Object { [string]::Equals($_.Trim(), $builderDirectory, [StringComparison]::OrdinalIgnoreCase) })) {
+        $pthLines = @($pthLines | Where-Object { $_ -ne 'import site' }) + @($builderDirectory) + @('import site')
+        Set-Content -LiteralPath $pythonPth -Value $pthLines -Encoding ASCII
+        Write-Log 'Ruta de módulos locales del constructor agregada al runtime Python portable.'
+    }
+    $workspaceRoot = Join-Path $StateRoot 'Workspace'
+    if (Test-Path -LiteralPath $workspaceRoot) { Remove-Item -LiteralPath $workspaceRoot -Recurse -Force }
+    $gameRoot = Join-Path $toolchainRoot 'games\CrashTeamRacing'
+    if (Test-Path -LiteralPath $gameRoot) { Remove-Item -LiteralPath $gameRoot -Recurse -Force }
+    Write-Log 'Preparando una copia aislada del proyecto…'
+    Copy-ProjectSource $projectSource $gameRoot
+
+    $packagedCtrTools = Join-Path $projectSource 'plugins\ctr-tools'
+    $packagedCtrToolsMarker = Join-Path $packagedCtrTools 'launcher-source-sha256.txt'
+    if (Test-Path -LiteralPath $packagedCtrToolsMarker) {
+        $packagedHash = (Get-Content -LiteralPath $packagedCtrToolsMarker -Raw).Trim().ToUpperInvariant()
+        if ($packagedHash -eq 'E4FA5DB31E61883823BEB55250BF2D59BA3EF7F70062977EC6C37CFA0158FAE9') {
+            $ctrToolsDestination = Join-Path $gameRoot 'plugins\ctr-tools'
+            New-Item -ItemType Directory -Path $ctrToolsDestination -Force | Out-Null
+            Copy-Item -Path (Join-Path $packagedCtrTools '*') -Destination $ctrToolsDestination -Recurse -Force
+        }
+    }
+
+    $settingsPath = Join-Path $toolchainRoot 'games\settings.json'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $settingsPath) -Force | Out-Null
+    '{"redux":{"port":8080,"path":""},"nops":{"comport":"COM5","mode":"fast"}}' | Set-Content -LiteralPath $settingsPath -Encoding ASCII
+
+    $sectionsSource = Join-Path $projectSource 'rebuild_PS1\output'
+    $sectionsDestination = Join-Path $gameRoot 'rebuild_PS1\output'
+    New-Item -ItemType Directory -Path $sectionsDestination -Force | Out-Null
+    $requiredSections = @('psyq_startc.bin','mainc.bin','GASMODSC.bin','return1c.bin','return3c.bin','disableQueueLevInstc.bin','battle_hookUpdates.bin','battle_hookInits.bin','battle_runtimec.bin','zGlobal_DATAc.bin','zGlobal_SDATAc.bin','R230c.bin','D230c.bin','R232c.bin','D232c.bin')
+    $buildInfoPath = Join-Path $script:AppRoot 'build-info.json'
+    if (-not (Test-Path -LiteralPath $buildInfoPath -PathType Leaf)) {
+        throw 'El paquete no contiene build-info.json. Descargá el launcher completo más reciente de GitHub Actions.'
+    }
+    $buildInfo = Get-Content -LiteralPath $buildInfoPath -Raw | ConvertFrom-Json
+    if ($buildInfo.schema_version -ne 2 -or [string]::IsNullOrWhiteSpace([string]$buildInfo.project_commit) -or [string]::IsNullOrWhiteSpace([string]$buildInfo.workflow_run)) {
+        throw 'El manifiesto del launcher es antiguo o incompleto; se exige schema_version 2 con commit y workflow_run.'
+    }
+    if ($buildInfo.ctr_tools_version -ne 'r14' -or $buildInfo.ctr_tools_sha256 -ne 'E4FA5DB31E61883823BEB55250BF2D59BA3EF7F70062977EC6C37CFA0158FAE9') {
+        throw 'El paquete no contiene el CTR-tools r14 fijado por SHA256.'
+    }
+    if ($buildInfo.required_sections.Count -ne $requiredSections.Count) { throw 'La lista de segmentos del manifiesto no coincide con buildList.txt.' }
+    for ($index = 0; $index -lt $requiredSections.Count; $index++) {
+        if (-not [string]::Equals([string]$buildInfo.required_sections[$index], $requiredSections[$index], [StringComparison]::OrdinalIgnoreCase)) {
+            throw "El orden/lista de segmentos del manifiesto no coincide en el índice $index."
+        }
+    }
+    $memory = $buildInfo.memory_layout
+    if ($memory.mempack_end -ne '0x80700000' -or $memory.module_base -ne '0x80700000' -or
+        $memory.module_max_size -ne '0x000A0000' -or $memory.primmem_base -ne '0x807A0000' -or
+        $memory.primmem_size -ne '0x0001E000' -or $memory.primmem_buffers -ne 2 -or
+        $memory.stack_guard -ne '0x00024000') {
+        throw 'El mapa de memoria del paquete no coincide con las reservas del módulo y PrimMem.'
+    }
+    $sectionManifest = @($buildInfo.section_manifest)
+    if ($sectionManifest.Count -ne $requiredSections.Count) { throw 'El manifiesto SHA256 no contiene todos los segmentos PS1.' }
+
+    foreach ($section in $requiredSections) {
+        $sourceFile = Join-Path $sectionsSource $section
+        if (-not (Test-Path -LiteralPath $sourceFile -PathType Leaf)) { throw "Falta el segmento compilado $section. Usá el paquete launcher completo generado por Actions." }
+        $manifestEntry = $sectionManifest | Where-Object { [string]::Equals([string]$_.name, $section, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+        if ($null -eq $manifestEntry) { throw "El manifiesto no contiene el segmento $section." }
+        $sourceInfo = Get-Item -LiteralPath $sourceFile
+        $sourceHash = (Get-FileHash -LiteralPath $sourceFile -Algorithm SHA256).Hash.ToUpperInvariant()
+        if ($sourceInfo.Length -le 0 -or $sourceInfo.Length -ne [long]$manifestEntry.size -or $sourceHash -ne [string]$manifestEntry.sha256) {
+            throw "El segmento $section no coincide con el manifiesto de la compilación CI (size/hash)."
+        }
+        Copy-Item -LiteralPath $sourceFile -Destination (Join-Path $sectionsDestination $section) -Force
+    }
+    $modulePath = Join-Path $sectionsDestination 'GASMODSC.bin'
+    $moduleFileSize = (Get-Item -LiteralPath $modulePath).Length
+    $moduleMemory = $buildInfo.module_memory
+    $moduleBaseAddress = [Convert]::ToInt64('80700000', 16)
+    $moduleReservedEndAddress = [Convert]::ToInt64('807A0000', 16)
+    $ramEndAddress = [Convert]::ToInt64('80800000', 16)
+    $moduleSize = [long]$moduleMemory.module_memory_size
+    $moduleLinkedSize = [long]$moduleMemory.module_linked_memory_size
+    $moduleEnd = [Convert]::ToInt64(([string]$moduleMemory.module_end).Substring(2), 16)
+    $moduleReservedEnd = [Convert]::ToInt64(([string]$moduleMemory.module_reserved_end).Substring(2), 16)
+    $expectedModuleSize = [Math]::Max($moduleLinkedSize, $moduleFileSize)
+    $expectedBssSize = [Math]::Max(0, $moduleLinkedSize - $moduleFileSize)
+    $expectedFileOverhang = [Math]::Max(0, $moduleFileSize - $moduleLinkedSize)
+    if ($moduleMemory.module_base -ne '0x80700000' -or
+        [long]$moduleMemory.module_file_size -ne $moduleFileSize -or
+        $moduleLinkedSize -le 0 -or
+        $moduleSize -ne $expectedModuleSize -or $moduleSize -gt 0xA0000 -or
+        [long]$moduleMemory.module_bss_and_padding_size -ne $expectedBssSize -or
+        [long]$moduleMemory.module_file_overhang_size -ne $expectedFileOverhang -or
+        $moduleEnd -ne ($moduleBaseAddress + $moduleLinkedSize) -or
+        $moduleReservedEnd -ne ($moduleBaseAddress + $moduleSize) -or
         $moduleReservedEnd -gt $moduleReservedEndAddress) {
         throw "GASMODSC.BIN file/memory footprint ($moduleFileSize/$moduleSize bytes) no coincide con el linker map o invade PrimMem."
     }
