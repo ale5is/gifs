@@ -1,0 +1,1120 @@
+{
+  "schema_version": 1,
+  "profile_id": "ctr-ntsc-u-newupdate",
+  "target_profile_id": "gasmoxian-lgp-612",
+  "game_id": "SCUS-94426",
+  "source_bigfile_entry_count": 608,
+  "mapping": {
+    "slot_basis": "zero-based BIGFILE entry index for LEV; VRM is the preceding entry",
+    "slot_stride": 8,
+    "slot_entry": "VRM entry immediately precedes the matching LEV entry",
+    "track_id_mapping": "candidate logical index 0..18; exact runtime mapping not yet tested",
+    "name_mapping": "inferred from ordered 19-name string table in GASMODSC.BIN",
+    "normalization": "raw extracted BIGFILE entries; not trimmed by CTR-native cutter",
+    "runtime_verified": false
+  },
+  "tracks": [
+    {
+      "track_id": "lrpg2-00",
+      "logical_track_index_candidate": 0,
+      "display_name": "NEON PARADISE",
+      "bigfile_entry_index_0based": 1,
+      "vrm_entry_index_0based": 0,
+      "game_level_id": 0,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/proto8/1P/data.lev",
+        "vrm": "levels/tracks/proto8/1P/data.vrm"
+      },
+      "lev": {
+        "size": 551532,
+        "sha256": "2f5e3a1ea9ae319b3158f075c519b144ad480a85f27b2db1bd5ca6e041e0d6cb",
+        "base_size": 551532,
+        "base_sha256": "e88732cbc1c776e9d4e5f20e3d4aecbfb797b5c9652eaa3fdc78cfdf1f52c9c5",
+        "package_path": "tracks/00-neon-paradise/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "1ece6ef9820aeef527c4803c7bbe10232d9fca9791c6d73a2182f0395c0fa8f5",
+        "base_size": 458808,
+        "base_sha256": "17e85a7b561fb2d5574c82152c49e0e79e7a57da09a19eb0cd94439e2382df46",
+        "package_path": "tracks/00-neon-paradise/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 12742,
+        "quad_blocks": 2347,
+        "vis_nodes": 373,
+        "pickups": 20,
+        "water_animations": 0,
+        "restart_points": 121,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/proto8/1P/data.vrm and levels/tracks/proto8/1P/data.lev.",
+        "The audited 1-based VRM slot is 1; its immediately following 0-based LEV entry is 1.",
+        "Logical track index/game-level candidate 0 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-01",
+      "logical_track_index_candidate": 1,
+      "display_name": "CHASQUI RALLY",
+      "bigfile_entry_index_0based": 9,
+      "vrm_entry_index_0based": 8,
+      "game_level_id": 1,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/proto9/1P/data.lev",
+        "vrm": "levels/tracks/proto9/1P/data.vrm"
+      },
+      "lev": {
+        "size": 1347988,
+        "sha256": "f695453f8b9c85a1412cef2f4672030f1bc3a70f0167bf06e7b71c76b4d51cd9",
+        "base_size": 699128,
+        "base_sha256": "be03d2879d70080a17221a681db3b2ac7289d32a5430a8e2249d94a8f6145bc8",
+        "package_path": "tracks/01-chasqui-rally/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "77b54645c238160a1aecf2ddab2e3214df7b7b4d78387e121096de7d00ff9c06",
+        "base_size": 458808,
+        "base_sha256": "2381f696fba1bf69d4014307fe836107b5a3f40f9eab18b50f9f36c5316e9858",
+        "package_path": "tracks/01-chasqui-rally/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 10830,
+        "quad_blocks": 1420,
+        "vis_nodes": 499,
+        "pickups": 39,
+        "water_animations": 0,
+        "restart_points": 75,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/proto9/1P/data.vrm and levels/tracks/proto9/1P/data.lev.",
+        "The audited 1-based VRM slot is 9; its immediately following 0-based LEV entry is 9.",
+        "Logical track index/game-level candidate 1 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-02",
+      "logical_track_index_candidate": 2,
+      "display_name": "COUNTRY SPEEDWAY",
+      "bigfile_entry_index_0based": 17,
+      "vrm_entry_index_0based": 16,
+      "game_level_id": 2,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/desert2/1P/data.lev",
+        "vrm": "levels/tracks/desert2/1P/data.vrm"
+      },
+      "lev": {
+        "size": 862232,
+        "sha256": "afe36db1745f65290c551090515bd742d1ecb0e84d97d7267ae330be9d3160e9",
+        "base_size": 716656,
+        "base_sha256": "632a51fd42bbde6e2d00c956eff1bf1c23065e71b25a158d9333c39030c88636",
+        "package_path": "tracks/02-country-speedway/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "a92d42b78e2e3d4eabf91865f30cc1286628eef239a4c4959f33ad72230e17fa",
+        "base_size": 458808,
+        "base_sha256": "b2e1f2f9f46aaacdab42d17b767d038e9628f9e5a5808a9a268f8b098212b54a",
+        "package_path": "tracks/02-country-speedway/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 12741,
+        "quad_blocks": 2584,
+        "vis_nodes": 309,
+        "pickups": 75,
+        "water_animations": 0,
+        "restart_points": 130,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/desert2/1P/data.vrm and levels/tracks/desert2/1P/data.lev.",
+        "The audited 1-based VRM slot is 17; its immediately following 0-based LEV entry is 17.",
+        "Logical track index/game-level candidate 2 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-03",
+      "logical_track_index_candidate": 3,
+      "display_name": "MARIO CIRCUIT 1",
+      "bigfile_entry_index_0based": 25,
+      "vrm_entry_index_0based": 24,
+      "game_level_id": 3,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/island1/1P/data.lev",
+        "vrm": "levels/tracks/island1/1P/data.vrm"
+      },
+      "lev": {
+        "size": 1050392,
+        "sha256": "b5da2e48e3ce875b236ff9a9dd48af80dc51ece7135ffc68cd36cc9ca05b5e03",
+        "base_size": 766928,
+        "base_sha256": "f6fb070b1a706389f882f4c337c5c7e49a45b705a3469afe67f8ba1eeba71330",
+        "package_path": "tracks/03-mario-circuit-1/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "7a172456dfdca41284da21fd3f82ba27b5014f773e2a960d6b1bfb76e1b652d0",
+        "base_size": 458808,
+        "base_sha256": "ab798b82c339e1e10d21fd0b67034311056f7da5013b85b46d2e3dfad7af8aa5",
+        "package_path": "tracks/03-mario-circuit-1/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 28395,
+        "quad_blocks": 3321,
+        "vis_nodes": 343,
+        "pickups": 33,
+        "water_animations": 0,
+        "restart_points": 132,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/island1/1P/data.vrm and levels/tracks/island1/1P/data.lev.",
+        "The audited 1-based VRM slot is 25; its immediately following 0-based LEV entry is 25.",
+        "Logical track index/game-level candidate 3 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-04",
+      "logical_track_index_candidate": 4,
+      "display_name": "DIWALI",
+      "bigfile_entry_index_0based": 33,
+      "vrm_entry_index_0based": 32,
+      "game_level_id": 4,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/temple1/1P/data.lev",
+        "vrm": "levels/tracks/temple1/1P/data.vrm"
+      },
+      "lev": {
+        "size": 854588,
+        "sha256": "a26fccd9b84913bf8fadd5f37fe318a033e111ccccb7aa6db9af337076a7ed74",
+        "base_size": 726684,
+        "base_sha256": "0fa107714652526b004ea373bb198bf01bd58886116ba7448d934b16d8238df3",
+        "package_path": "tracks/04-diwali/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "ab330df49cf30b825502fab61bdada4fa0f32456a41d45b077aff8e181ad32ee",
+        "base_size": 458808,
+        "base_sha256": "2ef5915f3b55404f71e83c37d4aadec534ea987c93cf472ac608625608b779de",
+        "package_path": "tracks/04-diwali/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 18407,
+        "quad_blocks": 3312,
+        "vis_nodes": 419,
+        "pickups": 28,
+        "water_animations": 0,
+        "restart_points": 159,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/temple1/1P/data.vrm and levels/tracks/temple1/1P/data.lev.",
+        "The audited 1-based VRM slot is 33; its immediately following 0-based LEV entry is 33.",
+        "Logical track index/game-level candidate 4 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-05",
+      "logical_track_index_candidate": 5,
+      "display_name": "SNOWY VALLEY",
+      "bigfile_entry_index_0based": 41,
+      "vrm_entry_index_0based": 40,
+      "game_level_id": 5,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/temple2/1P/data.lev",
+        "vrm": "levels/tracks/temple2/1P/data.vrm"
+      },
+      "lev": {
+        "size": 792104,
+        "sha256": "eaea4a8eb22a6f3b172138c9c2d719f3a28ca527e7b8cf57e1f6fec7c583de3c",
+        "base_size": 719768,
+        "base_sha256": "c983258ea36bbdde62e84a4b146c5f2ebf932463ddd67dccf0fcea027daaa96e",
+        "package_path": "tracks/05-snowy-valley/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "bbd3742dae794b78a4c0fd084d18b96600ef6e32fd60cc853aaad54a15a47938",
+        "base_size": 458808,
+        "base_sha256": "fc020c87d4f8462346a47d80bdbc07cf2a9ba6f9396213aaec319ac78a9ea010",
+        "package_path": "tracks/05-snowy-valley/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 13835,
+        "quad_blocks": 3147,
+        "vis_nodes": 357,
+        "pickups": 35,
+        "water_animations": 0,
+        "restart_points": 162,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/temple2/1P/data.vrm and levels/tracks/temple2/1P/data.lev.",
+        "The audited 1-based VRM slot is 41; its immediately following 0-based LEV entry is 41.",
+        "Logical track index/game-level candidate 5 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-06",
+      "logical_track_index_candidate": 6,
+      "display_name": "THE DAIRY TRACK",
+      "bigfile_entry_index_0based": 49,
+      "vrm_entry_index_0based": 48,
+      "game_level_id": 6,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/tube1/1P/data.lev",
+        "vrm": "levels/tracks/tube1/1P/data.vrm"
+      },
+      "lev": {
+        "size": 1191892,
+        "sha256": "5f3230799dcb7f2b68f667aba3920e386eb4b9c9927b0f0b5ca7f103d7043921",
+        "base_size": 617160,
+        "base_sha256": "d62e91af717d1ed16459f181e9bf944cc1c5e3ff272a89cb244bb59a87c3bfcc",
+        "package_path": "tracks/06-the-dairy-track/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "4bcacd50933cfb09463d89c923a6e6b7dbcaa60c7dc2b7f6e4d363619b9de34c",
+        "base_size": 458808,
+        "base_sha256": "23163347b9effe0c94d0f49294d8717a7919edd2afe9cdb5b5afea08b89feb28",
+        "package_path": "tracks/06-the-dairy-track/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 18821,
+        "quad_blocks": 3996,
+        "vis_nodes": 563,
+        "pickups": 37,
+        "water_animations": 0,
+        "restart_points": 97,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/tube1/1P/data.vrm and levels/tracks/tube1/1P/data.lev.",
+        "The audited 1-based VRM slot is 49; its immediately following 0-based LEV entry is 49.",
+        "Logical track index/game-level candidate 6 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-07",
+      "logical_track_index_candidate": 7,
+      "display_name": "DRACULAS CASTLE",
+      "bigfile_entry_index_0based": 57,
+      "vrm_entry_index_0based": 56,
+      "game_level_id": 7,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/blimp1/1P/data.lev",
+        "vrm": "levels/tracks/blimp1/1P/data.vrm"
+      },
+      "lev": {
+        "size": 776612,
+        "sha256": "83406e87505616994f5b539666f1327597212058506c29d66396aac15448529e",
+        "base_size": 765284,
+        "base_sha256": "7347cd50591736199bca22dceca9d32af82fde9fd079cc7b61c4a401a8cb7b3a",
+        "package_path": "tracks/07-draculas-castle/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "175e0dafa5e07ab4360daf118be7d9092cafbabaf36c3b910401770afe921a5d",
+        "base_size": 458808,
+        "base_sha256": "5aa61c88cc284c5a08350dd7e0ac25902fe630e0754461c919721a1a94524520",
+        "package_path": "tracks/07-draculas-castle/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 10064,
+        "quad_blocks": 2245,
+        "vis_nodes": 233,
+        "pickups": 68,
+        "water_animations": 0,
+        "restart_points": 176,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/blimp1/1P/data.vrm and levels/tracks/blimp1/1P/data.lev.",
+        "The audited 1-based VRM slot is 57; its immediately following 0-based LEV entry is 57.",
+        "Logical track index/game-level candidate 7 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-08",
+      "logical_track_index_candidate": 8,
+      "display_name": "PEPSI CITY",
+      "bigfile_entry_index_0based": 65,
+      "vrm_entry_index_0based": 64,
+      "game_level_id": 8,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/sewer1/1P/data.lev",
+        "vrm": "levels/tracks/sewer1/1P/data.vrm"
+      },
+      "lev": {
+        "size": 1029608,
+        "sha256": "916538a359389719f4b667941f5ade0f9d2a1d48b14b383bca1ab318aa122781",
+        "base_size": 651032,
+        "base_sha256": "5be5bfd1a89be3d43ec7c5d607d61c91ca9afdc04ec5cd172fc185608e906dce",
+        "package_path": "tracks/08-pepsi-city/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "3bc1d9b249db87b432beb1b62b61488e97df38b5774bc14201adb60cd31832e9",
+        "base_size": 458808,
+        "base_sha256": "af8845e1023e3df3f10356654a43467c6cf80e768108d2e42c3eefecb51a3782",
+        "package_path": "tracks/08-pepsi-city/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 28355,
+        "quad_blocks": 3337,
+        "vis_nodes": 519,
+        "pickups": 8,
+        "water_animations": 0,
+        "restart_points": 63,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/sewer1/1P/data.vrm and levels/tracks/sewer1/1P/data.lev.",
+        "The audited 1-based VRM slot is 65; its immediately following 0-based LEV entry is 65.",
+        "Logical track index/game-level candidate 8 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-09",
+      "logical_track_index_candidate": 9,
+      "display_name": "SPECTER STATION",
+      "bigfile_entry_index_0based": 73,
+      "vrm_entry_index_0based": 72,
+      "game_level_id": 9,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/cave1/1P/data.lev",
+        "vrm": "levels/tracks/cave1/1P/data.vrm"
+      },
+      "lev": {
+        "size": 1910272,
+        "sha256": "65f6c37fb2a1a23c433a0a12f8b1a3c296d90dc79727851a1bf5edc5f388e618",
+        "base_size": 777852,
+        "base_sha256": "7ee583563ec87b3fca265a59a2929118a4f2a1b7ea3c069d47afe913b593ab74",
+        "package_path": "tracks/09-specter-station/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "ec620333dbec02d61647aca05afded16f7cb968b9a4ba552bbc36db9f91f42b9",
+        "base_size": 458808,
+        "base_sha256": "24d81acaca0ba58b88609501368b54a694d45459c90b06ee869e9070c2fb66c7",
+        "package_path": "tracks/09-specter-station/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 23779,
+        "quad_blocks": 2960,
+        "vis_nodes": 537,
+        "pickups": 52,
+        "water_animations": 0,
+        "restart_points": 129,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/cave1/1P/data.vrm and levels/tracks/cave1/1P/data.lev.",
+        "The audited 1-based VRM slot is 73; its immediately following 0-based LEV entry is 73.",
+        "Logical track index/game-level candidate 9 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-10",
+      "logical_track_index_candidate": 10,
+      "display_name": "SLIDE COLISEUM TURBO",
+      "bigfile_entry_index_0based": 81,
+      "vrm_entry_index_0based": 80,
+      "game_level_id": 10,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/castle1/1P/data.lev",
+        "vrm": "levels/tracks/castle1/1P/data.vrm"
+      },
+      "lev": {
+        "size": 757660,
+        "sha256": "fcbd2a975d930e287bfd218acf872e0b8c5df4034073ad39f378ffcb1ed91381",
+        "base_size": 746804,
+        "base_sha256": "f2a6a4468f535e268c5690eda1954eeaaece6c6b97396a8afe99f33335ab6234",
+        "package_path": "tracks/10-slide-coliseum-turbo/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "7f7e42446ef0f6be2096d68c860a0987461edb574f94c2822dbc69a530b3157b",
+        "base_size": 458808,
+        "base_sha256": "cdc6a053c53777b5f91c1212915fc7b869d6e253316fdc6cc1902bd66c4c9ce2",
+        "package_path": "tracks/10-slide-coliseum-turbo/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 10257,
+        "quad_blocks": 2996,
+        "vis_nodes": 465,
+        "pickups": 12,
+        "water_animations": 0,
+        "restart_points": 96,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/castle1/1P/data.vrm and levels/tracks/castle1/1P/data.lev.",
+        "The audited 1-based VRM slot is 81; its immediately following 0-based LEV entry is 81.",
+        "Logical track index/game-level candidate 10 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-11",
+      "logical_track_index_candidate": 11,
+      "display_name": "ACID LAKE",
+      "bigfile_entry_index_0based": 89,
+      "vrm_entry_index_0based": 88,
+      "game_level_id": 11,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/labs1/1P/data.lev",
+        "vrm": "levels/tracks/labs1/1P/data.vrm"
+      },
+      "lev": {
+        "size": 872168,
+        "sha256": "cd6342b78de16d62007fac64c90a976e34f549894a16a09911ee1e48526386a9",
+        "base_size": 764220,
+        "base_sha256": "d68c894b2092e259bf9aa179e0602d78350a1b376af1bc90a62ebd61bebf6cef",
+        "package_path": "tracks/11-acid-lake/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "b510185e3cd628cde9e09d63aa16c2c408a2dc1bd8bcfecdadc5c8077dd0f564",
+        "base_size": 458808,
+        "base_sha256": "cf6a1d0cc40f74a1209e606c37a1c12e4c3a8c070768d20f27f9f7539c4483ed",
+        "package_path": "tracks/11-acid-lake/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 11639,
+        "quad_blocks": 2043,
+        "vis_nodes": 309,
+        "pickups": 46,
+        "water_animations": 50,
+        "restart_points": 122,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/labs1/1P/data.vrm and levels/tracks/labs1/1P/data.lev.",
+        "The audited 1-based VRM slot is 89; its immediately following 0-based LEV entry is 89.",
+        "Logical track index/game-level candidate 11 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-12",
+      "logical_track_index_candidate": 12,
+      "display_name": "BIG FOREST",
+      "bigfile_entry_index_0based": 97,
+      "vrm_entry_index_0based": 96,
+      "game_level_id": 12,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/ice1/1P/data.lev",
+        "vrm": "levels/tracks/ice1/1P/data.vrm"
+      },
+      "lev": {
+        "size": 1870796,
+        "sha256": "8f2839d329eb597bc768f4f317f204c23d638211c5d39c37fff5012abcf9f75e",
+        "base_size": 780008,
+        "base_sha256": "f52532557fe59998df30a95f92525b0bc7d16f8e07874d92a3a70da1b79129bc",
+        "package_path": "tracks/12-big-forest/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "8abb4293f0551c8b9bfdae5fd88c6802c0c887ae60b43f2e9a86d516ef362fed",
+        "base_size": 458808,
+        "base_sha256": "69bc1e6246e566e9ce08fb0ae82b8b63e29fd30222989c800ebf1d7427fe7833",
+        "package_path": "tracks/12-big-forest/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 25841,
+        "quad_blocks": 5642,
+        "vis_nodes": 637,
+        "pickups": 63,
+        "water_animations": 135,
+        "restart_points": 116,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/ice1/1P/data.vrm and levels/tracks/ice1/1P/data.lev.",
+        "The audited 1-based VRM slot is 97; its immediately following 0-based LEV entry is 97.",
+        "Logical track index/game-level candidate 12 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-13",
+      "logical_track_index_candidate": 13,
+      "display_name": "GARDEN SPEEDWAY",
+      "bigfile_entry_index_0based": 105,
+      "vrm_entry_index_0based": 104,
+      "game_level_id": 13,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/space/1P/data.lev",
+        "vrm": "levels/tracks/space/1P/data.vrm"
+      },
+      "lev": {
+        "size": 894748,
+        "sha256": "c1949d7e47c888e05d9af8f31e0ec845b0d96e92042dff346757a830976a1d1e",
+        "base_size": 769200,
+        "base_sha256": "891994f0a7fcb4d4e1309efede791547082e278cd050ad2a7d545130c9a6128a",
+        "package_path": "tracks/13-garden-speedway/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "e12352047f1e890e81a1c73ae9a20e6e9356d77e564b18941f6f76e597925de6",
+        "base_size": 458808,
+        "base_sha256": "be6fabefa2eac07910b76210c47fe3f93a8441017047d82d73735cb2e24cdb06",
+        "package_path": "tracks/13-garden-speedway/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 16659,
+        "quad_blocks": 3732,
+        "vis_nodes": 643,
+        "pickups": 83,
+        "water_animations": 0,
+        "restart_points": 100,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/space/1P/data.vrm and levels/tracks/space/1P/data.lev.",
+        "The audited 1-based VRM slot is 105; its immediately following 0-based LEV entry is 105.",
+        "Logical track index/game-level candidate 13 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-14",
+      "logical_track_index_candidate": 14,
+      "display_name": "NEONSTADION",
+      "bigfile_entry_index_0based": 113,
+      "vrm_entry_index_0based": 112,
+      "game_level_id": 14,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/coco1/1P/data.lev",
+        "vrm": "levels/tracks/coco1/1P/data.vrm"
+      },
+      "lev": {
+        "size": 1185620,
+        "sha256": "52e20ffcbf03e493da83c407feac334be2cf9f09a40486daa565abf16845df27",
+        "base_size": 537828,
+        "base_sha256": "244822a49af9fece6d83eab880045f51878b136a1c97ecefa70bb913b88571cf",
+        "package_path": "tracks/14-neonstadion/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "370eb374fb6676ccdc7629a35b489c30ee5f0dc6bbfd3e0524d50eb838ca03f4",
+        "base_size": 458808,
+        "base_sha256": "1887bcfb83ecd96f1109a66b71f392710e7a9f867d8b3181828e2f931db3eec7",
+        "package_path": "tracks/14-neonstadion/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 32243,
+        "quad_blocks": 4052,
+        "vis_nodes": 1055,
+        "pickups": 15,
+        "water_animations": 0,
+        "restart_points": 113,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/coco1/1P/data.vrm and levels/tracks/coco1/1P/data.lev.",
+        "The audited 1-based VRM slot is 113; its immediately following 0-based LEV entry is 113.",
+        "Logical track index/game-level candidate 14 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-15",
+      "logical_track_index_candidate": 15,
+      "display_name": "SIDS HOUSE",
+      "bigfile_entry_index_0based": 121,
+      "vrm_entry_index_0based": 120,
+      "game_level_id": 15,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/arena2/1P/data.lev",
+        "vrm": "levels/tracks/arena2/1P/data.vrm"
+      },
+      "lev": {
+        "size": 1688020,
+        "sha256": "428e72224f2cb60881f3aafaa172faf737fdb59addde765461c07f941b43da55",
+        "base_size": 732332,
+        "base_sha256": "7ab8d7971206c4df35140394eddc06ad488957ad16e7fd5b5338664497cea684",
+        "package_path": "tracks/15-sids-house/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "2bd30e045ed1a7c0fcdee4010d0e9109c556f58df66483ba0ed4f2d3c534b410",
+        "base_size": 458808,
+        "base_sha256": "6628ccd2c33a5b7bc5a0e421a7c0cb3c0d395102edc60ca28f6215a41c718382",
+        "package_path": "tracks/15-sids-house/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 35133,
+        "quad_blocks": 5216,
+        "vis_nodes": 693,
+        "pickups": 67,
+        "water_animations": 938,
+        "restart_points": 145,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/arena2/1P/data.vrm and levels/tracks/arena2/1P/data.lev.",
+        "The audited 1-based VRM slot is 121; its immediately following 0-based LEV entry is 121.",
+        "Logical track index/game-level candidate 15 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-16",
+      "logical_track_index_candidate": 16,
+      "display_name": "TOASTY TERRACE",
+      "bigfile_entry_index_0based": 129,
+      "vrm_entry_index_0based": 128,
+      "game_level_id": 16,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/secret1/1P/data.lev",
+        "vrm": "levels/tracks/secret1/1P/data.vrm"
+      },
+      "lev": {
+        "size": 779256,
+        "sha256": "c7cb55dd24a5fdd2a868968a14e1881866e7e97c9cc9cefb208dd394298ebd17",
+        "base_size": 686608,
+        "base_sha256": "e3a9e903505ccd6d2d85fe8302b3d6b37053a68b0eb65a182a6c5b72051d658c",
+        "package_path": "tracks/16-toasty-terrace/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "39d8c0777a076dfc07b480455cdff323e27fe2b8fb7c03e13772482910af0cc9",
+        "base_size": 458808,
+        "base_sha256": "62c0ec4cf57c9406c89c7c01a6b0affe5b09bded174f3dfecf38b4e6c93dcd9e",
+        "package_path": "tracks/16-toasty-terrace/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 15332,
+        "quad_blocks": 3038,
+        "vis_nodes": 413,
+        "pickups": 33,
+        "water_animations": 0,
+        "restart_points": 138,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/secret1/1P/data.vrm and levels/tracks/secret1/1P/data.lev.",
+        "The audited 1-based VRM slot is 129; its immediately following 0-based LEV entry is 129.",
+        "Logical track index/game-level candidate 16 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-17",
+      "logical_track_index_candidate": 17,
+      "display_name": "CROW FOREST",
+      "bigfile_entry_index_0based": 137,
+      "vrm_entry_index_0based": 136,
+      "game_level_id": 17,
+      "mode": "race",
+      "bigfile_paths": {
+        "lev": "levels/tracks/secret2/1P/data.lev",
+        "vrm": "levels/tracks/secret2/1P/data.vrm"
+      },
+      "lev": {
+        "size": 763340,
+        "sha256": "ef123bbd4c7bad1c847e7883dc2d89c106acb53aa039a4aecb7ec1287ad83452",
+        "base_size": 763340,
+        "base_sha256": "ec01b31e1b867fcc89fe645f4195349a48ca02933ca0944ce9b8acbcc030bd5e",
+        "package_path": "tracks/17-crow-forest/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "f0d6286094609ccc5cb92cc239e94c76c7d88794d359224cfb5e7e1801052c61",
+        "base_size": 458808,
+        "base_sha256": "59beb82a6361709fc61ddce325a24dc9fe7375022c70e626433075cf3cfa9ad9",
+        "package_path": "tracks/17-crow-forest/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 9518,
+        "quad_blocks": 1738,
+        "vis_nodes": 651,
+        "pickups": 26,
+        "water_animations": 0,
+        "restart_points": 121,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/tracks/secret2/1P/data.vrm and levels/tracks/secret2/1P/data.lev.",
+        "The audited 1-based VRM slot is 137; its immediately following 0-based LEV entry is 137.",
+        "Logical track index/game-level candidate 17 has not yet been confirmed in a live race or battle."
+      ]
+    },
+    {
+      "track_id": "lrpg2-18",
+      "logical_track_index_candidate": 18,
+      "display_name": "ICY TRACK",
+      "bigfile_entry_index_0based": 145,
+      "vrm_entry_index_0based": 144,
+      "game_level_id": 18,
+      "mode": "battle",
+      "bigfile_paths": {
+        "lev": "levels/battle/nitro_court/1/data.lev",
+        "vrm": "levels/battle/nitro_court/1/data.vrm"
+      },
+      "lev": {
+        "size": 880856,
+        "sha256": "abd0f1efa42350fe95727e06bb18c5616d8a9bf41a5cb4fd253effe09b62b1ad",
+        "base_size": 438772,
+        "base_sha256": "70397e3d9da79d969eccf3cbd52fcd10fd9e0932cfe266fbbf6c98fd34dc5757",
+        "package_path": "tracks/18-icy-track/data.lev"
+      },
+      "vrm": {
+        "size": 458808,
+        "sha256": "2701a39203919148aad9b1ce7b3d036f8408b362427b93a90202b46a7eb000df",
+        "base_size": 458808,
+        "base_sha256": "9e5a071fa6c8b9038d512920b7ade533af53e2e2d648918727ef5d63d11e1d44",
+        "package_path": "tracks/18-icy-track/data.vrm"
+      },
+      "mapping_status": "inferred",
+      "validation": {
+        "parser": "CTRFramework.dll",
+        "lev_parse": "OK",
+        "vertices": 16851,
+        "quad_blocks": 3800,
+        "vis_nodes": 797,
+        "pickups": 46,
+        "water_animations": 0,
+        "restart_points": 112,
+        "vrm_parse": "OK",
+        "tim_count": 2,
+        "tim_layout": [
+          {
+            "width": 384,
+            "height": 256,
+            "bpp": 16
+          },
+          {
+            "width": 512,
+            "height": 256,
+            "bpp": 16
+          }
+        ]
+      },
+      "evidence": [
+        "Overlay display name is present in the audited GASMODSC.BIN name table; exact name-to-payload mapping remains inferred.",
+        "Source BIGFILE path pair is levels/battle/nitro_court/1/data.vrm and levels/battle/nitro_court/1/data.lev.",
+        "The audited 1-based VRM slot is 145; its immediately following 0-based LEV entry is 145.",
+        "Logical track index/game-level candidate 18 has not yet been confirmed in a live race or battle."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "profiles": [
+    {
+      "profile_id": "ctr-ntsc-u-newupdate",
+      "game_id": "SCUS-94426",
+      "region": "NTSC-U",
+      "source": {
+        "base_disc_sha256": "F780BF2331476AABFC00772FA758B12DD95EBFBC907968132CBD3CDD4E2C07C0",
+        "patch_sha256": "917ABDF79AE8EDEAE3DBE26FE85EDC8E3AE60E360D2118E44A9616F0A7140500",
+        "patched_disc_sha256": "B74C0CE0153C69572A410F72753C0F845401FAE01276EE8E0A3843265218DA7B",
+        "client_sha256": "03E9E1EE2441EFB782C7F202F11D88BC116F3FFD4C6F3B8AACA54EF85F5332E3",
+        "overlay_sha256": "F0FF6E5314428B24741B22E2AD83E825531CF9F52A57283260C44CF911A2C0C8",
+        "bigfile_entry_count": 608
+      },
+      "target": {
+        "profile_id": "gasmoxian-lgp-612",
+        "bigfile_entry_count": 612,
+        "protected_entries": [
+          {
+            "index": 608,
+            "kind": "lev",
+            "track": "Hasty Hedges",
+            "sha256": "cb3f11a9e457e92cd118d28661923291e65c980b0f757a164ff71aa4425add0a"
+          },
+          {
+            "index": 609,
+            "kind": "vrm",
+            "track": "Hasty Hedges",
+            "sha256": "6dc4dfbce2ba1f380ec80fc1ef97aa7f0d0980885888a4e780ac0f7825c11cbb"
+          },
+          {
+            "index": 610,
+            "kind": "lev",
+            "track": "Wumpa World",
+            "sha256": "a0d91706532b52ea177505b5e5d575f3270b78621caeaf7871e885cc80bda647"
+          },
+          {
+            "index": 611,
+            "kind": "vrm",
+            "track": "Wumpa World",
+            "sha256": "161262f9ebc8b306e3d8fd83eeb66d427e438a9efe7e1fda672142a806651ea5"
+          }
+        ],
+        "destination_entries_are_index_addressed": true,
+        "bigtool_generic_entry_names": true
+      }
+    }
+  ]
+}
