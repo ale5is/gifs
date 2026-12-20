@@ -14,7 +14,7 @@ if ($ensurePython.Groups['body'].Value -match 'pymkpsxiso') {
 if ($ensureDumps.Groups['body'].Value -match 'pip install|import pymkpsxiso') {
     throw 'The ISO builder must extract only the pydumpsxiso extension and DLL, not install or import the crashing wrapper.'
 }
-foreach ($required in @('pip download', '--only-binary=:all:', '--no-deps', 'pydumpsxiso', 'endswith(".dll")', 'endswith(".pyd")')) {
+foreach ($required in @('Invoke-PythonLogged', 'pymkpsxiso==0.3.0', '--only-binary=:all:', '--no-deps', 'pydumpsxiso', 'endswith(".dll")', 'endswith(".pyd")')) {
     if ($ensureDumps.Groups['body'].Value -notmatch [regex]::Escape($required)) {
         throw "The standalone pydumpsxiso bootstrap is missing: $required"
     }
