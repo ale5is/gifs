@@ -55,7 +55,31 @@ function Save-SessionState {
     if (Test-Path -LiteralPath $stopFile) {
         throw 'Se solicitó detener la sesión durante el arranque.'
     }
-    $sessionState | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $pidFile -Encoding UTF8
+    $temporaryPidFile = "$pidFile.$PID.tmp"
+    $backupPidFile = "$pidFile.$PID.bak"
+    $sessionJson = $sessionState | ConvertTo-Json -Depth 4
+    [IO.File]::WriteAllText($temporaryPidFile, $sessionJson, (New-Object Text.UTF8Encoding($false)))
+    try {
+        for ($attempt = 0; $attempt -lt 20; $attempt++) {
+            try {
+                if (Test-Path -LiteralPath $pidFile) {
+                    [IO.File]::Replace($temporaryPidFile, $pidFile, $backupPidFile)
+                    Remove-Item -LiteralPath $backupPidFile -Force -ErrorAction SilentlyContinue
+                }
+                else {
+                    [IO.File]::Move($temporaryPidFile, $pidFile)
+                }
+                return
+            }
+            catch [IO.IOException] {
+                if ($attempt -eq 19) { throw }
+                Start-Sleep -Milliseconds 50
+            }
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $temporaryPidFile, $backupPidFile -Force -ErrorAction SilentlyContinue
+    }
 }
 
 if (-not $RemoteServer -and -not (Test-Path -LiteralPath $serverExe -PathType Leaf)) {

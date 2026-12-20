@@ -30,6 +30,9 @@ $start = Get-Content -LiteralPath (Join-Path $projectRoot 'mods\Windows\Gasmoxia
 foreach ($required in @('[switch]$RemoteServer', "'-b', '127.0.0.1'", 'if ($serverProcess -and $serverProcess.HasExited)', 'GServerProbe.exe', 'protocolVersion -ne 3')) {
     if (-not $start.Contains($required)) { throw "Local host lifecycle contract is missing: $required" }
 }
+if (-not $start.Contains('[IO.File]::Replace($temporaryPidFile, $pidFile, $backupPidFile)') -or $start -match 'Set-Content\s+-LiteralPath\s+\$pidFile') {
+    throw 'Session state must be replaced atomically so the launcher can poll it during startup.'
+}
 if ($start -notmatch 'if \(-not \$RemoteServer\)\s*\{\s*Write-Host "Iniciando servidor') {
     throw 'Remote server sessions must not start a local GServer.'
 }
