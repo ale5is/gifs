@@ -465,6 +465,8 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("readyToFlip =", source)
         self.assertIn("0x8000C3C8", source)
         self.assertIn("0x8000C3CC", source)
+        self.assertIn('mfc0 %0, $14', source)
+        self.assertIn('move %0, $sp', source)
         self.assertIn("0x8000C3E8", source)
         self.assertIn("0x1f801814", source)  # live GPUSTAT while waiting for VBlank
         self.assertIn("gpuFieldChangeCount", source)
