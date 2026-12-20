@@ -225,6 +225,9 @@ void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem*
 	// Keep SPU channel updates out of the PsyQ VBlank callback, where
 	// interrupts are masked. Run the audio tick on the main thread instead.
 	DECOMP_howl_PlayAudio_Update();
+	// Audio/library code may reset the single PsyQ VSync callback slot.
+	// Reassert the game callback before entering the frame's VSync wait.
+	VSyncCallback(DECOMP_MainDrawCb_Vsync);
 	#endif
 
 	#ifdef USE_HIGH1P

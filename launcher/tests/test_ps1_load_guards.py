@@ -414,8 +414,10 @@ class Ps1LoadGuardTests(unittest.TestCase):
         frame = (ROOT / "decompile/General/MAIN/MainFrame_RenderFrame.c").read_text(encoding="utf-8")
         self.assertIn("#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)", frame)
         audio_tick = frame.index("DECOMP_howl_PlayAudio_Update();")
+        callback_rearm = frame.index("VSyncCallback(DECOMP_MainDrawCb_Vsync);")
         render_wait = frame.index("RenderVSYNC(gGT);")
-        self.assertLess(audio_tick, render_wait)
+        self.assertLess(audio_tick, callback_rearm)
+        self.assertLess(callback_rearm, render_wait)
 
     def test_gasmoxian_render_vsync_diagnostics_capture_irq_and_gpu_state(self):
         source = (ROOT / "decompile/General/MAIN/MainFrame_RenderFrame.c").read_text(encoding="utf-8")
