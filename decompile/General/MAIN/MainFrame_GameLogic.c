@@ -28,9 +28,11 @@ void DECOMP_MainFrame_GameLogic(struct GameTracker* gGT, struct GamepadSystem* g
 	struct Thread* psVar12;
 
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-	// PsyQ PadGetState is not safe to run from the VBlank callback.
-	// Poll here on the main thread so the IRQ handler can return to rendering.
+	// Keep PsyQ pad/timer calls out of the VBlank callback. Poll and update
+	// the timer on the main thread so the IRQ handler can return to rendering.
 	DECOMP_GAMEPAD_PollVsync(gGamepads);
+	sdata->rcntTotalUnits += GetRCnt(0xf2000001);
+	ResetRCnt(0xf2000001);
 	#endif
 
 	bVar1 = true;

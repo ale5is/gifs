@@ -25,12 +25,16 @@ void DECOMP_MainDrawCb_Vsync()
 		GASMOXIAN_VSYNC_DIAG(1, gGT->frameTimer_VsyncCallback);
 	if ((gGT->gameMode1 & PAUSE_ALL) == 0) gGT->frameTimer_Confetti++;
 
+	#if !defined(REBUILD_PS1) || !defined(USE_GASMOXIAN)
 	// 1 unit = 1/16th millisecond
 	// 1 second = ~16,000 units
 	// increment timer, and reset system clock
 	sdata->rcntTotalUnits += GetRCnt(0xf2000001);
+	#endif
 		GASMOXIAN_VSYNC_DIAG(2, gGT->frameTimer_VsyncCallback);
+	#if !defined(REBUILD_PS1) || !defined(USE_GASMOXIAN)
 	ResetRCnt(0xf2000001);
+	#endif
 		GASMOXIAN_VSYNC_DIAG(3, gGT->frameTimer_VsyncCallback);
 
 	#if !defined(REBUILD_PS1) || !defined(USE_GASMOXIAN)
