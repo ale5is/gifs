@@ -306,8 +306,12 @@ void ProcessDisconnectEvent(ENetPeer* peer)
 				}
 			}
 		}
-		enet_peer_disconnect_now(peer, 0);
-		//printf("Disconnection from Room Selection\n");
+			// ProcessConnectEvent adds every peer to the lobby peer list. A
+			// probe or a client that leaves before selecting a room must be
+			// removed too, otherwise repeated server-list refreshes leak peers.
+			RemovePeerLPL(peer);
+			enet_peer_disconnect_now(peer, 0);
+			//printf("Disconnection from Room Selection\n");
 		return;
 	}
 	for (int i = 0; i < MAX_CLIENTS; i++)

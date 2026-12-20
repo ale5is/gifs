@@ -42,6 +42,9 @@ $serverSource = Get-Content -LiteralPath (Join-Path $projectRoot 'mods\Windows\G
 foreach ($required in @('--bind', 'bindAddress', 'enet_address_set_host(&address, bindAddress)')) {
     if (-not $serverSource.Contains($required)) { throw "Loopback bind support is missing: $required" }
 }
+if ($serverSource -notmatch 'RemovePeerLPL\(peer\);\s*enet_peer_disconnect_now\(peer, 0\);\s*//printf\("Disconnection from Room Selection') {
+    throw 'Unjoined lobby peers must be removed when the ENet probe disconnects.'
+}
 
 $workflow = Get-Content -LiteralPath (Join-Path $projectRoot '.github\workflows\build-gasmoxian-local-host.yml') -Raw
 foreach ($required in @('feature/ctr-server-browser-race', 'GServerProbe.exe')) {
