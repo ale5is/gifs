@@ -456,6 +456,9 @@ class Ps1LoadGuardTests(unittest.TestCase):
             self.assertIn(marker, teleport)
         self.assertLess(teleport.index("0x8000000C"), teleport.index("COLL_SearchTree_FindQuadblock_Touching"))
         self.assertLess(teleport.index("COLL_SearchTree_FindQuadblock_Touching"), teleport.index("0x8000000D"))
+        self.assertIn("if (gGT->levelID == LOBBY_LEVEL_ID)", teleport)
+        self.assertIn("sps->boolDidTouchQuadblock = 0;", teleport)
+        self.assertIn("sps->Union.QuadBlockColl.hitPos[1] = posBottom[1] - 0x80;", teleport)
 
     def test_ps1_gasmoxian_lobby_skips_pc_only_skybox_layout(self):
         source = (ROOT / "decompile/General/AltMods/Gasmoxian/Gasmods.c").read_text(encoding="utf-8")
