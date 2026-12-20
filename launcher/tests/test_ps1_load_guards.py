@@ -434,6 +434,15 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("return -2;", stage_nine)
         self.assertLess(stage_nine.index("return -2;"), stage_nine.index("RaceFlag_IsFullyOffScreen()"))
 
+    def test_ps1_gasmoxian_loader_uses_ram_safe_jit_pool_initializer(self):
+        loader = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
+        jit_pools = (ROOT / "decompile/General/MAIN/MainInit_JitPoolsNew.c").read_text(encoding="utf-8")
+        self.assertEqual(loader.count("DECOMP_MainInit_JitPoolsNew(gGT);"), 2)
+        loader_without_rebuilt_calls = loader.replace("DECOMP_MainInit_JitPoolsNew(gGT);", "")
+        self.assertNotIn("MainInit_JitPoolsNew(gGT);", loader_without_rebuilt_calls)
+        self.assertIn("GASMOXIAN_JIT_POOLS_DIAG(0x71000001);", jit_pools)
+        self.assertIn("GASMOXIAN_JIT_POOLS_DIAG(0x7100000A);", jit_pools)
+
     def test_ps1_gasmoxian_lobby_skips_pc_only_skybox_layout(self):
         source = (ROOT / "decompile/General/AltMods/Gasmoxian/Gasmods.c").read_text(encoding="utf-8")
         skybox_guard = source.split("#if !defined(REBUILD_PS1)", 1)[1].split("#endif", 1)[0]
