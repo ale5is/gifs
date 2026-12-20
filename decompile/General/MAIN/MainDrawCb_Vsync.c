@@ -42,7 +42,9 @@ void DECOMP_MainDrawCb_Vsync()
 	PsyX_UpdateInput();
 	#endif
 	
+	#if !defined(REBUILD_PS1) || !defined(USE_GASMOXIAN)
 		DECOMP_GAMEPAD_PollVsync(sdata->gGamepads);
+	#endif
 		GASMOXIAN_VSYNC_DIAG(5, gGT->frameTimer_VsyncCallback);
 	return;
 }

@@ -414,6 +414,15 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertLess(vsync.index("DECOMP_GAMEPAD_PollVsync(sdata->gGamepads);"), markers[4])
         self.assertIn("#if !defined(REBUILD_PS1) || !defined(USE_GASMOXIAN)", vsync)
 
+    def test_gasmoxian_ps1_polls_pad_on_main_thread_not_inside_vblank(self):
+        vsync = (ROOT / "decompile/General/MAIN/MainDrawCb_Vsync.c").read_text(encoding="utf-8")
+        logic = (ROOT / "decompile/General/MAIN/MainFrame_GameLogic.c").read_text(encoding="utf-8")
+        callback_poll = vsync.split("DECOMP_GAMEPAD_PollVsync(sdata->gGamepads);", 1)[0]
+        self.assertIn("#if !defined(REBUILD_PS1) || !defined(USE_GASMOXIAN)", callback_poll)
+        self.assertIn("#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)", logic)
+        self.assertIn("DECOMP_GAMEPAD_PollVsync(gGamepads);", logic)
+        self.assertLess(logic.index("DECOMP_GAMEPAD_PollVsync(gGamepads);"), logic.index("bVar1 = true;"))
+
     def test_gasmoxian_ps1_audio_tick_runs_outside_vblank_callback(self):
         frame = (ROOT / "decompile/General/MAIN/MainFrame_RenderFrame.c").read_text(encoding="utf-8")
         self.assertIn("#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)", frame)
@@ -715,3 +724,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("lgpPatchSha256", source)
         self.assertIn("-CloseDuckStation", source)
         self.assertIn("Detener sesión", source)
+
+
+if __name__ == "__main__":
+    unittest.main()
