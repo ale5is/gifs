@@ -341,7 +341,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 				)
 				{
 					GASMOXIAN_STAGE7_DIAG(0x01000001);
-					MainInit_JitPoolsNew(gGT);
+						// The retail symbol uses fixed RAM assumptions. The rebuilt
+						// implementation respects the external GASMODSC/PrimMem layout.
+						DECOMP_MainInit_JitPoolsNew(gGT);
 					GASMOXIAN_STAGE7_DIAG(0x01000002);
 				}
 			break;
@@ -856,7 +858,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			{
 				// (now, at end of mempack)
 					GASMOXIAN_STAGE7_DIAG(0x70000008);
-				MainInit_JitPoolsNew(gGT);
+					DECOMP_MainInit_JitPoolsNew(gGT);
 					GASMOXIAN_STAGE7_DIAG(0x70000009);
 
 				return loadingStage + 1;
