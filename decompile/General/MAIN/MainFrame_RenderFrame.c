@@ -9,14 +9,12 @@
 #define GASMOXIAN_RENDER_DIAG(value) (*(volatile u_int*)0x8000C3F8 = (u_int)(value))
 #define GASMOXIAN_CAPTURE_IRQ_STATE() do { \
 	u_int cp0Status; \
-	u_int cp0Cause; \
 	asm volatile("mfc0 %0, $12" : "=r"(cp0Status)); \
-	asm volatile("mfc0 %0, $13" : "=r"(cp0Cause)); \
 	*(volatile u_int*)0x8000C3E0 = \
 		((u_int)*(volatile u_short*)0x1f801070) | \
 		(((u_int)*(volatile u_short*)0x1f801074) << 16); \
 	*(volatile u_int*)0x8000C3E4 = cp0Status; \
-	*(volatile u_int*)0x8000C3E8 = cp0Cause; \
+	*(volatile u_int*)0x8000C3E8 = *(volatile u_int*)0x1F801814; \
 } while(0)
 #else
 #define GASMOXIAN_RENDER_DIAG(value) ((void)0)
