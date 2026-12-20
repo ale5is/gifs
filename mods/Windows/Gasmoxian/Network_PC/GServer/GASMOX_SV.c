@@ -123,8 +123,8 @@ void PrintPrefix(const int roomId)
 	}
 	else {
 		printf(" | General] ");
-	}
-}
+				}
+			}
 // use this instead of the ugly and imprecise clock();
 //works on linux
 double finishclock() {
@@ -1040,6 +1040,7 @@ case CG_ROOMTYPE:
 
 		int port;
 		int boolIsPortArgument = 0;
+		const char* bindAddress = NULL;
 
 		// port argument reading
 		for (int i = 1; i < argc; i++)
@@ -1059,7 +1060,17 @@ case CG_ROOMTYPE:
 					return 1;
 				}
 			}
-		}
+			else if (strcmp(argv[i], "--bind") == 0 || strcmp(argv[i], "-b") == 0)
+			{
+				if (i + 1 < argc)
+					bindAddress = argv[++i];
+				else
+				{
+					fprintf(stderr, "Error: --bind or -b requires an address!\n");
+					return 1;
+				}
+				}
+			}
 
 		if (!boolIsPortArgument)
 		{
@@ -1084,6 +1095,11 @@ case CG_ROOMTYPE:
 
 		ENetAddress address;
 		address.host = ENET_HOST_ANY;
+		if (bindAddress && enet_address_set_host(&address, bindAddress) != 0)
+		{
+			fprintf(stderr, "Error: Could not resolve bind address %s!\n", bindAddress);
+			return 1;
+		}
 		address.port = port;
 		server = enet_host_create(&address,
 			256	/* 8 clients in 16 rooms (128) plus more people in lobby */,

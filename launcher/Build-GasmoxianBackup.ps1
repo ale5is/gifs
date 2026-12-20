@@ -492,8 +492,8 @@ try {
     $hostSource = Join-Path $projectSource 'mods\Windows\Gasmoxian\Network_PC'
     $hostDestination = Join-Path $gameRoot 'mods\Windows\Gasmoxian\Network_PC'
     $hostManifest = @($buildInfo.host_binaries)
-    if ($hostManifest.Count -ne 2) { throw 'El manifiesto no contiene GClient.exe y GServer.exe.' }
-    foreach ($exe in @('GServer.exe','GClient.exe')) {
+    if ($hostManifest.Count -ne 3) { throw 'El manifiesto no contiene GClient.exe, GServer.exe y GServerProbe.exe.' }
+    foreach ($exe in @('GServer.exe','GClient.exe','GServerProbe.exe')) {
         $sourceExe = Join-Path $hostSource $exe
         if (-not (Test-Path -LiteralPath $sourceExe -PathType Leaf)) { throw "Falta $exe. Descargá el paquete completo del launcher." }
         $hostEntry = $hostManifest | Where-Object { [string]::Equals([string]$_.name, $exe, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
@@ -505,7 +505,7 @@ try {
         }
         Copy-Item -LiteralPath $sourceExe -Destination (Join-Path $hostDestination $exe) -Force
     }
-    Write-Log 'Servidor y cliente Gasmoxian Windows x64 verificados.'
+    Write-Log 'Servidor, cliente y probe ENet Gasmoxian Windows x64 verificados.'
 
     Ensure-CtrTools $gameRoot
     $officialPatch = Ensure-GasmoxianXdelta $appRoot

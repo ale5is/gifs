@@ -26,7 +26,7 @@ $script:LaunchAfterBuild = $false
 New-Item -ItemType Directory -Path $script:StateRoot -Force | Out-Null
 New-Item -ItemType Directory -Path (Split-Path -Parent $script:LogPath) -Force | Out-Null
 
-$settings = [ordered]@{ OriginalPath = ''; OutputDirectory = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'CTR-Gasmoxian'); DuckStationPath = ''; Nickname = 'Player' }
+$settings = [ordered]@{ OriginalPath = ''; OutputDirectory = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'CTR-Gasmoxian'); DuckStationPath = ''; Nickname = 'Player'; ServerId = 'local-host' }
 if (Test-Path -LiteralPath $script:SettingsPath) {
     try {
         $saved = Get-Content -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json
@@ -41,6 +41,9 @@ function Save-Settings {
     $settings.OutputDirectory = $txtOutput.Text
     $settings.DuckStationPath = $txtDuckStation.Text
     $settings.Nickname = $txtNickname.Text
+    if ($serverList -and $serverList.SelectedItems.Count -gt 0) {
+        $settings.ServerId = [string]$serverList.SelectedItems[0].Tag.id
+    }
     $settings | ConvertTo-Json | Set-Content -LiteralPath $script:SettingsPath -Encoding UTF8
 }
 
@@ -80,7 +83,8 @@ function Get-VerifiedBuildResult {
         throw 'El linker footprint registrado para GASMODSC no coincide con el resultado.'
     }
     if ($result.lgpPatchSha256 -ne 'A26B20D8A93518A2A32112B5B8120DCBE3AE19B97F4D29E94111402D5617448D' -or
-        @($result.lgpTrackAssets).Count -ne 4 -or @($result.sectionManifest).Count -ne 15 -or @($result.hostManifest).Count -ne 2) {
+        @($result.lgpTrackAssets).Count -ne 4 -or @($result.sectionManifest).Count -ne 15 -or
+        @($result.hostManifest).Count -lt 2 -or @($result.hostManifest).Count -gt 3) {
         throw 'El registro no corresponde al LGP completo y a los artefactos CI actuales.'
     }
     if ($result.memoryLayout.mempack_end -ne '0x80700000' -or $result.memoryLayout.primmem_base -ne '0x807A0000' -or
@@ -128,6 +132,24 @@ function Get-SharedLogTail([string]$Path, [int]$Count = 12) {
 function Get-HostDirectory {
     Join-Path $script:ProjectRoot 'mods\Windows\Gasmoxian\Network_PC'
 }
+
+$serverCatalogPath = Join-Path $script:LauncherDirectory 'servers.json'
+if (-not (Test-Path -LiteralPath $serverCatalogPath -PathType Leaf)) { throw "No se encontro el catalogo de servidores: $serverCatalogPath" }
+$serverCatalog = Get-Content -LiteralPath $serverCatalogPath -Raw | ConvertFrom-Json
+if ($serverCatalog.schemaVersion -ne 1 -or @($serverCatalog.servers).Count -lt 2) {
+    throw 'El catalogo de servidores no tiene un esquema compatible.'
+}
+$serverIds = @{}
+foreach ($server in $serverCatalog.servers) {
+    if ([string]::IsNullOrWhiteSpace([string]$server.id) -or $serverIds.ContainsKey([string]$server.id) -or
+        [string]$server.host -notmatch '^[A-Za-z0-9.-]{1,253}$' -or [int]$server.port -lt 1 -or [int]$server.port -gt 65535) {
+        throw 'El catalogo contiene un servidor duplicado o un endpoint invalido.'
+    }
+    $serverIds[[string]$server.id] = $true
+}
+$script:ServerCatalog = @($serverCatalog.servers)
+$script:ProbeJobs = New-Object System.Collections.ArrayList
+$script:SelectedServer = $null
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'CTR Gasmoxian Launcher'
@@ -263,25 +285,50 @@ $btnOpenLog.Add_Click({
 })
 
 $lblPlayInfo = New-Object System.Windows.Forms.Label
-$lblPlayInfo.Text = 'Configurá DuckStation una sola vez. El botón PLAY prepara lo que falte, parchea tu respaldo, abre CTR y arranca el servidor y cliente privados.'
+$lblPlayInfo.Text = 'Elegí un servidor Gasmoxian y comprobá su protocolo ENet. INICIAR CARRERA abre CTR y conecta el cliente al servidor seleccionado.'
 $lblPlayInfo.Location = New-Object System.Drawing.Point(22, 22)
-$lblPlayInfo.Size = New-Object System.Drawing.Size(750, 42)
+$lblPlayInfo.Size = New-Object System.Drawing.Size(750, 34)
 $tabPlay.Controls.Add($lblPlayInfo)
 
-Add-Label $tabPlay 'DuckStation oficial Windows x64 (descarga y configuración automáticas)' 22 83
-$txtDuckStation = Add-TextBox $tabPlay 22 110 750 $settings.DuckStationPath
-$txtDuckStation.ReadOnly = $true
+Add-Label $tabPlay 'SERVIDORES — estado consultado mediante handshake ENet y respuesta SG_ROOMS v3' 22 58
+$serverList = New-Object System.Windows.Forms.ListView
+$serverList.Location = New-Object System.Drawing.Point(22, 84)
+$serverList.Size = New-Object System.Drawing.Size(750, 188)
+$serverList.View = [System.Windows.Forms.View]::Details
+$serverList.FullRowSelect = $true
+$serverList.GridLines = $true
+$serverList.HideSelection = $false
+$serverList.MultiSelect = $false
+[void]$serverList.Columns.Add('Servidor', 165)
+[void]$serverList.Columns.Add('Direccion', 255)
+[void]$serverList.Columns.Add('Estado', 120)
+[void]$serverList.Columns.Add('Ping', 75)
+[void]$serverList.Columns.Add('En salas', 105)
+foreach ($server in $script:ServerCatalog) {
+    $item = New-Object System.Windows.Forms.ListViewItem([string]$server.name)
+    [void]$item.SubItems.Add("$($server.host):$($server.port)")
+    [void]$item.SubItems.Add('Sin comprobar')
+    [void]$item.SubItems.Add('—')
+    [void]$item.SubItems.Add('—')
+    $item.Tag = $server
+    [void]$serverList.Items.Add($item)
+}
+$preferredServerItem = $serverList.Items | Where-Object { [string]$_.Tag.id -eq [string]$settings.ServerId } | Select-Object -First 1
+if ($preferredServerItem) { $preferredServerItem.Selected = $true }
+elseif ($serverList.Items.Count -gt 0) { $serverList.Items[0].Selected = $true }
+$tabPlay.Controls.Add($serverList)
 
-Add-Label $tabPlay 'Nombre de jugador (1 a 11 caracteres: letras, números, _ o -)' 22 157
-$txtNickname = Add-TextBox $tabPlay 22 184 250 $settings.Nickname
+Add-Label $tabPlay 'Nombre de jugador (1 a 11 caracteres: letras, numeros, _ o -)' 22 280
+$txtNickname = Add-TextBox $tabPlay 22 307 205 $settings.Nickname
 
-$btnPlay = Add-Button $tabPlay 'PLAY — preparar y jugar' 22 237 300
+$btnRefreshServers = Add-Button $tabPlay 'Actualizar servidores' 242 304 135
+$btnPlay = Add-Button $tabPlay 'INICIAR CARRERA' 390 304 180
 $btnPlay.BackColor = [System.Drawing.Color]::FromArgb(32, 105, 165)
 $btnPlay.ForeColor = [System.Drawing.Color]::White
 $btnPlay.FlatAppearance.BorderSize = 0
-$btnStop = Add-Button $tabPlay 'Detener sesión' 340 237 150
+$btnStop = Add-Button $tabPlay 'Detener sesion' 583 304 125
 $btnStop.Enabled = Test-Path -LiteralPath (Join-Path (Get-HostDirectory) 'local-server.pid')
-$btnHostLog = Add-Button $tabPlay 'Abrir log de conexión' 505 237 190
+$btnHostLog = Add-Button $tabPlay 'Log de conexion' 640 344 132
 $btnHostLog.Add_Click({
     $hostLog = Join-Path $script:StateRoot 'logs\local-host.log'
     if (Test-Path -LiteralPath $hostLog -PathType Leaf) {
@@ -293,20 +340,91 @@ $btnHostLog.Add_Click({
 
 $playNote = New-Object System.Windows.Forms.Label
 $playNote.Text = @"
-Flujo PLAY automático:
-1. Verifica el BIN original, el manifiesto CI y las variantes 1P del LGP completo.
-2. Aplica la base oficial, reconstruye el BIGFILE y valida 606 entradas intactas, overlays 230/232 y cuatro assets anexados.
-3. Configura DuckStation para CTR, conserva BIOS/controles y abre el CUE con fastboot.
-4. Inicia GServer, espera el mapa compartido de DuckStation y después abre GClient.
-5. GClient valida su propio estado de boot/versión. En CTR elegí PRIVATE SERVER.
-
-Detener sesión cierra GClient, GServer y DuckStation. Si GClient termina, el emulador se cierra para no dejar una pantalla negra.
+Los servidores remotos requieren estado Online (Gasmoxian v3). El servidor local se inicia en 127.0.0.1 y no se expone a la LAN.
+En CTR elegi PRIVATE SERVER; despues entra a una sala. El anfitrion selecciona pista y pulsa START RACE.
+El launcher configura DuckStation para SCUS-94426 (8 MiB, CPU 4x) y conserva BIOS y controles.
 "@
-$playNote.Location = New-Object System.Drawing.Point(22, 294)
-$playNote.Size = New-Object System.Drawing.Size(750, 180)
+$playNote.Location = New-Object System.Drawing.Point(22, 344)
+$playNote.Size = New-Object System.Drawing.Size(600, 88)
 $playNote.BackColor = [System.Drawing.Color]::FromArgb(241, 245, 249)
 $playNote.Padding = New-Object System.Windows.Forms.Padding(10)
 $tabPlay.Controls.Add($playNote)
+
+Add-Label $tabPlay 'DuckStation' 22 438 100
+$txtDuckStation = Add-TextBox $tabPlay 22 464 750 $settings.DuckStationPath
+$txtDuckStation.ReadOnly = $true
+
+function Start-ServerProbes {
+    $probePath = Join-Path (Get-HostDirectory) 'GServerProbe.exe'
+    if (-not (Test-Path -LiteralPath $probePath -PathType Leaf)) {
+        foreach ($row in $serverList.Items) { $row.SubItems[2].Text = 'Probe no instalado' }
+        $lblPlayInfo.Text = 'La lista esta lista; falta GServerProbe.exe. Actualiza el paquete de GitHub Actions para comprobar disponibilidad ENet.'
+        return
+    }
+    foreach ($job in @($script:ProbeJobs)) {
+        if (-not $job.Process.HasExited) { throw 'Ya hay una comprobacion de servidores en curso.' }
+    }
+    $probeDirectory = Join-Path $script:StateRoot 'probes'
+    New-Item -ItemType Directory -Path $probeDirectory -Force | Out-Null
+    foreach ($row in $serverList.Items) {
+        $server = $row.Tag
+        $row.SubItems[2].Text = 'Comprobando...'
+        $row.SubItems[3].Text = '—'
+        $row.SubItems[4].Text = '—'
+        $stdout = Join-Path $probeDirectory ("$($server.id).json")
+        $stderr = Join-Path $probeDirectory ("$($server.id).err")
+        Remove-Item -LiteralPath $stdout, $stderr -Force -ErrorAction SilentlyContinue
+        $process = Start-Process -FilePath $probePath -ArgumentList @([string]$server.host, [string]$server.port, '--json') -WorkingDirectory (Get-HostDirectory) -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+        [void]$script:ProbeJobs.Add([pscustomobject]@{ Process = $process; Row = $row; Stdout = $stdout; Stderr = $stderr })
+    }
+    $probeTimer.Start()
+}
+
+$probeTimer = New-Object System.Windows.Forms.Timer
+$probeTimer.Interval = 250
+$probeTimer.Add_Tick({
+    foreach ($job in @($script:ProbeJobs)) {
+        $job.Process.Refresh()
+        if (-not $job.Process.HasExited) { continue }
+        if ($job.Process.ExitCode -eq 0 -and (Test-Path -LiteralPath $job.Stdout -PathType Leaf)) {
+            try {
+                $result = Get-Content -LiteralPath $job.Stdout -Raw | ConvertFrom-Json
+                if ($result.online -ne $true -or $result.protocolVersion -ne 3 -or @($result.roomStates).Count -ne 16) {
+                    throw 'Respuesta ENet no compatible.'
+                }
+                $players = 0
+                foreach ($rawCount in $result.roomStates) {
+                    $count = [int]$rawCount
+                    if ($count -gt 8) { $count -= 8 }
+                    $players += $count
+                }
+                $job.Row.SubItems[2].Text = 'Online (v3)'
+                $job.Row.SubItems[3].Text = "$([int]$result.latencyMs) ms"
+                $job.Row.SubItems[4].Text = [string]$players
+            } catch {
+                $job.Row.SubItems[2].Text = 'Respuesta invalida'
+                $job.Row.SubItems[3].Text = '—'
+                $job.Row.SubItems[4].Text = '—'
+            }
+        }
+        else {
+            $job.Row.SubItems[2].Text = 'Sin respuesta'
+            $job.Row.SubItems[3].Text = '—'
+            $job.Row.SubItems[4].Text = '—'
+        }
+        [void]$script:ProbeJobs.Remove($job)
+    }
+    if ($script:ProbeJobs.Count -eq 0) { $probeTimer.Stop() }
+})
+$btnRefreshServers.Add_Click({
+    try { Start-ServerProbes }
+    catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Servidores Gasmoxian', 'OK', 'Warning') | Out-Null }
+})
+$form.Add_Shown({
+    try { Start-ServerProbes }
+    catch { $lblPlayInfo.Text = $_.Exception.Message }
+})
+$serverList.Add_SelectedIndexChanged({ Save-Settings })
 
 $btnBuild.Add_Click({
     if ($script:BuildProcess -and -not $script:BuildProcess.HasExited) {
@@ -337,6 +455,7 @@ function Start-GasmoxianPlay {
     Save-Settings
     $verifiedBuild = Get-VerifiedBuildResult
     $script:PatchedCue = [string]$verifiedBuild.outputCue
+    if ($null -eq $script:SelectedServer) { throw 'Selecciona un servidor antes de iniciar la carrera.' }
     if ($txtNickname.Text -notmatch '^[A-Za-z0-9_-]{1,11}$') { throw 'El nombre debe tener de 1 a 11 letras, números, guion o guion bajo.' }
     $existingDuck = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'duckstation*' })
     if ($existingDuck.Count -gt 0) {
@@ -344,7 +463,9 @@ function Start-GasmoxianPlay {
     }
     $hostDir = Get-HostDirectory
     $startScript = Join-Path $hostDir 'Start-LocalHost.ps1'
-    foreach ($requiredFile in @('GServer.exe','GClient.exe','Start-LocalHost.ps1')) {
+    $requiredFiles = @('GClient.exe','GServerProbe.exe','Start-LocalHost.ps1')
+    if ($script:SelectedServer.local -eq $true) { $requiredFiles += 'GServer.exe' }
+    foreach ($requiredFile in $requiredFiles) {
         if (-not (Test-Path -LiteralPath (Join-Path $hostDir $requiredFile) -PathType Leaf)) {
             throw "Falta $requiredFile en el paquete del launcher. Descargá nuevamente el launcher completo."
         }
@@ -361,7 +482,8 @@ function Start-GasmoxianPlay {
     } catch {
         throw "No se pudo configurar DuckStation: $($_.Exception.Message)"
     }
-    $argLine = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "{0}" -Nickname "{1}" -DuckStationExe "{2}" -GameCue "{3}"' -f $startScript, $txtNickname.Text, $txtDuckStation.Text, $script:PatchedCue
+    $remoteArgument = if ($script:SelectedServer.local -eq $true) { '' } else { '-RemoteServer' }
+    $argLine = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "{0}" -Nickname "{1}" -ServerAddress "{2}" -Port {3} {4} -DuckStationExe "{5}" -GameCue "{6}"' -f $startScript, $txtNickname.Text, $script:SelectedServer.host, $script:SelectedServer.port, $remoteArgument, $txtDuckStation.Text, $script:PatchedCue
     $script:HostProcess = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argLine -WorkingDirectory $hostDir -WindowStyle Hidden -PassThru
     $sessionFile = Join-Path $hostDir 'local-server.pid'
     $sessionRegistered = $false
@@ -383,11 +505,18 @@ function Start-GasmoxianPlay {
         throw 'El host no registró su sesión de forma segura; no se dejó DuckStation abierto.'
     }
     $btnStop.Enabled = $true
-    Add-UiLog 'Orden de inicio: servidor UDP 64001 → DuckStation con CTR → detección de duckstation_PID → Gasmoxian Client.'
+    Add-UiLog ("Servidor seleccionado: {0} ({1}:{2})." -f $script:SelectedServer.name, $script:SelectedServer.host, $script:SelectedServer.port)
+    Add-UiLog 'Orden de inicio: host local (si corresponde) → DuckStation → memoria compartida → Gasmoxian Client.'
 }
 
 $btnPlay.Add_Click({
     try {
+        if ($serverList.SelectedItems.Count -ne 1) { throw 'Selecciona un servidor de la lista.' }
+        $selectedRow = $serverList.SelectedItems[0]
+        $script:SelectedServer = $selectedRow.Tag
+        if ($script:SelectedServer.local -ne $true -and $selectedRow.SubItems[2].Text -ne 'Online (v3)') {
+            throw 'El servidor remoto no tiene un handshake Gasmoxian v3 confirmado. Pulsa Actualizar servidores antes de conectar.'
+        }
         Save-Settings
         if ($txtNickname.Text -notmatch '^[A-Za-z0-9_-]{1,11}$') { throw 'El nombre debe tener de 1 a 11 letras, números, guion o guion bajo.' }
         if (-not $script:PatchedCue -or -not (Test-Path -LiteralPath $script:PatchedCue -PathType Leaf)) {
@@ -409,7 +538,7 @@ $btnStop.Add_Click({
     if (Test-Path -LiteralPath $stopScript) {
         $btnStop.Enabled = $false
         Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList ('-NoLogo -NoProfile -ExecutionPolicy Bypass -File "{0}" -CloseDuckStation' -f $stopScript) -WorkingDirectory (Get-HostDirectory) | Out-Null
-        Add-UiLog 'Se solicitó detener GClient, GServer y DuckStation.'
+        Add-UiLog 'Se solicito detener los procesos creados por esta sesion.'
     } else {
         [System.Windows.Forms.MessageBox]::Show('No se encontró Stop-LocalHost.ps1.', 'Servidor', 'OK', 'Warning') | Out-Null
     }

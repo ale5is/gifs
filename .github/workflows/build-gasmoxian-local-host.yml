@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - work/ctr-online-customtracks
+      - feature/ctr-server-browser-race
     paths:
       - '.gitmodules'
       - '.github/workflows/build-gasmoxian-local-host.yml'
@@ -48,6 +49,7 @@ jobs:
           & .\launcher\tests\test_duckstation_config.ps1
           & .\launcher\tests\test_mkpsxiso_toolchain.ps1
           & .\launcher\tests\test_local_host_order.ps1
+          & .\launcher\tests\test_server_browser.ps1
           & .\launcher\tests\test_ps1_cd_read_callback.ps1
           & .\launcher\tests\test_gclient_early_attach.ps1
           & .\launcher\tests\test_ps1_intro_skip.ps1
@@ -95,7 +97,7 @@ jobs:
           $reservation = [System.Net.Sockets.UdpClient]::new(0)
           $port = ([System.Net.IPEndPoint]$reservation.Client.LocalEndPoint).Port
           $reservation.Dispose()
-          $server = Start-Process -FilePath $serverPath -ArgumentList @('-p', "$port") -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          $server = Start-Process -FilePath $serverPath -ArgumentList @('-p', "$port", '-b', '127.0.0.1') -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
           try {
             $bound = $false
             for ($i = 0; $i -lt 40; $i++) {
@@ -104,7 +106,7 @@ jobs:
                 throw "GServer exited with code $($server.ExitCode)."
               }
               $endpoint = Get-NetUDPEndpoint -LocalPort $port -ErrorAction SilentlyContinue |
-                Where-Object { $_.OwningProcess -eq $server.Id } | Select-Object -First 1
+                Where-Object { $_.OwningProcess -eq $server.Id -and $_.LocalAddress -eq '127.0.0.1' } | Select-Object -First 1
               if ($endpoint) { $bound = $true; break }
               Start-Sleep -Milliseconds 250
             }
@@ -115,8 +117,12 @@ jobs:
             Write-Host "GServer is listening on UDP $port (PID $($server.Id))."
           $probePath = Join-Path $env:RUNNER_TEMP 'gasmoxian-build\GServerProbe.exe'
           if (-not (Test-Path $probePath)) { throw 'GServerProbe.exe was not produced.' }
-          & $probePath '127.0.0.1' "$port"
+          $probeJson = & $probePath '127.0.0.1' "$port" --json
           if ($LASTEXITCODE -ne 0) { throw "GServer ENet protocol probe failed ($LASTEXITCODE)." }
+          $probeResult = $probeJson | ConvertFrom-Json
+          if ($probeResult.online -ne $true -or $probeResult.protocolVersion -ne 3 -or @($probeResult.roomStates).Count -ne 16) {
+            throw 'GServer ENet probe returned an invalid v3 room-list payload.'
+          }
           }
           finally {
             if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
@@ -129,6 +135,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path (Join-Path $package 'data\host') | Out-Null
           Copy-Item (Join-Path $env:RUNNER_TEMP 'gasmoxian-build\GServer.exe') $package
           Copy-Item (Join-Path $env:RUNNER_TEMP 'gasmoxian-build\GClient.exe') $package
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'gasmoxian-build\GServerProbe.exe') $package
           Copy-Item 'mods/Windows/Gasmoxian/Network_PC/Start-LocalHost.ps1' $package
           Copy-Item 'mods/Windows/Gasmoxian/Network_PC/Stop-LocalHost.ps1' $package
           Copy-Item 'mods/Windows/Gasmoxian/Network_PC/Start-LocalHost.bat' $package
@@ -384,7 +391,7 @@ jobs:
             throw 'The linked GASMODSC memory footprint does not fit the reserved 0xA0000-byte module window.'
           }
           $hostManifest = @()
-          foreach ($name in @('GClient.exe','GServer.exe')) {
+          foreach ($name in @('GClient.exe','GServer.exe','GServerProbe.exe')) {
             $file = Join-Path $network $name
             if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -le 0) { throw "Missing host binary: $name" }
             $hostManifest += [ordered]@{

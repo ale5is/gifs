@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "servers": [
+    {
+      "id": "mednafen-peru",
+      "name": "Mednafen Peru",
+      "host": "mednafen-peru2.ddns.net",
+      "port": 54321,
+      "region": "Peru",
+      "local": false
+    },
+    {
+      "id": "mednafen-usa",
+      "name": "Mednafen USA",
+      "host": "mednafen-us.ddns.net",
+      "port": 54321,
+      "region": "USA",
+      "local": false
+    },
+    {
+      "id": "gasmox-chile",
+      "name": "Gasmox Chile",
+      "host": "ctr.ryu7w7.xyz",
+      "port": 5727,
+      "region": "Chile",
+      "local": false
+    },
+    {
+      "id": "gasmox-brazil",
+      "name": "Gasmox Brazil",
+      "host": "gasmoxbr.duckdns.org",
+      "port": 5029,
+      "region": "Brazil",
+      "local": false
+    },
+    {
+      "id": "gasmox-asia",
+      "name": "Gasmox Asia",
+      "host": "38.47.191.253",
+      "port": 7777,
+      "region": "Asia",
+      "local": false
+    },
+    {
+      "id": "local-host",
+      "name": "Mi servidor local",
+      "host": "127.0.0.1",
+      "port": 64001,
+      "region": "Local",
+      "local": true
+    }
+  ]
+}

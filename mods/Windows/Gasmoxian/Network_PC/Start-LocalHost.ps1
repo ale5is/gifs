@@ -6,6 +6,11 @@ param(
     [ValidateRange(1, 65535)]
     [int]$Port = 64001,
 
+    [ValidatePattern('^[A-Za-z0-9.-]{1,253}$')]
+    [string]$ServerAddress = '127.0.0.1',
+
+    [switch]$RemoteServer,
+
     [string]$DuckStationExe = '',
 
     [string]$GameCue = '',
@@ -30,6 +35,8 @@ $closeDuckStation = $false
 $transcriptStarted = $false
 $duckStationProcessName = ''
 if ($DuckStationExe) { $duckStationProcessName = [IO.Path]::GetFileNameWithoutExtension($DuckStationExe) }
+$sessionServerPath = $serverExe
+if ($RemoteServer) { $sessionServerPath = '' }
 $sessionState = [ordered]@{
     hostPid = $PID
     hostScriptPath = $PSCommandPath
@@ -37,7 +44,7 @@ $sessionState = [ordered]@{
     clientPid = 0
     duckStationPid = 0
     port = $Port
-    serverPath = $serverExe
+    serverPath = $sessionServerPath
     clientPath = $clientExe
     duckStationPath = $DuckStationExe
     duckStationProcessName = $duckStationProcessName
@@ -51,8 +58,12 @@ function Save-SessionState {
     $sessionState | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $pidFile -Encoding UTF8
 }
 
-if (-not (Test-Path -LiteralPath $serverExe -PathType Leaf)) {
+if (-not $RemoteServer -and -not (Test-Path -LiteralPath $serverExe -PathType Leaf)) {
     throw "No se encontró GServer.exe junto a este script. Descargá el artefacto Windows x64 y extraelo completo."
+}
+
+if ($ServerOnly -and $RemoteServer) {
+    throw '-ServerOnly solo es valido para el host local.'
 }
 
 if (-not $ServerOnly -and -not (Test-Path -LiteralPath $clientExe -PathType Leaf)) {
@@ -102,46 +113,54 @@ if (Test-Path -LiteralPath $pidFile) {
 
 Remove-Item -LiteralPath $stopFile -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $hostDirectory -Force | Out-Null
-Set-Content -LiteralPath $hostFile -Value @('127.0.0.1', [string]$Port) -Encoding Ascii
+Set-Content -LiteralPath $hostFile -Value @($ServerAddress, [string]$Port) -Encoding Ascii
 
 try {
     Save-SessionState
-    Write-Host "Iniciando servidor Gasmoxian local en UDP $Port ..." -ForegroundColor Cyan
-    $serverProcess = Start-Process -FilePath $serverExe -ArgumentList @('-p', [string]$Port) -WorkingDirectory $root -PassThru
-    $sessionState.serverPid = $serverProcess.Id
-    Save-SessionState
-
     New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
     Start-Transcript -LiteralPath $logPath -Append -Force | Out-Null
     $transcriptStarted = $true
-    $bound = $false
-    for ($attempt = 0; $attempt -lt 40; $attempt++) {
-        if ($serverProcess.HasExited) {
-            throw "GServer terminó al iniciar (código $($serverProcess.ExitCode)). Revisá la ventana del servidor."
+
+    if (-not $RemoteServer) {
+        Write-Host "Iniciando servidor Gasmoxian local en 127.0.0.1 UDP $Port ..." -ForegroundColor Cyan
+        $serverStdout = Join-Path $logDirectory 'gserver.stdout.log'
+        $serverStderr = Join-Path $logDirectory 'gserver.stderr.log'
+        Remove-Item -LiteralPath $serverStdout, $serverStderr -Force -ErrorAction SilentlyContinue
+        $serverProcess = Start-Process -FilePath $serverExe -ArgumentList @('-p', [string]$Port, '-b', '127.0.0.1') -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput $serverStdout -RedirectStandardError $serverStderr -PassThru
+        $sessionState.serverPid = $serverProcess.Id
+        Save-SessionState
+
+        $bound = $false
+        for ($attempt = 0; $attempt -lt 40; $attempt++) {
+            if ($serverProcess.HasExited) {
+                $serverError = if (Test-Path -LiteralPath $serverStderr) { Get-Content -LiteralPath $serverStderr -Raw } else { 'sin detalle' }
+                throw "GServer terminó al iniciar (código $($serverProcess.ExitCode)): $serverError"
+            }
+            $endpoint = Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue |
+                Where-Object { $_.OwningProcess -eq $serverProcess.Id -and $_.LocalAddress -eq '127.0.0.1' } |
+                Select-Object -First 1
+            if ($endpoint) { $bound = $true; break }
+            Start-Sleep -Milliseconds 250
         }
-
-        $endpoint = Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue |
-            Where-Object { $_.OwningProcess -eq $serverProcess.Id } |
-            Select-Object -First 1
-        if ($endpoint) {
-            $bound = $true
-            break
+        if (-not $bound) { throw "GServer no confirmó el bind exclusivo a 127.0.0.1 UDP $Port." }
+        $probeExe = Join-Path $root 'GServerProbe.exe'
+        if (-not (Test-Path -LiteralPath $probeExe -PathType Leaf)) { throw 'No se encontro GServerProbe.exe para validar el host local.' }
+        $probeStdout = Join-Path $logDirectory 'local-probe.json'
+        $probeStderr = Join-Path $logDirectory 'local-probe.err'
+        Remove-Item -LiteralPath $probeStdout, $probeStderr -Force -ErrorAction SilentlyContinue
+        $probeProcess = Start-Process -FilePath $probeExe -ArgumentList @('127.0.0.1', [string]$Port, '--json') -WorkingDirectory $root -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput $probeStdout -RedirectStandardError $probeStderr
+        if ($probeProcess.ExitCode -ne 0) {
+            $probeError = if (Test-Path -LiteralPath $probeStderr) { Get-Content -LiteralPath $probeStderr -Raw } else { 'sin detalle' }
+            throw "GServer no supero el handshake ENet v3 local: $probeError"
         }
-        Start-Sleep -Milliseconds 250
+        $probeResult = Get-Content -LiteralPath $probeStdout -Raw | ConvertFrom-Json
+        if ($probeResult.online -ne $true -or $probeResult.protocolVersion -ne 3 -or @($probeResult.roomStates).Count -ne 16) {
+            throw 'GServer respondio con un protocolo o una lista de salas incompatible.'
+        }
+        Write-Host "Servidor local activo y validado por ENet v3 en 127.0.0.1:$Port." -ForegroundColor Green
     }
-
-    if (-not $bound) {
-        throw "GServer sigue ejecutándose, pero Windows no confirmó que haya reservado UDP $Port."
-    }
-
-    Write-Host "Servidor activo. Cliente local configurado en 127.0.0.1:$Port." -ForegroundColor Green
-    $lanAddresses = Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred -ErrorAction SilentlyContinue |
-        Where-Object { $_.InterfaceAlias -notmatch 'Loopback' -and $_.IPAddress -notlike '169.254.*' } |
-        Select-Object InterfaceAlias, IPAddress -Unique
-    if ($lanAddresses) {
-        Write-Host 'Direcciones IPv4 disponibles para otros jugadores:' -ForegroundColor Yellow
-        $lanAddresses | Format-Table -AutoSize | Out-Host
-        Write-Host "En sus host.txt deben usar la IP de la interfaz correcta y el puerto UDP $Port."
+    else {
+        Write-Host "Conectando a servidor remoto $ServerAddress`:$Port; GServer local desactivado." -ForegroundColor Cyan
     }
 
     if ($ServerOnly) {
@@ -221,7 +240,7 @@ namespace Gasmoxian {
     Save-SessionState
     while ($true) {
         $clientProcess.Refresh()
-        $serverProcess.Refresh()
+        if ($serverProcess) { $serverProcess.Refresh() }
         if ($clientProcess.HasExited) { break }
         if (Test-Path -LiteralPath $stopFile) {
             Write-Host 'Detención solicitada desde el launcher.' -ForegroundColor Yellow
@@ -229,7 +248,7 @@ namespace Gasmoxian {
             Stop-Process -Id $clientProcess.Id -Force -ErrorAction SilentlyContinue
             break
         }
-        if ($serverProcess.HasExited) {
+        if ($serverProcess -and $serverProcess.HasExited) {
             Write-Host 'GServer terminó inesperadamente; cerrando cliente y DuckStation.' -ForegroundColor Red
             $closeDuckStation = $true
             Stop-Process -Id $clientProcess.Id -Force -ErrorAction SilentlyContinue

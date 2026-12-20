@@ -11,7 +11,7 @@ CTR Gasmoxian Launcher - Windows x64
 Before building, the launcher verifies build-info.json schema version 2:
 - CI project commit and workflow run.
 - SHA256 and size for all 15 PS1 sections.
-- SHA256 and size for GClient.exe and GServer.exe.
+- SHA256 and size for GClient.exe, GServer.exe and GServerProbe.exe.
 - CTR-tools r14 package hash and the PS1 memory layout.
 - Linked GASMODSC memory footprint from __mod_end in mod.elf, including BSS/padding.
 
@@ -33,9 +33,17 @@ The output names are CTR-Gasmoxian-LGP.bin and CTR-Gasmoxian-LGP.cue. Old
 timestamped images created by this launcher are removed only after a new image
 passes validation.
 
-PLAY configures DuckStation for CTR only, starts GServer, opens DuckStation with
-fastboot, waits for its shared-memory mapping and then starts GClient. GClient
-keeps its own PS1 boot/version gate. Select PRIVATE SERVER in the Gasmoxian menu.
+The Play tab lists the five configured public Gasmoxian endpoints and the local
+host. Refresh uses GServerProbe.exe to perform an ENet handshake and require the
+Gasmoxian v3 16-room response; DNS resolution alone is never shown as Online.
+The room player count is a snapshot from the server's initial room packet.
+
+INICIAR CARRERA configures DuckStation for CTR only, starts a loopback-only
+GServer when the local host is selected, opens DuckStation with fastboot, waits
+for its shared-memory mapping and then starts GClient. For a remote server it
+does not start a local GServer and writes the selected endpoint to host.txt.
+In CTR select PRIVATE SERVER, enter a room, then the host selects the track and
+presses START RACE. GClient keeps its own PS1 boot/version gate.
 When GClient exits, the host closes DuckStation so an orphaned black window is
 not left behind.
 

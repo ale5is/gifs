@@ -13,7 +13,15 @@ int main(int argc, char** argv)
 	ENetEvent event;
 	int connected = 0;
 	int receivedRooms = 0;
+	int jsonOutput = 0;
+	int latencyMs = -1;
+	unsigned char roomStates[16] = { 0 };
+	enet_uint32 connectedAt = 0;
 	int attempt;
+	int i;
+	for (i = 1; i < argc; i++)
+		if (strcmp(argv[i], "--json") == 0)
+			jsonOutput = 1;
 
 	if (enet_initialize() != 0)
 	{
@@ -54,7 +62,7 @@ int main(int argc, char** argv)
 			if (event.type == ENET_EVENT_TYPE_CONNECT)
 			{
 				connected = 1;
-				printf("Connected to GServer at %s:%u.\n", hostName, port);
+					connectedAt = enet_time_get();
 			}
 			else if (event.type == ENET_EVENT_TYPE_RECEIVE)
 			{
@@ -64,7 +72,12 @@ int main(int argc, char** argv)
 					data[1] == 16 && data[2] == 3 && data[3] == 0)
 				{
 					receivedRooms = 1;
-					printf("Received SG_ROOMS: protocol v3, 16 rooms.\n");
+						latencyMs = (int)(enet_time_get() - connectedAt);
+						for (i = 0; i < 16; i++)
+						{
+							unsigned char packed = data[4 + (i / 2)];
+							roomStates[i] = (i & 1) ? (packed >> 4) : (packed & 0x0f);
+						}
 				}
 				enet_packet_destroy(event.packet);
 			}
@@ -89,6 +102,19 @@ int main(int argc, char** argv)
 	{
 		fprintf(stderr, "GServer did not return a valid SG_ROOMS packet.\n");
 		return EXIT_FAILURE;
+	}
+
+	if (jsonOutput)
+	{
+		printf("{\"online\":true,\"protocolVersion\":3,\"rooms\":16,\"latencyMs\":%d,\"roomStates\":[", latencyMs);
+		for (i = 0; i < 16; i++)
+			printf("%s%u", i ? "," : "", (unsigned int)roomStates[i]);
+		printf("]}\n");
+	}
+	else
+	{
+		printf("Connected to GServer at %s:%u.\n", hostName, port);
+		printf("Received SG_ROOMS: protocol v3, 16 rooms.\n");
 	}
 
 	return EXIT_SUCCESS;

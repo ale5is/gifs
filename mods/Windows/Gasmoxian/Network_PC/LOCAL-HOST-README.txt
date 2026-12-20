@@ -13,13 +13,13 @@ El cliente y el servidor incluidos están compilados con el runtime estático de
 5. El cliente local se conecta a 127.0.0.1 por UDP 64001.
 6. Al cerrar GClient, el script detiene GServer. También podés usar Stop-LocalHost.bat.
 
-El servidor escucha en todas las interfaces de red. Para que entren otras PC de tu
-LAN, usá la IPv4 LAN de esta PC en su archivo data/host/host.txt y mantené el puerto
-UDP 64001. Windows Firewall puede pedir permiso para GServer. Para jugar por Internet
-también necesitás permitir y redirigir UDP 64001 en el router; este paquete no cambia
-el firewall ni el router automáticamente.
+El launcher inicia el host local ligado exclusivamente a 127.0.0.1 para que una
+prueba local no exponga el servidor a la LAN. La seleccion de servidores remotos
+omite el proceso GServer local y escribe el endpoint remoto en data/host/host.txt.
+El navegador usa GServerProbe.exe para comprobar el handshake ENet v3 y la respuesta
+de 16 salas antes de habilitar la conexion remota.
 
-Modo solo servidor: Start-LocalHost.bat -ServerOnly. Abrí DuckStation y GClient.exe
+Modo solo servidor: Start-LocalHost.bat -ServerOnly. Abri DuckStation y GClient.exe
 manualmente desde esta misma carpeta; iniciá GClient cuando exista duckstation_<PID>.
 
 GClient necesita que DuckStation exporte su memoria compartida y use 8 MiB de RAM.
