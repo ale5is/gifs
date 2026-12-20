@@ -701,3 +701,6 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("-CloseDuckStation", source)
         self.assertIn("Detener sesión", source)
 
+
+if __name__ == "__main__":
+    unittest.main()

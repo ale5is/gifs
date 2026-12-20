@@ -990,3 +990,17 @@ void StateZero()
 	// This loads UI textures (shared.vrm)
 	// This includes traffic lights, font, and more
 	// In nopsx VRAM debug viewer:
+	// 	the area between 2 screen buffers and top right corner in vram
+	// sdata->ptrBigfile1 is the Pointer to "cd position of bigfile"
+	// Add a bookmark before loading (param_3 is 0 in the call)
+	DECOMP_LOAD_VramFile(sdata->ptrBigfile1, 0x102, 0, &vramSize, 0xffffffff);
+
+	sdata->mainGameState = 3;
+
+	// start loading
+	sdata->Loading.stage = 0;
+
+	clockEffect = &gGT->clockEffectEnabled;
+	gGT->gameMode1 |= LOADING;
+	gGT->clockEffectEnabled = *clockEffect & 0xfffe;
+}
