@@ -386,7 +386,7 @@ $probeTimer.Add_Tick({
     foreach ($job in @($script:ProbeJobs)) {
         $job.Process.Refresh()
         if (-not $job.Process.HasExited) { continue }
-        if ($job.Process.ExitCode -eq 0 -and (Test-Path -LiteralPath $job.Stdout -PathType Leaf)) {
+        if ((Test-Path -LiteralPath $job.Stdout -PathType Leaf) -and (Get-Item -LiteralPath $job.Stdout).Length -gt 0) {
             try {
                 $result = Get-Content -LiteralPath $job.Stdout -Raw | ConvertFrom-Json
                 if ($result.online -ne $true -or $result.protocolVersion -ne 3 -or @($result.roomStates).Count -ne 16) {

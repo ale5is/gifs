@@ -21,6 +21,7 @@ $launcher = Get-Content -LiteralPath (Join-Path $launcherRoot 'GasmoxianLauncher
 foreach ($required in @('System.Windows.Forms.ListView', 'GServerProbe.exe', 'Online (v3)', 'INICIAR CARRERA', 'ServerAddress', '-RemoteServer')) {
     if (-not $launcher.Contains($required)) { throw "Server browser launcher contract is missing: $required" }
 }
+if ($launcher -match '\$job\.Process\.ExitCode') { throw 'The async UI probe must trust validated JSON, not an unavailable Process.ExitCode.' }
 if ($launcher -notmatch '@\(\$result\.hostManifest\)\.Count -lt 2 -or @\(\$result\.hostManifest\)\.Count -gt 3') {
     throw 'The launcher must accept older verified images and current three-binary manifests.'
 }
