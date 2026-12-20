@@ -461,6 +461,9 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("readyToBreak = vSyncBetweenDrawSync > 6", source)
         self.assertIn("0x8000C3A0", source)
         self.assertIn("0x8000C3A4", source)
+        self.assertIn("GASMOXIAN_BREAK_DIAG(value) (*(volatile u_int*)0x8000C3AC", source)
+        for marker in ("0x33000001", "0x33000002", "0x33000003", "0x33000004"):
+            self.assertIn(f"GASMOXIAN_BREAK_DIAG({marker});", source)
         self.assertNotIn("ReadyToBreak(gGT)", source)
         self.assertIn("GASMOXIAN_CAPTURE_IRQ_STATE();", source)
         self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000021);", source)
