@@ -2,6 +2,11 @@
 
 void DECOMP_VehBirth_TeleportSelf(struct Driver *d, u_char spawnFlag, int spawnPosY)
 {
+#ifdef USE_GASMOXIAN
+	// Reserved diagnostic word immediately after OnlineCTR; it is outside the
+	// shared ABI and lets the host identify a stall inside the spawn routine.
+	*(volatile u_int*)0x8000C3FC = 0x8000000A;
+#endif
     char i;
     char boolSpawnAtBossDoor;
     char numPlyr;
@@ -271,6 +276,10 @@ void DECOMP_VehBirth_TeleportSelf(struct Driver *d, u_char spawnFlag, int spawnP
     posTop[1] = posBottom[1] - 0x100;
     posTop[2] = posBottom[2];
 
+#ifdef USE_GASMOXIAN
+	*(volatile u_int*)0x8000C3FC = 0x8000000B;
+#endif
+
 	#ifdef REBUILD_PC
 
 	for(int i = 0; i < 7; i++)
@@ -296,7 +305,13 @@ void DECOMP_VehBirth_TeleportSelf(struct Driver *d, u_char spawnFlag, int spawnP
 
 	#else
 
-    COLL_SearchTree_FindQuadblock_Touching(&posTop[0], &posBottom[0], sps, 0);
+#ifdef USE_GASMOXIAN
+	    *(volatile u_int*)0x8000C3FC = 0x8000000C;
+#endif
+	    COLL_SearchTree_FindQuadblock_Touching(&posTop[0], &posBottom[0], sps, 0);
+#ifdef USE_GASMOXIAN
+	    *(volatile u_int*)0x8000C3FC = 0x8000000D;
+#endif
 
     // if collision was not found
     if (sps->boolDidTouchQuadblock == 0)
@@ -614,4 +629,8 @@ SKIP_WEAPON:
     {
         d->superEngineTimer = 0x2d00;
     }
+
+#ifdef USE_GASMOXIAN
+	*(volatile u_int*)0x8000C3FC = 0x8000000E;
+#endif
 }
