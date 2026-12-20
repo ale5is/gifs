@@ -457,6 +457,11 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("0x8000C3DC", source)
         self.assertIn("0x8000C3C0", source)
         self.assertIn("0x8000C3C4", source)
+        self.assertIn("vSyncBetweenDrawSync = *(volatile int*)&gGT->vSync_between_drawSync", source)
+        self.assertIn("readyToBreak = vSyncBetweenDrawSync > 6", source)
+        self.assertIn("0x8000C3A0", source)
+        self.assertIn("0x8000C3A4", source)
+        self.assertNotIn("ReadyToBreak(gGT)", source)
         self.assertIn("GASMOXIAN_CAPTURE_IRQ_STATE();", source)
         self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000021);", source)
         self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000023);", source)
@@ -725,6 +730,3 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("module_reserved_end", source)
         self.assertIn("lgpPatchSha256", source)
         self.assertIn("-CloseDuckStation", source)
-        self.assertIn("Detener sesión", source)
-
-

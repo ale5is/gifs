@@ -1812,17 +1812,6 @@ int ReadyToFlip(struct GameTracker* gGT)
 }
 
 __attribute__((optimize("O0")))
-int ReadyToBreak(struct GameTracker* gGT)
-{
-	return
-
-		// if more than 6 VSYNCs passed since
-		// the last successful draw, FPS < 10fps
-		gGT->vSync_between_drawSync > 6;
-}
-
-
-
 void RenderVSYNC(struct GameTracker* gGT)
 {
 	GASMOXIAN_CAPTURE_IRQ_STATE();
@@ -1877,7 +1866,15 @@ void RenderVSYNC(struct GameTracker* gGT)
 #endif
 
 #ifndef REBUILD_PC
-		if(ReadyToBreak(gGT))
+		// Read the callback-updated counter every poll; do not cache it across
+		// iterations while the main thread waits for a VBlank-driven flip.
+		int vSyncBetweenDrawSync = *(volatile int*)&gGT->vSync_between_drawSync;
+		int readyToBreak = vSyncBetweenDrawSync > 6;
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+		*(volatile u_int*)0x8000C3A0 = (u_int)vSyncBetweenDrawSync;
+		*(volatile u_int*)0x8000C3A4 = (u_int)readyToBreak;
+	#endif
+		if(readyToBreak)
 		{
 				GASMOXIAN_RENDER_DIAG(0x30000024);
 			// just quit and try the next frame
@@ -1976,4 +1973,3 @@ HandleMirrorMode(ot, USE_MIRROR);
 void __attribute__ ((section (".end"))) Mods7_EndOfFile()
 {
 	// leave empty
-}
