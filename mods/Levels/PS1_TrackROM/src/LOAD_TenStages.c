@@ -645,10 +645,10 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			// game is now loading
 			sdata->load_inProgress = 1;
 			
-			if(GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID))
+			const struct GasmoxianCustomTrack* customTrack = GASMOXIAN_FindCustomTrack(gGT->levelID);
+				if (customTrack != 0)
 			{
-				int customTrackOffset = (gGT->levelID == GASMOXIAN_TRACK_WUMPA_WORLD) ? 2 : 0;
-					int customLevIndex = 608 + customTrackOffset;
+				int customLevIndex = customTrack->levBigfileIndex;
 					void* customLevBuffer;
 				// NTSC-U has 608 retail BIGFILE entries (0-607). The launcher
 				// appends the custom LEV/VRM pairs at 608-611. 221-224 are
@@ -670,7 +670,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 					}
 
 				// adds VRAM to loading queue
-				GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, 609 + customTrackOffset, 0, 0);
+				GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, customTrack->vrmBigfileIndex, 0, 0);
 			
 				// adds LEV to loading queue
 					GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, customLevIndex,

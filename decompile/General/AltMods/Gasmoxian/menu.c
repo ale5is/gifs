@@ -1,6 +1,7 @@
 #include <common.h>
 #include "global.h"
 #include "utils.h"
+#include "custom_tracks.h"
 
 extern const char* options[16];
 extern int label;
@@ -449,14 +450,10 @@ void NewPage_Tracks()
 	for (int i = 0; i < 8; i++)
 	{
 		int id = 8 * octr->PageNumber + i;
-		if (id == GASMOXIAN_TRACK_HASTY_HEDGES)
+		const struct GasmoxianCustomTrack* customTrack = GASMOXIAN_FindCustomTrack(id);
+		if (customTrack != 0)
 		{
-			sdata->lngStrings[0x9a + i] = "HASTY HEDGES";
-			menuRows[i].stringIndex = 0x9a + i;
-		}
-		else if (id == GASMOXIAN_TRACK_WUMPA_WORLD)
-		{
-			sdata->lngStrings[0x9a + i] = "WUMPA WORLD";
+			sdata->lngStrings[0x9a + i] = (char*)customTrack->displayName;
 			menuRows[i].stringIndex = 0x9a + i;
 		}
 		else if (id > TURBO_TRACK)
@@ -1184,13 +1181,10 @@ void PrintRecvTrack()
 
 
 
-	char* trackName;
-	if (octr->levelID == GASMOXIAN_TRACK_HASTY_HEDGES)
-		trackName = "HASTY HEDGES";
-	else if (octr->levelID == GASMOXIAN_TRACK_WUMPA_WORLD)
-		trackName = "WUMPA WORLD";
-	else
-		trackName = sdata->lngStrings[data.metaDataLEV[octr->levelID].name_LNG];
+	const struct GasmoxianCustomTrack* customTrack = GASMOXIAN_FindCustomTrack(octr->levelID);
+	char* trackName = customTrack != 0
+		? (char*)customTrack->displayName
+		: sdata->lngStrings[data.metaDataLEV[octr->levelID].name_LNG];
 
 	sprintf(message, "%s%s", trackText[gmoxLngIndex], trackName);
 

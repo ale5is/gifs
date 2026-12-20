@@ -223,7 +223,8 @@ class Ps1LoadGuardTests(unittest.TestCase):
         stage_six_end = source.index("\n\t\tcase 7:", stage_six_start)
         stage_six = source[stage_six_start:stage_six_end]
         self.assertIn("DECOMP_Music_AsyncParseBanks();", stage_six)
-        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, 609 + customTrackOffset, 0, 0);", stage_six)
+        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, customTrack->vrmBigfileIndex, 0, 0);", stage_six)
+        self.assertIn("GASMOXIAN_FindCustomTrack(gGT->levelID)", stage_six)
         self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, customLevIndex,", stage_six)
         self.assertIn("&DECOMP_LOAD_Callback_LEV", stage_six)
         self.assertNotIn("iVar9 = Music_AsyncParseBanks();", stage_six)
@@ -268,11 +269,16 @@ class Ps1LoadGuardTests(unittest.TestCase):
 
     def test_custom_tracks_use_appended_bigfile_entries_not_retail_overlay_slots(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
-        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, 609 + customTrackOffset", source)
-        self.assertIn("int customLevIndex = 608 + customTrackOffset;", source)
+        self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, customTrack->vrmBigfileIndex", source)
+        self.assertIn("int customLevIndex = customTrack->levBigfileIndex;", source)
+        self.assertNotIn("customTrackOffset", source)
         self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_DRAM, customLevIndex", source)
         self.assertNotIn("LT_VRAM, 222 + customTrackOffset", source)
         self.assertNotIn("LT_DRAM, 221 + customTrackOffset", source)
+
+        registry = (ROOT / "decompile/General/AltMods/Gasmoxian/custom_tracks.h").read_text(encoding="utf-8")
+        self.assertIn('X(GASMOXIAN_TRACK_HASTY_HEDGES, 608, 609, "HASTY HEDGES")', registry)
+        self.assertIn('X(GASMOXIAN_TRACK_WUMPA_WORLD, 610, 611, "WUMPA WORLD")', registry)
 
         build_list = (ROOT / "rebuild_PS1" / "buildList.txt").read_text(encoding="utf-8")
         self.assertNotIn("src/tracks/hastyhedges.lev", build_list)

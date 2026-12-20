@@ -29,6 +29,9 @@ GClient mantiene su propia compuerta de boot/versión. Si GClient termina, el ho
 
 ## Parcheo de pistas LGP
 
+El flujo original de CTR-ModSDK/Gasmoxian y su adaptación a este proyecto se
+documentan paso a paso en [GASMOXIAN-CUSTOM-TRACK-PATCH-FLOW.md](docs/GASMOXIAN-CUSTOM-TRACK-PATCH-FLOW.md).
+
 La fuente es el parche completo Lolo Racing GP:
 
 - Página: https://www.mediafire.com/file/hm4lpcredjqwagn/LoloRacingGP.xdelta/file

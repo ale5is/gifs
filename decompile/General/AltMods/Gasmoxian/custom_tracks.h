@@ -10,8 +10,44 @@
 #define GASMOXIAN_LOBBY_LEVEL_ID 38
 #define GASMOXIAN_TRACK_HASTY_HEDGES 0x14
 #define GASMOXIAN_TRACK_WUMPA_WORLD  0x15
-#define GASMOXIAN_IS_CUSTOM_TRACK(id) \
-	(((id) == GASMOXIAN_TRACK_HASTY_HEDGES) || ((id) == GASMOXIAN_TRACK_WUMPA_WORLD))
+
+// Keep the game IDs, display names and appended BIGFILE LEV/VRM indices in
+// one registry. Add a new custom track here only after its assets and
+// BIGFILE package entries have been verified by plugins/plugin.py.
+#define GASMOXIAN_CUSTOM_TRACK_LIST(X) \
+	X(GASMOXIAN_TRACK_HASTY_HEDGES, 608, 609, "HASTY HEDGES") \
+	X(GASMOXIAN_TRACK_WUMPA_WORLD, 610, 611, "WUMPA WORLD")
+
+struct GasmoxianCustomTrack
+{
+	int levelID;
+	int levBigfileIndex;
+	int vrmBigfileIndex;
+	const char* displayName;
+};
+
+#define GASMOXIAN_TRACK_ENTRY(id, lev, vrm, name) { id, lev, vrm, name },
+static const struct GasmoxianCustomTrack GASMOXIAN_CUSTOM_TRACKS[] =
+{
+	GASMOXIAN_CUSTOM_TRACK_LIST(GASMOXIAN_TRACK_ENTRY)
+};
+#undef GASMOXIAN_TRACK_ENTRY
+
+#define GASMOXIAN_CUSTOM_TRACK_COUNT \
+	(sizeof(GASMOXIAN_CUSTOM_TRACKS) / sizeof(GASMOXIAN_CUSTOM_TRACKS[0]))
+
+static const struct GasmoxianCustomTrack* GASMOXIAN_FindCustomTrack(int levelID)
+{
+	int i;
+	for (i = 0; i < GASMOXIAN_CUSTOM_TRACK_COUNT; i++)
+	{
+		if (GASMOXIAN_CUSTOM_TRACKS[i].levelID == levelID)
+			return &GASMOXIAN_CUSTOM_TRACKS[i];
+	}
+	return 0;
+}
+
+#define GASMOXIAN_IS_CUSTOM_TRACK(id) (GASMOXIAN_FindCustomTrack(id) != 0)
 
 // This port keeps GASMODSC.BIN separate at 0x80700000. Do not let the
 // expanded MEMPACK range grow across it. Two 120 KiB temporary PrimMem
