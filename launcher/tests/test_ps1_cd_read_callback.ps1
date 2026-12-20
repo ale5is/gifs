@@ -10,6 +10,13 @@ $callbackCode = $callbackSource -replace '(?m)^\s*//.*$', ''
 $queuePath = Join-Path $projectRoot 'decompile\General\LOAD\LOAD_A37_NextQueuedFile.c'
 $queueSource = Get-Content -LiteralPath $queuePath -Raw
 $queueCode = $queueSource -replace '(?m)^\s*//.*$', ''
+$dmaHeaderPath = Join-Path $projectRoot 'include\gasmoxian_cd_dma.h'
+if (-not (Test-Path -LiteralPath $dmaHeaderPath -PathType Leaf)) {
+    throw 'The PS1 CD DMA boundary helper must exist before asynchronous reads can cross the 2 MiB RAM limit.'
+}
+$dmaHeader = Get-Content -LiteralPath $dmaHeaderPath -Raw
+$mainPath = Join-Path $projectRoot 'decompile\General\MAIN\MainMain.c'
+$mainCode = Get-Content -LiteralPath $mainPath -Raw
 
 if ($code -notmatch 'pcVar4\s*=\s*\(CdlCB\)&DECOMP_LOAD_ReadFileASyncCallback') {
     throw 'PS1 queued file reads must retain the original asynchronous completion callback.'
@@ -23,8 +30,8 @@ if ($code -notmatch '(?s)#ifndef REBUILD_PC\s*if\s*\(callback == 0\)\s*#endif\s*
 if ($code -match 'CdReadCallback\(\(CdlCB\)0x0\)|CdReadSync\(1|GASMOX_READ_CdFileChunk') {
     throw 'The Gasmoxian path must not disable callbacks or force synchronous CD reads.'
 }
-if ($code -notmatch 'sectorsToRead\s*>\s*0x40') {
-    throw 'The initial asynchronous PS1 read must be capped at 64 sectors.'
+if ($code -notmatch 'GASMOXIAN_CdDmaChunkSectors' -or $code -notmatch 'GASMOXIAN_CdDmaChunkDestination') {
+    throw 'The initial asynchronous PS1 read must be capped at 64 sectors and split before the 2 MiB DMA boundary.'
 }
 if ($code -notmatch 'allocationSize\s*\+=\s*0x20000') {
     throw 'Large asynchronous reads must reserve room for a padded 64-sector final chunk.'
@@ -50,8 +57,8 @@ if ($queueCode -notmatch 'ReadFileAsyncCallbackFuncPtr\s*!=\s*0') {
 if ($queueCode -notmatch 'CdReadSync\(1') {
     throw 'The queue pump must poll asynchronous CD progress once per game frame.'
 }
-if ($queueCode -notmatch 'sdata->queueReady\s*==\s*2' -or $queueCode -notmatch 'CdRead\(0x40') {
-    throw 'The main queue pump must start each 64-sector continuation after the previous callback returns.'
+if ($queueCode -notmatch 'sdata->queueReady\s*==\s*2' -or $queueCode -notmatch 'CdRead\(chunkSectors') {
+    throw 'The main queue pump must start each boundary-safe CD continuation after the previous callback returns.'
 }
 if ($queueCode -notmatch 'sdata->queueReady\s*==\s*1') {
     throw 'Only a fully completed file may advance the pending queue.'
@@ -99,6 +106,24 @@ if ($queueCode -notmatch 'if\s*\(!retry\)\s*sdata->queueLength--') {
 }
 if ($callbackCode -notmatch 'lqs->ptrDestination\s*=\s*0') {
     throw 'A failed MEMPACK-backed read must clear its freed destination before retrying.'
+}
+if ($dmaHeader -notmatch 'GASMOXIAN_CdDmaChunkSectors' -or $dmaHeader -notmatch 'GASMOXIAN_CdDmaChunkDestination' -or $dmaHeader -notmatch '0x80200000') {
+    throw 'The shared CD DMA helper must cap direct reads at the 2 MiB physical RAM boundary and route later chunks through staging RAM.'
+}
+if ($code -notmatch 'GASMOXIAN_CdDmaChunkSectors' -or $code -notmatch 'GASMOXIAN_CdDmaChunkDestination') {
+    throw 'The initial asynchronous CD read must use the boundary-safe chunk planner.'
+}
+if ($queueCode -notmatch 'GASMOXIAN_CdDmaChunkSectors' -or $queueCode -notmatch 'GASMOXIAN_CdDmaChunkDestination') {
+    throw 'Every asynchronous continuation must use the same boundary-safe chunk planner.'
+}
+if ($callbackCode -notmatch 'GASMOXIAN_CdDmaChunkSectors' -or $callbackCode -notmatch 'memcpy') {
+    throw 'Completed staged chunks must be copied to their final 8 MiB RAM destination before callbacks run.'
+}
+$moduleRead = $mainCode.IndexOf('moduleLoad = DECOMP_LOAD_ReadFile_NoCallback')
+$stagingSetup = $mainCode.IndexOf('GASMOXIAN_CD_DMA_STAGING_POINTER =')
+$entryHook = $mainCode.IndexOf('octr_entryHook();', $stagingSetup)
+if ($moduleRead -lt 0 -or $stagingSetup -le $moduleRead -or $entryHook -le $stagingSetup) {
+    throw 'The low-RAM DMA staging buffer must be reserved after GASMODSC.BIN and before the external hook or level queue starts.'
 }
 $sharedStateReferences = Get-ChildItem (Join-Path $projectRoot 'decompile') -Recurse -File -Include *.c,*.h |
     Select-String -Pattern '0x8000C012|0x8000C013|0x8000C014|0x8000C015|0x8000C02[9A-F]|0x8000C401|LOAD_READFILE_DEBUG_|LOAD_TEST_DIAG_|HOWL_CHAIN_END_DEBUG_MARKER|HOWL_PARSE_DEBUG_MARKER|HOWL_PARSE_CALL_COUNTER|HOWL_PARSE_STATE_MARKER|BANK_ASSIGN_DEBUG_MARKER|BANK_ASSIGN_CALL_COUNTER'

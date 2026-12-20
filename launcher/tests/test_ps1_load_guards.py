@@ -334,12 +334,31 @@ class Ps1LoadGuardTests(unittest.TestCase):
 
     def test_gasmoxian_ps1_reads_are_chunked_and_completed_without_blocking(self):
         source = (ROOT / "decompile/General/LOAD/LOAD_A22_ReadFile.c").read_text(encoding="utf-8")
+        callback = (ROOT / "decompile/General/LOAD/LOAD_A21_ReadFileASyncCallback.c").read_text(encoding="utf-8")
+        queue = (ROOT / "decompile/General/LOAD/LOAD_A37_NextQueuedFile.c").read_text(encoding="utf-8")
+        dma = (ROOT / "include/gasmoxian_cd_dma.h").read_text(encoding="utf-8")
         self.assertIn("#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)", source)
         self.assertIn("pcVar4 = (CdlCB)&DECOMP_LOAD_ReadFileASyncCallback;", source)
-        self.assertIn("if ((callback != 0) && (sectorsToRead > 0x40)) sectorsToRead = 0x40;", source)
+        self.assertIn("GASMOXIAN_CdDmaChunkSectors", source)
+        self.assertIn("GASMOXIAN_CdDmaChunkDestination", source)
         self.assertIn("CdReadCallback(pcVar4);", source)
-        self.assertIn("uVar2 = CdRead(sectorsToRead,buf,0x80);", source)
+        self.assertIn("uVar2 = CdRead(sectorsToRead,cdDestination,0x80);", source)
+        self.assertIn("GASMOXIAN_CdDmaChunkSectors", callback)
+        self.assertIn("memcpy(", callback)
+        self.assertIn("GASMOXIAN_CdDmaChunkSectors", queue)
+        self.assertIn("CdRead(chunkSectors, (u_long *)readDestination, 0x80)", queue)
+        self.assertIn("0x80200000U", dma)
         self.assertNotIn("DECOMP_LOAD_ReadFileASyncCallback(CdlComplete);", source)
+
+    def test_gasmoxian_boot_reserves_low_ram_dma_staging_after_module_load(self):
+        main = (ROOT / "decompile/General/MAIN/MainMain.c").read_text(encoding="utf-8")
+        module_load = main.index("moduleLoad = DECOMP_LOAD_ReadFile_NoCallback")
+        staging = main.index("GASMOXIAN_CD_DMA_STAGING_POINTER = cdStagingAddress;")
+        entry_hook = main.index("octr_entryHook();", staging)
+        self.assertLess(module_load, staging)
+        self.assertLess(staging, entry_hook)
+        self.assertIn("GASMOXIAN_CD_DMA_BYTES", main)
+        self.assertIn("cdStagingAddress + GASMOXIAN_CD_DMA_BYTES) > GASMOXIAN_CD_DMA_LIMIT", main)
 
     def test_gasmoxian_ps1_howl_sector_chains_complete_asynchronously(self):
         source = (ROOT / "decompile/General/LOAD/LOAD_A27_HowlSectorChainStart.c").read_text(encoding="utf-8")

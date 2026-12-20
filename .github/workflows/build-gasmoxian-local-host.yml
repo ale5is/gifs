@@ -176,6 +176,14 @@ jobs:
           sudo apt-get install -y make gcc-mipsel-linux-gnu g++-mipsel-linux-gnu binutils-mipsel-linux-gnu python3-pip
           python3 -m pip install --break-system-packages -r psx-modding-toolchain/requirements.txt
 
+      - name: Test PS1 CD DMA chunk boundaries
+        shell: bash
+        working-directory: psx-modding-toolchain/games/CrashTeamRacing
+        run: |
+          set -euo pipefail
+          gcc -std=c11 -Wall -Wextra -Werror launcher/tests/test_cd_dma_chunk.c -o /tmp/test-cd-dma-chunk
+          /tmp/test-cd-dma-chunk
+
       - name: Configure the toolchain game workspace
         shell: bash
         run: |

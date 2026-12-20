@@ -1,4 +1,7 @@
 #include <common.h>
+#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+#include <gasmoxian_cd_dma.h>
+#endif
 
 void DECOMP_LOAD_ReadFileASyncCallback(char result)
 {
@@ -18,8 +21,30 @@ void DECOMP_LOAD_ReadFileASyncCallback(char result)
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 		u_int totalSectors = (lqs->size + 0x7ffU) >> 0xb;
 		u_int sectorsDone = (lqs->flags >> 2) & 0x3fff;
-		u_int completedChunk = totalSectors - sectorsDone;
-		if (completedChunk > 0x40) completedChunk = 0x40;
+		u_int completedChunk = GASMOXIAN_CdDmaChunkSectors(
+			(u_int)lqs->ptrDestination, sectorsDone, totalSectors);
+		u_int stagingAddress = GASMOXIAN_CD_DMA_STAGING_POINTER;
+		u_int readDestination = GASMOXIAN_CdDmaChunkDestination(
+			(u_int)lqs->ptrDestination, sectorsDone, stagingAddress);
+		if ((completedChunk == 0) || (readDestination == 0))
+		{
+			lqs->flags &= 0x0003;
+			if (flags)
+			{
+				DECOMP_MEMPACK_PopState();
+				lqs->ptrDestination = 0;
+			}
+			sdata->queueRetry = 1;
+			sdata->queueReady = 1;
+			return;
+		}
+		if (readDestination == stagingAddress)
+		{
+			memcpy(
+				(char*)lqs->ptrDestination + (sectorsDone << 0xb),
+				(void*)stagingAddress,
+				completedChunk << 0xb);
+		}
 		sectorsDone += completedChunk;
 		if (sectorsDone < totalSectors)
 		{

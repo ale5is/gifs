@@ -1,4 +1,7 @@
 #include <common.h>
+#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+#include <gasmoxian_cd_dma.h>
+#endif
 
 void DECOMP_LOAD_CDRequestCallback();
 void DECOMP_LOAD_ReadFileASyncCallback(char result);
@@ -32,8 +35,19 @@ void DECOMP_LOAD_NextQueuedFile()
 	{
 		struct LoadQueueSlot* curr = &data.currSlot;
 		u_int sectorsDone = (curr->flags >> 2) & 0x3fff;
+		u_int totalSectors = (curr->size + 0x7ffU) >> 0xb;
+		u_int chunkSectors = GASMOXIAN_CdDmaChunkSectors(
+			(u_int)curr->ptrDestination, sectorsDone, totalSectors);
+		u_int readDestination = GASMOXIAN_CdDmaChunkDestination(
+			(u_int)curr->ptrDestination, sectorsDone, GASMOXIAN_CD_DMA_STAGING_POINTER);
 		CdlLOC location[2];
 		u_char commandResult[8];
+		if ((chunkSectors == 0) || (readDestination == 0))
+		{
+				sdata->queueReady = 0;
+			DECOMP_LOAD_ReadFileASyncCallback(CdlDiskError);
+			return;
+		}
 		CdIntToPos(
 			curr->ptrBigfileCdPos->cdpos +
 			((struct BigEntry *)BIG_GETENTRY(curr->ptrBigfileCdPos))[curr->subfileIndex].offset +
@@ -46,7 +60,7 @@ void DECOMP_LOAD_NextQueuedFile()
 			return;
 		}
 		CdReadCallback((CdlCB)&DECOMP_LOAD_ReadFileASyncCallback);
-		if (CdRead(0x40, (u_long *)((char *)curr->ptrDestination + (sectorsDone << 0xb)), 0x80) == 0)
+		if (CdRead(chunkSectors, (u_long *)readDestination, 0x80) == 0)
 		{
 			CdReadCallback(0);
 			DECOMP_LOAD_ReadFileASyncCallback(CdlDiskError);

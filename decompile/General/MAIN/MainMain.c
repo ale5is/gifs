@@ -3,6 +3,7 @@
 #ifdef USE_GASMOXIAN
 #include "../AltMods/Gasmoxian/global.h"
 #include "../AltMods/Gasmoxian/custom_tracks.h"
+#include <gasmoxian_cd_dma.h>
 #define GASMOXIAN_MAIN_DIAG(value) (*(volatile u_int*)0x8000C3F8 = (u_int)(value))
 #define GASMOXIAN_BOOT_DIAG(value) (*(volatile u_int*)0x8000C3F0 = (u_int)(value))
 #define GASMOXIAN_BOOT_SIZE(value) (*(volatile u_int*)0x8000C3F4 = (u_int)(value))
@@ -719,6 +720,19 @@ void StateZero()
 		(ramSize > 0) && ((u_int)ramSize <= GASMOXIAN_MODULE_MAX_SIZE))
 	{
 		GASMOXIAN_BOOT_DIAG(0xB0070002);
+			// Reserve one 64-sector CD DMA staging buffer before the remaining
+			// boot allocations. The CD DMA engine cannot cross 0x80200000 even
+			// though DuckStation exposes 8 MiB to the CPU.
+			void* cdStagingBuffer = DECOMP_MEMPACK_AllocMem(GASMOXIAN_CD_DMA_BYTES);
+			u_int cdStagingAddress = (u_int)cdStagingBuffer;
+			if ((cdStagingBuffer == 0) ||
+				(cdStagingAddress < 0x80000000U) ||
+				((cdStagingAddress + GASMOXIAN_CD_DMA_BYTES) > GASMOXIAN_CD_DMA_LIMIT))
+			{
+				GASMOXIAN_BOOT_DIAG(0xB00700FE);
+				for (;;) VSync(0);
+			}
+			GASMOXIAN_CD_DMA_STAGING_POINTER = cdStagingAddress;
 		void octr_entryHook();
 		octr_entryHook();
 	}

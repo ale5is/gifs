@@ -1,4 +1,7 @@
 #include <common.h>
+#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+#include <gasmoxian_cd_dma.h>
+#endif
 
 void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfileIndex, void *destination, int *size, void * callback)
 {
@@ -10,6 +13,7 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 	CdlCB pcVar4;
 	int uVar5;
 	void *buf;
+	void *cdDestination;
 	CdlLOC aCStack56[2];
 	u_char auStack48[8];
 
@@ -60,6 +64,7 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 		// use that
 		buf = destination;
 	}
+	cdDestination = buf;
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 	// The high flag bits track completed CD chunks; preserve the two game flags.
 	data.currSlot.flags &= 0x0003;
@@ -94,9 +99,15 @@ void * DECOMP_LOAD_ReadFile(struct BigHeader* bigfile, u_int loadType, int subfi
 
 		u_int sectorsToRead = (*size + 0x7ffU) >> 0xb;
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-		if ((callback != 0) && (sectorsToRead > 0x40)) sectorsToRead = 0x40;
+		if (callback != 0)
+		{
+			u_int stagingAddress = GASMOXIAN_CD_DMA_STAGING_POINTER;
+			sectorsToRead = GASMOXIAN_CdDmaChunkSectors((u_int)buf, 0, sectorsToRead);
+			cdDestination = (void*)GASMOXIAN_CdDmaChunkDestination((u_int)buf, 0, stagingAddress);
+			if ((sectorsToRead == 0) || (cdDestination == 0)) return (void*)0;
+		}
 	#endif
-		uVar2 = CdRead(sectorsToRead,buf,0x80);
+		uVar2 = CdRead(sectorsToRead,cdDestination,0x80);
 		uVar5 = uVar5 & uVar2;
 
 #ifndef REBUILD_PC
