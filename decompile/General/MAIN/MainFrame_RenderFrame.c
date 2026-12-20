@@ -5,6 +5,24 @@
 #include "../../General/AltMods/Gasmoxian/utils.h"
 #endif
 
+#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+#define GASMOXIAN_RENDER_DIAG(value) (*(volatile u_int*)0x8000C3F8 = (u_int)(value))
+#define GASMOXIAN_CAPTURE_IRQ_STATE() do { \
+	u_int cp0Status; \
+	u_int cp0Cause; \
+	asm volatile("mfc0 %0, $12" : "=r"(cp0Status)); \
+	asm volatile("mfc0 %0, $13" : "=r"(cp0Cause)); \
+	*(volatile u_int*)0x8000C3E0 = \
+		((u_int)*(volatile u_short*)0x1f801070) | \
+		(((u_int)*(volatile u_short*)0x1f801074) << 16); \
+	*(volatile u_int*)0x8000C3E4 = cp0Status; \
+	*(volatile u_int*)0x8000C3E8 = cp0Cause; \
+} while(0)
+#else
+#define GASMOXIAN_RENDER_DIAG(value) ((void)0)
+#define GASMOXIAN_CAPTURE_IRQ_STATE() ((void)0)
+#endif
+
 // all in this file
 void DrawUnpluggedMsg(struct GameTracker* gGT, struct GamepadSystem* gGamepads);
 void DrawFinalLap(struct GameTracker* gGT);
@@ -204,6 +222,7 @@ void ScanInstances_60FPS(struct GameTracker* gGT)
 void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem* gGamepads)
 {
 	struct Level* lev = gGT->level1;
+	GASMOXIAN_RENDER_DIAG(0x30000001);
 
 	#ifdef USE_HIGH1P
 	if ((gGT->renderFlags & 0x20) != 0)
@@ -211,9 +230,12 @@ void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem*
 	#endif
 
 	DrawUnpluggedMsg(gGT, gGamepads);
+	GASMOXIAN_RENDER_DIAG(0x30000002);
 	DrawFinalLap(gGT);
+	GASMOXIAN_RENDER_DIAG(0x30000003);
 
 	DECOMP_ElimBG_HandleState(gGT);
+	GASMOXIAN_RENDER_DIAG(0x30000004);
 
 #ifndef REBUILD_PS1
 	#ifndef USE_HIGHMP
@@ -243,8 +265,11 @@ void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem*
 			DECOMP_RECTMENU_ProcessState();
 
 	RainLogic(gGT);
+	GASMOXIAN_RENDER_DIAG(0x30000005);
 	DECOMP_DropRain_MakeSound(gGT);
+	GASMOXIAN_RENDER_DIAG(0x30000006);
 	MenuHighlight();
+	GASMOXIAN_RENDER_DIAG(0x30000007);
 
 #ifndef REBUILD_PS1
 	RenderAllWeather(gGT);
@@ -257,6 +282,7 @@ void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem*
 #endif
 
 	RenderAllHUD(gGT);
+	GASMOXIAN_RENDER_DIAG(0x30000008);
 
 #ifndef REBUILD_PS1
 	RenderAllBeakerRain(gGT);
@@ -296,6 +322,7 @@ void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem*
 
 	if((gGT->renderFlags & 1) != 0)
 	{
+		GASMOXIAN_RENDER_DIAG(0x30000009);
 #ifndef REBUILD_PS1
 		RenderAllLevelGeometry(gGT);
 #else
@@ -374,6 +401,7 @@ void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem*
 		}
 #endif
 	}
+	GASMOXIAN_RENDER_DIAG(0x3000000A);
 
 #ifndef REBUILD_PS1
 	// If in main menu, or in adventure arena,
@@ -401,6 +429,7 @@ void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem*
 	}
 
 	RenderDispEnv_UI(gGT);
+	GASMOXIAN_RENDER_DIAG(0x3000000B);
 
 #ifndef REBUILD_PS1
 	gGT->countTotalTime =
@@ -408,6 +437,7 @@ void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem*
 #endif
 
 	RenderVSYNC(gGT);
+	GASMOXIAN_RENDER_DIAG(0x3000000C);
 
 #ifndef REBUILD_PS1
 	RenderFMV();
@@ -417,6 +447,7 @@ void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem*
 #endif
 
 	RenderSubmit(gGT);
+	GASMOXIAN_RENDER_DIAG(0x3000000D);
 }
 
 void DrawUnpluggedMsg(struct GameTracker* gGT, struct GamepadSystem* gGamepads)
@@ -1758,6 +1789,8 @@ int ReadyToBreak(struct GameTracker* gGT)
 
 void RenderVSYNC(struct GameTracker* gGT)
 {
+	GASMOXIAN_CAPTURE_IRQ_STATE();
+	GASMOXIAN_RENDER_DIAG(0x30000020);
 	// render checkered flag
 	if((gGT->renderFlags & 0x1000) != 0)
 	{
@@ -1770,15 +1803,18 @@ void RenderVSYNC(struct GameTracker* gGT)
 
 	while(1)
 	{
+		GASMOXIAN_RENDER_DIAG(0x30000021);
 
 #ifdef REBUILD_PC
 		// must be called in the loop,
 		// or else it wont properly sync
 		DrawSync(0);
+		GASMOXIAN_RENDER_DIAG(0x30000022);
 #endif
 
 		if(ReadyToFlip(gGT))
 		{
+			GASMOXIAN_RENDER_DIAG(0x30000023);
 			// quit, end of stall
 			return;
 		}
@@ -1793,6 +1829,7 @@ void RenderVSYNC(struct GameTracker* gGT)
 #ifndef REBUILD_PC
 		if(ReadyToBreak(gGT))
 		{
+				GASMOXIAN_RENDER_DIAG(0x30000024);
 			// just quit and try the next frame
 			BreakDraw();
 			return;
