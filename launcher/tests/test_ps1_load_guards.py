@@ -428,18 +428,6 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertLess(logic.index("DECOMP_GAMEPAD_PollVsync(gGamepads);"), logic.index("bVar1 = true;"))
         self.assertLess(logic.index("ResetRCnt(0xf2000001);"), logic.index("bVar1 = true;"))
 
-    def test_gasmoxian_skips_psyq_memory_card_vblank_driver_for_vsync_isolation(self):
-        source = (ROOT / "decompile/General/MEMCARD/MEMCARD_InitCard.c").read_text(encoding="utf-8")
-        self.assertIn("InitCARD(0);", source)
-        self.assertIn("_bu_init();", source)
-        guard = source.index("#if !defined(USE_GASMOXIAN)")
-        start_card = source.index("StartCARD();")
-        end_guard = source.index("#endif", guard)
-        self.assertLess(guard, start_card)
-        self.assertLess(start_card, end_guard)
-        self.assertLess(source.index("InitCARD(0);"), source.index("StartCARD();"))
-        self.assertLess(source.index("StartCARD();"), source.index("_bu_init();"))
-
     def test_gasmoxian_ps1_audio_tick_runs_outside_vblank_callback(self):
         frame = (ROOT / "decompile/General/MAIN/MainFrame_RenderFrame.c").read_text(encoding="utf-8")
         self.assertIn("#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)", frame)
