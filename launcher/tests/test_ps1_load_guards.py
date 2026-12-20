@@ -460,6 +460,17 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("sps->boolDidTouchQuadblock = 0;", teleport)
         self.assertIn("sps->Union.QuadBlockColl.hitPos[1] = posBottom[1] - 0x80;", teleport)
 
+    def test_gasmoxian_init_hook_diagnostics_split_thread_and_camera(self):
+        hooks = (ROOT / "decompile/General/AltMods/Gasmoxian/hooks.c").read_text(encoding="utf-8")
+        init_hook = hooks.split("void octr_initHook()", 1)[1].split("bool HasRaceEnded()", 1)[0]
+        markers = ("0x21000001", "0x21000002", "0x21000003", "0x21000004", "0x21000005")
+        for marker in markers:
+            self.assertIn(marker, init_hook)
+        self.assertLess(init_hook.index("0x21000001"), init_hook.index("PROC_BirthWithObject"))
+        self.assertLess(init_hook.index("PROC_BirthWithObject"), init_hook.index("0x21000002"))
+        self.assertLess(init_hook.index("0x21000002"), init_hook.index("DECOMP_CAM_StartOfRace"))
+        self.assertLess(init_hook.index("DECOMP_CAM_StartOfRace"), init_hook.index("0x21000004"))
+
     def test_ps1_gasmoxian_lobby_skips_pc_only_skybox_layout(self):
         source = (ROOT / "decompile/General/AltMods/Gasmoxian/Gasmods.c").read_text(encoding="utf-8")
         skybox_guard = source.split("#if !defined(REBUILD_PS1)", 1)[1].split("#endif", 1)[0]
