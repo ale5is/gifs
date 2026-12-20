@@ -1804,12 +1804,14 @@ void RenderVSYNC(struct GameTracker* gGT)
 	u_int vblankPendingCount = 0;
 	u_int gpuFieldChangeCount = 0;
 	u_int previousGpuField = 0;
+	u_int renderWaitIterations = 0;
 	#endif
 	while(1)
 	{
 		GASMOXIAN_RENDER_DIAG(0x30000021);
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 		GASMOXIAN_CAPTURE_IRQ_STATE();
+		renderWaitIterations++;
 		{ u_int irqCause; u_int irqStatus = *(volatile u_short*)0x1f801070;
 		  u_int gpuStatus = *(volatile u_int*)0x1f801814;
 		  u_int gpuField = gpuStatus & 0x80000000;
@@ -1824,10 +1826,11 @@ void RenderVSYNC(struct GameTracker* gGT)
 			*(volatile u_int*)0x8000C3CC = exceptionPc; }
 		  *(volatile u_int*)0x8000C3E4 = vblankPendingCount;
 		  *(volatile u_int*)0x8000C3E8 = gpuStatus;
-		  *(volatile u_int*)0x8000C3D0 = gpuFieldChangeCount;
+		  *(volatile u_int*)0x8000C3D0 = renderWaitIterations;
+		  *(volatile u_int*)0x8000C3D4 = gpuFieldChangeCount;
 		  *(volatile u_int*)0x8000C3B4 = gpuField;
 		  { u_int stackPointer; __asm__ volatile("move %0, $sp" : "=r"(stackPointer));
-			*(volatile u_int*)0x8000C3D4 = stackPointer; } }
+			*(volatile u_int*)0x8000C3D8 = stackPointer; } }
 	#endif
 		GASMOXIAN_FLIP_DIAG(0x32000010);
 #ifdef REBUILD_PC
@@ -1848,7 +1851,6 @@ void RenderVSYNC(struct GameTracker* gGT)
 			(vsyncTillFlip < 1);
 		GASMOXIAN_FLIP_DIAG(0x32000003);
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-		*(volatile u_int*)0x8000C3D8 = (u_int)vsyncTillFlip;
 		*(volatile u_int*)0x8000C3DC = (u_int)readyToFlip;
 		GASMOXIAN_FLIP_DIAG(0x32000004);
 	#endif
