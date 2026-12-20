@@ -21,6 +21,7 @@ on:
       - 'decompile/General/AltMods/Gasmoxian/**'
       - 'mods/Windows/Gasmoxian/Network_PC/**'
       - 'mods/Levels/PS1_TrackROM/**'
+      - 'tools/gasmoxian_tracks/**'
       - 'launcher/**'
       - 'plugins/plugin.py'
 
@@ -41,9 +42,10 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Test DuckStation profile and startup order
+      - name: Validate track registry and source contracts
         shell: pwsh
         run: |
+          python tools/gasmoxian_tracks/generate_registry.py --check
           python -m unittest discover -s launcher/tests -p 'test_*.py' -v
           & .\launcher\tests\test_duckstation_config.ps1
           & .\launcher\tests\test_mkpsxiso_toolchain.ps1

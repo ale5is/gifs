@@ -276,7 +276,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertNotIn("LT_VRAM, 222 + customTrackOffset", source)
         self.assertNotIn("LT_DRAM, 221 + customTrackOffset", source)
 
-        registry = (ROOT / "decompile/General/AltMods/Gasmoxian/custom_tracks.h").read_text(encoding="utf-8")
+        registry = (ROOT / "decompile/General/AltMods/Gasmoxian/custom_tracks_registry.h").read_text(encoding="utf-8")
         self.assertIn('X(GASMOXIAN_TRACK_HASTY_HEDGES, 608, 609, "HASTY HEDGES")', registry)
         self.assertIn('X(GASMOXIAN_TRACK_WUMPA_WORLD, 610, 611, "WUMPA WORLD")', registry)
 
@@ -286,7 +286,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertNotRegex(build_list, r"(?m)^926,\s*22[1-4],")
 
         plugin = (ROOT / "plugins" / "plugin.py").read_text(encoding="utf-8")
-        self.assertIn("BASE_BIGFILE_ENTRY_COUNT = 608", plugin)
+        self.assertIn('"tracks.manifest.json"', plugin)
         self.assertIn("_ensure_custom_track_entries(game_path, plugin_path)", plugin)
         self.assertIn("_verify_rebuilt_bigfile(_bigtool(plugin_path), game_path)", plugin)
 

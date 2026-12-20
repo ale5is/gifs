@@ -1,72 +1,75 @@
-import re
+import copy
+import importlib.util
+import json
+import tempfile
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-HEADER = ROOT / "decompile" / "General" / "AltMods" / "Gasmoxian" / "custom_tracks.h"
+MANIFEST = ROOT / "mods" / "Levels" / "PS1_TrackROM" / "tracks.manifest.json"
+HEADER = ROOT / "decompile" / "General" / "AltMods" / "Gasmoxian" / "custom_tracks_registry.h"
 MENU = ROOT / "decompile" / "General" / "AltMods" / "Gasmoxian" / "menu.c"
 LOADER = ROOT / "mods" / "Levels" / "PS1_TrackROM" / "src" / "LOAD_TenStages.c"
-PLUGIN = ROOT / "plugins" / "plugin.py"
+PLUGIN_PATH = ROOT / "plugins" / "plugin.py"
+GENERATOR_PATH = ROOT / "tools" / "gasmoxian_tracks" / "generate_registry.py"
+
+
+def _load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class GasmoxianTrackRegistryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
         cls.header = HEADER.read_text(encoding="utf-8")
         cls.menu = MENU.read_text(encoding="utf-8")
         cls.loader = LOADER.read_text(encoding="utf-8")
-        cls.plugin = PLUGIN.read_text(encoding="utf-8")
+        cls.plugin_source = PLUGIN_PATH.read_text(encoding="utf-8")
+        cls.plugin = _load_module("gasmoxian_track_plugin", PLUGIN_PATH)
+        cls.generator = _load_module("gasmoxian_track_registry_generator", GENERATOR_PATH)
 
-    def test_registry_is_the_single_mapping_for_custom_track_ids_and_bigfile_pairs(self):
-        entries = re.findall(
-            r"^\s*X\((GASMOXIAN_TRACK_[A-Z_]+),\s*(\d+),\s*(\d+),\s*\"([^\"]+)\"\)",
-            self.header,
-            re.MULTILINE,
-        )
-        self.assertEqual(
-            entries,
-            [
-                ("GASMOXIAN_TRACK_HASTY_HEDGES", "608", "609", "HASTY HEDGES"),
-                ("GASMOXIAN_TRACK_WUMPA_WORLD", "610", "611", "WUMPA WORLD"),
-            ],
-        )
-        ids = {
-            name: int(value, 0)
-            for name, value in re.findall(r"#define\s+(GASMOXIAN_TRACK_[A-Z_]+)\s+(0x[0-9a-fA-F]+|\d+)", self.header)
-        }
-        self.assertEqual([ids[name] for name, *_ in entries], [20, 21])
+    def test_generated_c_header_is_exactly_derived_from_the_manifest(self):
+        data = self.generator.load_manifest()
+        self.assertEqual(self.header, self.generator.render_header(data))
+        self.assertIn('#define GASMOXIAN_TRACK_HASTY_HEDGES 0x14', self.header)
+        self.assertIn('#define GASMOXIAN_TRACK_WUMPA_WORLD 0x15', self.header)
+        self.assertIn('X(GASMOXIAN_TRACK_HASTY_HEDGES, 608, 609, "HASTY HEDGES")', self.header)
+        self.assertIn('X(GASMOXIAN_TRACK_WUMPA_WORLD, 610, 611, "WUMPA WORLD")', self.header)
 
-    def test_menu_and_loader_consume_the_shared_registry(self):
+    def test_manifest_rejects_noncontiguous_slots_before_generating_c(self):
+        invalid = copy.deepcopy(self.manifest)
+        invalid["tracks"][1]["lev_bigfile_index"] = 620
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "tracks.manifest.json"
+            path.write_text(json.dumps(invalid), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "contiguous LEV/VRM pair"):
+                self.generator.load_manifest(path)
+
+    def test_menu_and_loader_consume_the_generated_registry(self):
+        self.assertIn('#include "custom_tracks.h"', self.menu)
         self.assertIn("GASMOXIAN_FindCustomTrack(id)", self.menu)
         self.assertIn("GASMOXIAN_FindCustomTrack(octr->levelID)", self.menu)
         self.assertIn("GASMOXIAN_FindCustomTrack(gGT->levelID)", self.loader)
         self.assertNotIn("customTrackOffset", self.loader)
 
-    def test_python_bigfile_packager_uses_the_same_lev_vrm_slot_order(self):
-        entries = re.findall(
-            r'\("([^\"]+)",\s*"([^\"]+)",\s*"([0-9a-f]{64})"\)',
-            self.plugin,
-        )
-        self.assertEqual(
-            [(filename, path) for filename, path, _ in entries],
-            [
-                ("hastyhedges.lev", "levels\\\\tracks\\\\gasmoxian\\\\hastyhedges\\\\data.lev"),
-                ("hastyhedges.vrm", "levels\\\\tracks\\\\gasmoxian\\\\hastyhedges\\\\data.vrm"),
-                ("wumpaworld.lev", "levels\\\\tracks\\\\gasmoxian\\\\wumpaworld\\\\data.lev"),
-                ("wumpaworld.vrm", "levels\\\\tracks\\\\gasmoxian\\\\wumpaworld\\\\data.vrm"),
-            ],
-        )
-        self.assertEqual(
-            [digest for _, _, digest in entries],
-            [
-                "cb3f11a9e457e92cd118d28661923291e65c980b0f757a164ff71aa4425add0a",
-                "6dc4dfbce2ba1f380ec80fc1ef97aa7f0d0980885888a4e780ac0f7825c11cbb",
-                "a0d91706532b52ea177505b5e5d575f3270b78621caeaf7871e885cc80bda647",
-                "161262f9ebc8b306e3d8fd83eeb66d427e438a9efe7e1fda672142a806651ea5",
-            ],
-        )
-        self.assertIn("BASE_BIGFILE_ENTRY_COUNT = 608", self.plugin)
+    def test_bigfile_packager_consumes_manifest_names_paths_hashes_and_base_count(self):
+        expected = []
+        for track in self.manifest["tracks"]:
+            expected.extend(
+                [
+                    (track["lev_file"], track["lev_bigfile_path"].replace("/", "\\"), track["lev_sha256"]),
+                    (track["vrm_file"], track["vrm_bigfile_path"].replace("/", "\\"), track["vrm_sha256"]),
+                ]
+            )
+        self.assertEqual(self.plugin.BASE_BIGFILE_ENTRY_COUNT, self.manifest["base_bigfile_entry_count"])
+        self.assertEqual(self.plugin.CUSTOM_TRACK_ENTRIES, tuple(expected))
+        self.assertNotIn("hastyhedges.lev", self.plugin_source)
+        self.assertNotIn("wumpaworld.lev", self.plugin_source)
 
 
 if __name__ == "__main__":

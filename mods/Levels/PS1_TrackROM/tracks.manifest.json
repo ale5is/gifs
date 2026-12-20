@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "game": "CTR-NTSC-U-SCUS-94426",
+  "base_bigfile_entry_count": 608,
+  "tracks": [
+    {
+      "symbol": "GASMOXIAN_TRACK_HASTY_HEDGES",
+      "level_id": 20,
+      "display_name": "HASTY HEDGES",
+      "lev_bigfile_index": 608,
+      "vrm_bigfile_index": 609,
+      "lev_file": "hastyhedges.lev",
+      "vrm_file": "hastyhedges.vrm",
+      "lev_bigfile_path": "levels/tracks/gasmoxian/hastyhedges/data.lev",
+      "vrm_bigfile_path": "levels/tracks/gasmoxian/hastyhedges/data.vrm",
+      "lev_sha256": "cb3f11a9e457e92cd118d28661923291e65c980b0f757a164ff71aa4425add0a",
+      "vrm_sha256": "6dc4dfbce2ba1f380ec80fc1ef97aa7f0d0980885888a4e780ac0f7825c11cbb"
+    },
+    {
+      "symbol": "GASMOXIAN_TRACK_WUMPA_WORLD",
+      "level_id": 21,
+      "display_name": "WUMPA WORLD",
+      "lev_bigfile_index": 610,
+      "vrm_bigfile_index": 611,
+      "lev_file": "wumpaworld.lev",
+      "vrm_file": "wumpaworld.vrm",
+      "lev_bigfile_path": "levels/tracks/gasmoxian/wumpaworld/data.lev",
+      "vrm_bigfile_path": "levels/tracks/gasmoxian/wumpaworld/data.vrm",
+      "lev_sha256": "a0d91706532b52ea177505b5e5d575f3270b78621caeaf7871e885cc80bda647",
+      "vrm_sha256": "161262f9ebc8b306e3d8fd83eeb66d427e438a9efe7e1fda672142a806651ea5"
+    }
+  ]
+}

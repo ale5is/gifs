@@ -6,17 +6,58 @@ import tempfile
 from pathlib import Path
 
 
-BASE_BIGFILE_ENTRY_COUNT = 608
 RETAIL_BIGFILE_MANIFEST = ".ctr-gasmoxian-retail-bigfile.json"
 # The PS1 buildList intentionally patches these retail overlays. All other
 # retail BIGFILE records must remain byte-identical during custom-track insertion.
 RETAIL_BIGFILE_PATCHED_INDICES = frozenset({230, 232})
-CUSTOM_TRACK_ENTRIES = (
-    ("hastyhedges.lev", "levels\\tracks\\gasmoxian\\hastyhedges\\data.lev", "cb3f11a9e457e92cd118d28661923291e65c980b0f757a164ff71aa4425add0a"),
-    ("hastyhedges.vrm", "levels\\tracks\\gasmoxian\\hastyhedges\\data.vrm", "6dc4dfbce2ba1f380ec80fc1ef97aa7f0d0980885888a4e780ac0f7825c11cbb"),
-    ("wumpaworld.lev", "levels\\tracks\\gasmoxian\\wumpaworld\\data.lev", "a0d91706532b52ea177505b5e5d575f3270b78621caeaf7871e885cc80bda647"),
-    ("wumpaworld.vrm", "levels\\tracks\\gasmoxian\\wumpaworld\\data.vrm", "161262f9ebc8b306e3d8fd83eeb66d427e438a9efe7e1fda672142a806651ea5"),
-)
+
+
+def _load_track_package_manifest() -> tuple[int, tuple[tuple[str, str, str], ...]]:
+    project_root = Path(__file__).resolve().parent.parent
+    manifest_path = project_root / "mods" / "Levels" / "PS1_TrackROM" / "tracks.manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("schema_version") != 1 or manifest.get("game") != "CTR-NTSC-U-SCUS-94426":
+        raise RuntimeError(f"Unsupported Gasmoxian track manifest: {manifest_path}")
+    base_count = manifest.get("base_bigfile_entry_count")
+    tracks = manifest.get("tracks")
+    if not isinstance(base_count, int) or base_count != 608 or not isinstance(tracks, list) or not tracks:
+        raise RuntimeError(f"Invalid Gasmoxian track manifest: {manifest_path}")
+
+    entries = []
+    for index, track in enumerate(tracks):
+        if not isinstance(track, dict):
+            raise RuntimeError(f"Track manifest entry {index} is not an object.")
+        expected_lev = base_count + (index * 2)
+        if (
+            track.get("lev_bigfile_index") != expected_lev
+            or track.get("vrm_bigfile_index") != expected_lev + 1
+        ):
+            raise RuntimeError(f"Track {track.get('symbol', index)} has invalid appended BIGFILE indices.")
+        for file_key, path_key, hash_key in (
+            ("lev_file", "lev_bigfile_path", "lev_sha256"),
+            ("vrm_file", "vrm_bigfile_path", "vrm_sha256"),
+        ):
+            filename = track.get(file_key)
+            relative_path = track.get(path_key)
+            digest = track.get(hash_key)
+            if (
+                not isinstance(filename, str)
+                or Path(filename).name != filename
+                or not isinstance(relative_path, str)
+                or not relative_path
+                or not isinstance(digest, str)
+                or len(digest) != 64
+                or any(character not in "0123456789abcdef" for character in digest)
+                or any(part in ("", ".", "..") for part in relative_path.split("/"))
+                or relative_path.startswith("/")
+                or "\\" in relative_path
+            ):
+                raise RuntimeError(f"Track {track.get('symbol', index)} has invalid {file_key}/{path_key}/{hash_key} data.")
+            entries.append((filename, relative_path.replace("/", "\\"), digest))
+    return base_count, tuple(entries)
+
+
+BASE_BIGFILE_ENTRY_COUNT, CUSTOM_TRACK_ENTRIES = _load_track_package_manifest()
 
 
 def _sha256(path: Path) -> str:
@@ -175,10 +216,13 @@ def _verify_rebuilt_bigfile(bigtool: str, game_path: str) -> None:
         elif [lines[index].lower() for index in expected_tail] == [f"file_{index:04}.bin" for index in expected_tail]:
             # CTR-tools cannot identify the modified BIGFILE signature and
             # therefore names extracted entries generically. The index order
-            # is still authoritative; verify the exact bytes at 608-611.
+            # is still authoritative; verify the exact bytes at the appended slots.
             extracted_paths = [verify_folder / f"file_{index:04}.bin" for index in expected_tail]
         else:
-            raise RuntimeError("Rebuilt BIGFILE does not preserve the four custom track slots at indices 608-611.")
+            raise RuntimeError(
+                f"Rebuilt BIGFILE does not preserve custom track slots at indices "
+                f"{BASE_BIGFILE_ENTRY_COUNT}-{BASE_BIGFILE_ENTRY_COUNT + len(expected_paths) - 1}."
+            )
         for extracted, (_, _, expected_hash) in zip(extracted_paths, CUSTOM_TRACK_ENTRIES):
             if not extracted.is_file() or _sha256(extracted) != expected_hash:
                 raise RuntimeError(f"Rebuilt BIGFILE failed the custom track content check: {extracted.name}")

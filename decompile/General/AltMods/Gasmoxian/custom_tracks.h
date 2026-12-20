@@ -8,16 +8,10 @@
 // Nitro Court (21). Their original BIGFILE entries remain intact, but these
 // IDs select the appended LGP assets while Gasmoxian is active.
 #define GASMOXIAN_LOBBY_LEVEL_ID 38
-#define GASMOXIAN_TRACK_HASTY_HEDGES 0x14
-#define GASMOXIAN_TRACK_WUMPA_WORLD  0x15
+#include "custom_tracks_registry.h"
 
-// Keep the game IDs, display names and appended BIGFILE LEV/VRM indices in
-// one registry. Add a new custom track here only after its assets and
-// BIGFILE package entries have been verified by plugins/plugin.py.
-#define GASMOXIAN_CUSTOM_TRACK_LIST(X) \
-	X(GASMOXIAN_TRACK_HASTY_HEDGES, 608, 609, "HASTY HEDGES") \
-	X(GASMOXIAN_TRACK_WUMPA_WORLD, 610, 611, "WUMPA WORLD")
-
+// The generated registry maps game IDs, names and appended BIGFILE LEV/VRM
+// indices from the same manifest consumed by the Python BIGFILE packager.
 struct GasmoxianCustomTrack
 {
 	int levelID;

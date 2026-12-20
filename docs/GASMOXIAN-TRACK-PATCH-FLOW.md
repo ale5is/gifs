@@ -67,25 +67,37 @@ The implementation is split across these layers:
 
 ## 3. Registry contract implemented here
 
-`decompile/General/AltMods/Gasmoxian/custom_tracks.h` is now the single source
-for each custom track's game ID, display name, LEV index and VRM index. Both
+`mods/Levels/PS1_TrackROM/tracks.manifest.json` is now the single source for
+each custom track's game ID, display name, LEV/VRM BIGFILE indices, source
+filenames, destination paths and SHA-256 hashes. Run
+`python tools/gasmoxian_tracks/generate_registry.py` after changing the
+manifest; it generates `decompile/General/AltMods/Gasmoxian/custom_tracks_registry.h`.
+CI runs the generator in `--check` mode and fails if the checked-in C header is
+stale. `plugins/plugin.py` reads the same manifest for the source asset hashes
+and BIGFILE paths.
+
+`custom_tracks.h` builds its lookup table from the generated registry. Both
 `menu.c` and the PS1 loader call `GASMOXIAN_FindCustomTrack()` instead of
 maintaining separate `if/else` and offset calculations. `GASMOXIAN_IS_CUSTOM_TRACK()`
 also uses that registry, so existing Gasmoxian runtime checks keep the same
-semantics.
+semantics. This removes the previous manual duplication between the C loader,
+menu and Python BIGFILE packager.
 
 When a further track is approved, its change must be coordinated across:
 
-1. A verified LEV/VRM pair and local provenance manifest.
-2. The `GASMOXIAN_CUSTOM_TRACK_LIST` entry with a unique supported game ID and
-   explicit BIGFILE indices.
-3. `plugins/plugin.py` source/hash/path list and append-order verification.
-4. Runtime compatibility checks: pointer-map format, geometry/collision,
+1. A verified LEV/VRM pair and source provenance.
+2. One manifest entry with a unique supported game ID, display name, explicit
+   BIGFILE indices, paths and verified hashes.
+3. Regenerate `custom_tracks_registry.h`; the generator rejects duplicate IDs,
+   paths and filenames, invalid hashes, and non-contiguous LEV/VRM append slots.
+4. The packager consumes the manifest and appends/verifies the same ordered
+   LEV/VRM pair; no second Python list needs to be edited.
+5. Runtime compatibility checks: pointer-map format, geometry/collision,
    navigation/checkpoints, texture references, spawn count, memory and clip
    buffer requirements.
-5. Menu display and the online protocol's selected ID range. Do not advertise
+6. Menu display and the online protocol's selected ID range. Do not advertise
    an ID until the loader and all clients can load the same payload.
-6. Build-list/CI compilation, BIGFILE re-extraction, DuckStation load tests and
+7. Build-list/CI compilation, BIGFILE re-extraction, DuckStation load tests and
    a completed multi-client race.
 
 The registry does not allocate IDs or BIGFILE slots automatically. Never
