@@ -242,7 +242,9 @@ void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem*
 	GASMOXIAN_CAPTURE_FRAME_CPU(0x30000002);
 	// Audio/library code may reset the single PsyQ VSync callback slot.
 	// Reassert the game callback before entering the frame's VSync wait.
-	VSyncCallback(DECOMP_MainDrawCb_Vsync);
+	void* previousVsyncCallback = VSyncCallback(DECOMP_MainDrawCb_Vsync);
+	*(volatile u_int*)0x8000C3A0 = (u_int)previousVsyncCallback;
+	*(volatile u_int*)0x8000C3A4 = (u_int)DECOMP_MainDrawCb_Vsync;
 	GASMOXIAN_CAPTURE_FRAME_CPU(0x30000003);
 	#endif
 

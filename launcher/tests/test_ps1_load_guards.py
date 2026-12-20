@@ -438,6 +438,18 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertLess(audio_tick, callback_rearm)
         self.assertLess(callback_rearm, render_wait)
 
+    def test_gasmoxian_vsync_rearm_captures_previous_and_installed_callback(self):
+        frame = (ROOT / "decompile/General/MAIN/MainFrame_RenderFrame.c").read_text(encoding="utf-8")
+        previous = frame.index("void* previousVsyncCallback = VSyncCallback(DECOMP_MainDrawCb_Vsync);")
+        previous_capture = frame.index("0x8000C3A0", previous)
+        installed_capture = frame.index("0x8000C3A4", previous_capture)
+        render_wait = frame.index("RenderVSYNC(gGT);", installed_capture)
+        self.assertLess(previous, previous_capture)
+        self.assertLess(previous_capture, installed_capture)
+        self.assertLess(installed_capture, render_wait)
+        self.assertIn("(u_int)previousVsyncCallback", frame[previous:installed_capture])
+        self.assertIn("(u_int)DECOMP_MainDrawCb_Vsync", frame[installed_capture:render_wait])
+
     def test_gasmoxian_render_vsync_diagnostics_capture_irq_and_psx_timers(self):
         source = (ROOT / "decompile/General/MAIN/MainFrame_RenderFrame.c").read_text(encoding="utf-8")
         capture = source[source.index("#define GASMOXIAN_CAPTURE_IRQ_STATE()"):source.index("#else", source.index("#define GASMOXIAN_CAPTURE_IRQ_STATE()"))]
@@ -464,8 +476,8 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertNotIn("diagPollCounter", source)
         self.assertIn("vSyncBetweenDrawSync = *(volatile int*)&gGT->vSync_between_drawSync", source)
         self.assertIn("readyToBreak = vSyncBetweenDrawSync > 6", source)
-        self.assertNotIn("0x8000C3A0", source)
-        self.assertNotIn("0x8000C3A4", source)
+        self.assertEqual(source.count("0x8000C3A0"), 1)
+        self.assertEqual(source.count("0x8000C3A4"), 1)
         self.assertIn("GASMOXIAN_BREAK_DIAG(value) (*(volatile u_int*)0x8000C3AC", source)
         for marker in ("0x33000001", "0x33000002", "0x33000003", "0x33000004"):
             self.assertIn(f"GASMOXIAN_BREAK_DIAG({marker});", source)
