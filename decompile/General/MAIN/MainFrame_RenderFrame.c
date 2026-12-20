@@ -1802,6 +1802,8 @@ void RenderVSYNC(struct GameTracker* gGT)
 	#endif
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 	u_int vblankPendingCount = 0;
+	u_int gpuFieldChangeCount = 0;
+	u_int previousGpuField = 0;
 	#endif
 	while(1)
 	{
@@ -1809,13 +1811,20 @@ void RenderVSYNC(struct GameTracker* gGT)
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 		GASMOXIAN_CAPTURE_IRQ_STATE();
 		{ u_int irqCause; u_int irqStatus = *(volatile u_short*)0x1f801070;
+		  u_int gpuStatus = *(volatile u_int*)0x1f801814;
+		  u_int gpuField = gpuStatus & 0x80000000;
 		  __asm__ volatile("mfc0 %0, $13" : "=r"(irqCause));
 		  if ((irqCause & 0x00000400) || (irqStatus & 0x0001))
 			vblankPendingCount++;
+		  if (gpuField != previousGpuField)
+			gpuFieldChangeCount++;
+		  previousGpuField = gpuField;
 		  *(volatile u_int*)0x8000C3C8 = irqCause;
 		  *(volatile u_int*)0x8000C3CC = irqStatus;
 		  *(volatile u_int*)0x8000C3E4 = vblankPendingCount;
-		  *(volatile u_int*)0x8000C3E8 = *(volatile u_int*)0x1f801814; }
+		  *(volatile u_int*)0x8000C3E8 = gpuStatus;
+		  *(volatile u_int*)0x8000C3B0 = gpuFieldChangeCount;
+		  *(volatile u_int*)0x8000C3B4 = gpuField; }
 	#endif
 		GASMOXIAN_FLIP_DIAG(0x32000010);
 #ifdef REBUILD_PC
