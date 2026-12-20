@@ -13,10 +13,6 @@
 	*(volatile u_int*)0x8000C3E0 = \
 		((u_int)*(volatile u_short*)0x1f801070) | \
 		(((u_int)*(volatile u_short*)0x1f801074) << 16); \
-	*(volatile u_int*)0x8000C3E4 = \
-		((u_int)*(volatile u_short*)0x1f801110) | \
-		(((u_int)*(volatile u_short*)0x1f801114) << 16); \
-	*(volatile u_int*)0x8000C3E8 = *(volatile u_int*)0x1f801814; \
 	{ u_int cp0Status; __asm__ volatile("mfc0 %0, $12" : "=r"(cp0Status)); \
 	  *(volatile u_int*)0x8000C3C4 = cp0Status; } \
 } while(0)
@@ -1813,6 +1809,12 @@ int ReadyToFlip(struct GameTracker* gGT)
 	*(volatile u_int*)0x8000C3D4 = (u_int)drawOTagInProgress;
 	*(volatile u_int*)0x8000C3D8 = (u_int)vsyncTillFlip;
 	*(volatile u_int*)0x8000C3DC = (u_int)readyToFlip;
+	{ u_int returnAddress; u_int stackPointer;
+	  __asm__ volatile("move %0, $ra" : "=r"(returnAddress));
+	  __asm__ volatile("move %0, $sp" : "=r"(stackPointer));
+	  *(volatile u_int*)0x8000C3E4 = returnAddress;
+	  *(volatile u_int*)0x8000C3E8 = stackPointer; }
+	GASMOXIAN_FLIP_DIAG(0x32000004);
 #endif
 
 	return readyToFlip;

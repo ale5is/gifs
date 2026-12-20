@@ -450,14 +450,11 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("(u_int)previousVsyncCallback", frame[previous:installed_capture])
         self.assertIn("(u_int)DECOMP_MainDrawCb_Vsync", frame[installed_capture:render_wait])
 
-    def test_gasmoxian_render_vsync_diagnostics_capture_irq_and_psx_timers(self):
+    def test_gasmoxian_render_vsync_diagnostics_capture_irq_and_return_state(self):
         source = (ROOT / "decompile/General/MAIN/MainFrame_RenderFrame.c").read_text(encoding="utf-8")
         capture = source[source.index("#define GASMOXIAN_CAPTURE_IRQ_STATE()"):source.index("#else", source.index("#define GASMOXIAN_CAPTURE_IRQ_STATE()"))]
         self.assertIn("0x1f801070", capture)
         self.assertIn("0x1f801074", capture)
-        self.assertIn("0x1f801110", capture)
-        self.assertIn("0x1f801114", capture)
-        self.assertIn("0x1f801814", capture)  # GPUSTAT, not an unverified RAM counter
         self.assertIn('mfc0 %0, $12', capture)  # live CP0 Status inside the wait loop
         self.assertIn("0x8000C3C4", capture)
         self.assertNotIn("0x8000C3EC", capture)
@@ -471,6 +468,11 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("0x8000C3CC", source)
         self.assertIn("0x8000C3D0", source)
         self.assertIn("0x8000C3DC", source)
+        self.assertIn('move %0, $ra', source)
+        self.assertIn('move %0, $sp', source)
+        self.assertIn("0x8000C3E4", source)
+        self.assertIn("0x8000C3E8", source)
+        self.assertIn("GASMOXIAN_FLIP_DIAG(0x32000004);", source)
         self.assertIn("0x8000C3BC", source)
         self.assertIn("0x8000C3C0", source)
         self.assertNotIn("diagPollCounter", source)
