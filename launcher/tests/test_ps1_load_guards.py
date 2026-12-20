@@ -409,6 +409,17 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertLess(vsync.index("DECOMP_howl_PlayAudio_Update();"), markers[3])
         self.assertLess(vsync.index("DECOMP_GAMEPAD_PollVsync(sdata->gGamepads);"), markers[4])
 
+    def test_gasmoxian_render_vsync_diagnostics_capture_irq_and_gpu_state(self):
+        source = (ROOT / "decompile/General/MAIN/MainFrame_RenderFrame.c").read_text(encoding="utf-8")
+        capture = source[source.index("#define GASMOXIAN_CAPTURE_IRQ_STATE()"):source.index("#else", source.index("#define GASMOXIAN_CAPTURE_IRQ_STATE()"))]
+        self.assertIn('asm volatile("mfc0 %0, $12"', capture)
+        self.assertIn("0x1f801070", capture)
+        self.assertIn("0x1f801074", capture)
+        self.assertIn("0x1F801814", capture)
+        self.assertIn("GASMOXIAN_CAPTURE_IRQ_STATE();", source)
+        self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000021);", source)
+        self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000023);", source)
+
     def test_gasmoxian_ps1_howl_sector_chains_complete_asynchronously(self):
         source = (ROOT / "decompile/General/LOAD/LOAD_A27_HowlSectorChainStart.c").read_text(encoding="utf-8")
         self.assertIn("CdReadCallback(DECOMP_LOAD_HowlCallback);", source)
