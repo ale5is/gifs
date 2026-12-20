@@ -29,7 +29,9 @@ void DECOMP_MEMCARD_InitCard(void)
     // -------------------------------------------
 
     InitCARD(0);
+	#if !defined(USE_GASMOXIAN)
     StartCARD();
+	#endif
     _bu_init();
 	
     // This tells us a memory card exists,
