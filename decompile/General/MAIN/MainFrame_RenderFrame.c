@@ -1799,6 +1799,9 @@ int ReadyToFlip(struct GameTracker* gGT)
 		(vsyncTillFlip < 1);
 
 #if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+	{ u_int gpValue; __asm__ volatile("move %0, $gp" : "=r"(gpValue));
+	  *(volatile u_int*)0x8000C3C8 = gpValue;
+	  *(volatile u_int*)0x8000C3CC = (u_int)&sdata->vsyncTillFlip; }
 	*(volatile u_int*)0x8000C3D0 = (u_int)gGT;
 	*(volatile u_int*)0x8000C3D4 = (u_int)drawOTagInProgress;
 	*(volatile u_int*)0x8000C3D8 = (u_int)vsyncTillFlip;
