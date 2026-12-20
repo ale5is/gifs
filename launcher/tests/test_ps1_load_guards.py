@@ -470,8 +470,8 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("octr->initHookDiag", init_hook)
         self.assertIn("volatile unsigned int initHookDiag;", header)
         self.assertIn("offsetof(struct OnlineCTR, initHookDiag) == 0x168", header)
-        self.assertLess(init_hook.index("0x22000001"), init_hook.index("PROC_BirthWithObject"))
-        self.assertLess(init_hook.index("PROC_BirthWithObject"), init_hook.index("0x22000002"))
+        self.assertLess(init_hook.index("0x22000001"), init_hook.index("DECOMP_PROC_BirthWithObject"))
+        self.assertLess(init_hook.index("DECOMP_PROC_BirthWithObject"), init_hook.index("0x22000002"))
         self.assertLess(init_hook.index("0x22000002"), init_hook.index("DECOMP_CAM_StartOfRace"))
         self.assertLess(init_hook.index("DECOMP_CAM_StartOfRace"), init_hook.index("0x22000004"))
 
