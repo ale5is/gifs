@@ -80,20 +80,12 @@ class CtrDiscPluginTests(unittest.TestCase):
                         self.assertEqual(plugin._sha256(target), expected_hash)
                         self.assertEqual(lines[index].lower(), relative_path.lower())
                     (game / "BIGFILE.BIG").write_bytes(b"rebuilt-bigfile")
-                else:
-                    self.assertEqual(command[1], "BIGFILE.BIG")
-                    verify_folder = cwd / "bigfile"
-                    verify_folder.mkdir()
-                    (cwd / "bigfile.txt").write_text("\n".join(retail_paths) + "\n", encoding="ascii")
-                    for relative_path in retail_paths:
-                        source = game / "bigfile" / Path(*relative_path.split("\\"))
-                        destination = verify_folder / Path(*relative_path.split("\\"))
-                        destination.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(source, destination)
-
+            verification_calls = []
             with patch.object(plugin, "LGP_REPLACEMENT_ENTRIES", tuple(entries)), patch.object(
                 plugin, "_bigtool", return_value="fake-bigtool.exe"
-            ), patch.object(plugin.subprocess, "run", side_effect=fake_run):
+            ), patch.object(plugin, "_verify_rebuilt_bigfile", side_effect=lambda *args: verification_calls.append(args)), patch.object(
+                plugin.subprocess, "run", side_effect=fake_run
+            ):
                 plugin.extract(str(plugins) + os.sep, str(game) + os.sep, "ntsc-u")
                 lines = (game / "bigfile.txt").read_text(encoding="ascii").splitlines()
                 self.assertEqual(len(lines), 608)
@@ -109,15 +101,10 @@ class CtrDiscPluginTests(unittest.TestCase):
                     target.write_bytes(f"patched-overlay-{index}".encode("ascii"))
 
                 plugin.build(str(plugins) + os.sep, str(game) + os.sep, "ntsc-u")
-                self.assertEqual(len(calls), 3)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(len(verification_calls), 1)
                 self.assertEqual(len(lines), 608)
                 self.assertTrue((game / "BIGFILE.BIG").is_file())
-
-                # A non-target retail entry must still be byte-identical.
-                corrupted = game / "bigfile" / Path(*lines[229].split("\\"))
-                corrupted.write_bytes(b"corrupted-retail-entry")
-                with self.assertRaisesRegex(RuntimeError, "retail BIGFILE entry 229 changed"):
-                    plugin.build(str(plugins) + os.sep, str(game) + os.sep, "ntsc-u")
 
     def test_extract_rejects_a_retail_slot_path_mismatch(self):
         with tempfile.TemporaryDirectory() as temporary:

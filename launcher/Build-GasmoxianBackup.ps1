@@ -573,49 +573,20 @@ try {
     if (-not (Test-Path -LiteralPath $builtCue -PathType Leaf)) { throw 'El constructor no produjo el CUE de la imagen parcheada.' }
     if (-not (Test-Path -LiteralPath $serial -PathType Leaf)) { throw 'La extracción no encontró SCUS_944.26. El respaldo no parece ser CTR NTSC-U compatible.' }
 
-    # Compare the complete BIGFILE against the official Gasmoxian base before
-    # publishing. Entries 24/25 and 32/33 are the two intentional 1P LGP
-    # replacements; overlays 230/232 are rebuilt by buildList. The other 602
-    # retail entries must remain byte-identical and the count stays at 608.
+    # Verify the final ISO once, then compare BIGFILE records through
+    # CTRFramework instead of extracting two complete discs and all entries.
     $verifyRoot = Join-Path $buildDirectory 'bigfile-verify'
     if (Test-Path -LiteralPath $verifyRoot) { Remove-Item -LiteralPath $verifyRoot -Recurse -Force }
     New-Item -ItemType Directory -Path $verifyRoot -Force | Out-Null
-    $verifyImages = @(
-        @{ Name = 'base'; Path = $stagedBin },
-        @{ Name = 'final'; Path = $builtBin }
-    )
-    foreach ($verifyImage in $verifyImages) {
-        $discDirectory = Join-Path $verifyRoot ($verifyImage.Name + '-disc')
-        $xmlPath = Join-Path $verifyRoot ($verifyImage.Name + '.xml')
-        # Keep paths out of Python source literals so Windows backslashes are
-        # never interpreted as escapes (for example, the \U in C:\Users).
-        $pythonCode = 'import sys, pydumpsxiso; pydumpsxiso.run(sys.argv[1], sys.argv[2], sys.argv[3])'
-        $dumpLog = Join-Path $verifyRoot ($verifyImage.Name + '-dump.log')
-        & $pythonExe -c $pythonCode $verifyImage.Path $discDirectory $xmlPath *> $dumpLog
-        if ($LASTEXITCODE -ne 0) { throw "pydumpsxiso falló al verificar la imagen $($verifyImage.Name)." }
-        $verifyImage.DiscDirectory = $discDirectory
-        $bigfileSource = Join-Path $discDirectory 'BIGFILE.BIG'
-        if (-not (Test-Path -LiteralPath $bigfileSource -PathType Leaf)) { throw "La imagen $($verifyImage.Name) no contiene BIGFILE.BIG." }
-        $bigtoolDirectory = Join-Path $verifyRoot ($verifyImage.Name + '-bigtool')
-        New-Item -ItemType Directory -Path $bigtoolDirectory -Force | Out-Null
-        Copy-Item -LiteralPath $bigfileSource -Destination (Join-Path $bigtoolDirectory 'BIGFILE.BIG') -Force
-        Push-Location $bigtoolDirectory
-        try {
-            & $bigtoolPath 'BIGFILE.BIG' *> (Join-Path $bigtoolDirectory 'bigtool.log')
-            if ($LASTEXITCODE -ne 0) { throw "bigtool falló al extraer el BIGFILE de $($verifyImage.Name)." }
-        }
-        finally {
-            Pop-Location
-        }
-        $verifyImage.Directory = $bigtoolDirectory
-        $verifyImage.Entries = @(Get-Content -LiteralPath (Join-Path $bigtoolDirectory 'bigfile.txt'))
-    }
-    $baseEntries = $verifyImages[0].Entries
-    $finalEntries = $verifyImages[1].Entries
+    $finalDiscDirectory = Join-Path $verifyRoot 'final-disc'
+    $extractScript = Join-Path $script:AppRoot 'launcher\Extract-CtrIsoRootFiles.py'
+    $dumpLog = Join-Path $verifyRoot 'final-dump.log'
+    & $pythonExe $extractScript $builtBin $finalDiscDirectory *> $dumpLog
+    if ($LASTEXITCODE -ne 0) { throw 'La extracción ISO de archivos raíz falló al verificar la imagen final.' }
     $rebuiltDiscDirectory = Join-Path $buildDirectory 'ctr-u_rebuild_PS1'
     foreach ($rootFileName in @('SYSTEM.CNF', 'SCUS_944.26', 'GASMODSC.BIN', 'BIGFILE.BIG')) {
         $stagedRootFile = Join-Path $rebuiltDiscDirectory $rootFileName
-        $finalRootFile = Join-Path $verifyImages[1].DiscDirectory $rootFileName
+        $finalRootFile = Join-Path $finalDiscDirectory $rootFileName
         if (-not (Test-Path -LiteralPath $stagedRootFile -PathType Leaf) -or
             -not (Test-Path -LiteralPath $finalRootFile -PathType Leaf)) {
             throw "La ISO final no contiene el archivo raíz requerido $rootFileName."
@@ -629,80 +600,19 @@ try {
     if ($stagedBigfileList.Count -ne 608) { throw "El árbol preparado contiene $($stagedBigfileList.Count) entradas BIGFILE; esperado 608." }
     $rebuiltOverlayEntries = @(230, 232)
     $rebuiltTrackEntries = @(24, 25, 32, 33)
-    if ($baseEntries.Count -ne 608 -or $finalEntries.Count -ne 608) {
-        throw "Conteo BIGFILE inesperado: base=$($baseEntries.Count), final=$($finalEntries.Count); esperado 608/608."
-    }
-    for ($index = 0; $index -lt 608; $index++) {
-        if ($baseEntries[$index] -ne $stagedBigfileList[$index]) {
-            throw "El orden BIGFILE preparado cambió respecto de la base oficial en el índice $index."
-        }
-    }
-    # CTR-tools r14 can no longer identify the expanded BIGFILE signature
-    # after the custom overlays are rebuilt. In that case it emits generic
-    # file_XXXX.bin names while preserving record order. Accept either the
-    # original paths or that complete generic naming scheme, never a mixture.
-    $firstGenericName = 'file_{0:D4}.bin' -f 0
-    $finalUsesGenericNames = $finalEntries[0] -eq $firstGenericName
-    if (-not $finalUsesGenericNames -and $finalEntries[0] -ne $stagedBigfileList[0]) {
-        throw 'El BIGFILE reconstruido usa un formato de nombres de extracción inesperado.'
-    }
-    for ($index = 0; $index -lt 608; $index++) {
-        $expectedPath = $stagedBigfileList[$index]
-        $expectedFinalName = if ($finalUsesGenericNames) { 'file_{0:D4}.bin' -f $index } else { $expectedPath }
-        if ($finalEntries[$index] -ne $expectedFinalName) {
-            throw "El BIGFILE reconstruido cambió el orden o mezcló nombres en el índice $index."
-        }
-        $baseFile = Join-Path (Join-Path $verifyImages[0].Directory 'bigfile') $baseEntries[$index]
-        $finalFile = Join-Path (Join-Path $verifyImages[1].Directory 'bigfile') $expectedFinalName
-        $baseExists = Test-Path -LiteralPath $baseFile -PathType Leaf
-        $finalExists = Test-Path -LiteralPath $finalFile -PathType Leaf
-        $baseSize = if ($baseExists) { (Get-Item -LiteralPath $baseFile).Length } else { 0 }
-        $finalSize = if ($finalExists) { (Get-Item -LiteralPath $finalFile).Length } else { 0 }
-        if ($index -in $rebuiltOverlayEntries) {
-            if (-not $baseExists -or -not $finalExists) { throw "Falta el overlay $index durante la comparación." }
-            $baseOverlayHash = (Get-FileHash -LiteralPath $baseFile -Algorithm SHA256).Hash
-            $finalOverlayHash = (Get-FileHash -LiteralPath $finalFile -Algorithm SHA256).Hash
-            if ($baseOverlayHash -eq $finalOverlayHash) {
-                throw "El overlay $index no cambió respecto de la base oficial; el parche MIPS no llegó al BIGFILE."
-            }
-            $stagedOverlayPath = $stagedBigfileList[$index].Replace('/', '\')
-            $stagedOverlay = Join-Path (Join-Path $rebuiltDiscDirectory 'bigfile') $stagedOverlayPath
-            if (-not (Test-Path -LiteralPath $stagedOverlay -PathType Leaf) -or
-                (Get-Item -LiteralPath $finalFile).Length -ne (Get-Item -LiteralPath $stagedOverlay).Length -or
-                (Get-FileHash -LiteralPath $finalFile -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $stagedOverlay -Algorithm SHA256).Hash) {
-                throw "El overlay reconstruido $index no coincide con el segmento preparado $stagedOverlayPath."
-            }
-            continue
-        }
-        if ($index -in $rebuiltTrackEntries) {
-            continue
-        }
-        if ($baseSize -ne $finalSize) {
-            throw "El BIGFILE entry retail $index cambió fuera de los overlays y reemplazos LGP permitidos."
-        }
-        if ($baseSize -gt 0 -and
-            (Get-FileHash -LiteralPath $baseFile -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $finalFile -Algorithm SHA256).Hash) {
-            throw "El BIGFILE entry retail $index cambió fuera de los overlays y reemplazos LGP permitidos."
-        }
-    }
-    $replacementAssets = @(
-        @{ Index = 24; Name = 'hastyhedges.vrm' },
-        @{ Index = 25; Name = 'hastyhedges.lev' },
-        @{ Index = 32; Name = 'wumpaworld.vrm' },
-        @{ Index = 33; Name = 'wumpaworld.lev' }
-    )
-    foreach ($asset in $replacementAssets) {
-        $expectedPath = $stagedBigfileList[$asset.Index]
-        $expectedFinalName = if ($finalUsesGenericNames) { 'file_{0:D4}.bin' -f $asset.Index } else { $expectedPath }
-        if ($finalEntries[$asset.Index] -ne $expectedFinalName) {
-            throw "El BIGFILE reconstruido cambió el índice retail $($asset.Index) para $($asset.Name)."
-        }
-        $actual = Join-Path (Join-Path $verifyImages[1].Directory 'bigfile') $expectedFinalName
-        $expected = Join-Path $tracksOutput $asset.Name
-        if ((Get-FileHash -LiteralPath $actual -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $expected -Algorithm SHA256).Hash) {
-            throw "El BIGFILE replacement $($asset.Index) no coincide con el asset LGP $($asset.Name)."
-        }
-    }
+    $bigfileVerifier = Join-Path $gameRoot 'plugins\ctr-tools\Verify-GasmoxianBigfile.ps1'
+    $retailManifest = Join-Path $rebuiltDiscDirectory '.ctr-gasmoxian-retail-bigfile.json'
+    $replacementManifest = Join-Path $rebuiltDiscDirectory '.ctr-gasmoxian-lgp-replacements.json'
+    $ctrFramework = Join-Path $gameRoot 'plugins\ctr-tools\CTRFramework.dll'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $bigfileVerifier `
+        -BigfilePath (Join-Path $finalDiscDirectory 'BIGFILE.BIG') `
+        -ManifestPath $retailManifest `
+        -ReplacementManifestPath $replacementManifest `
+        -CtrFrameworkPath $ctrFramework `
+        -StagedBigfileListPath (Join-Path $rebuiltDiscDirectory 'bigfile.txt') `
+        -StagedBigfileDirectory (Join-Path $rebuiltDiscDirectory 'bigfile') `
+        -VerifyOverlays
+    if ($LASTEXITCODE -ne 0) { throw 'La verificación directa del BIGFILE final falló.' }
     Remove-Item -LiteralPath $verifyRoot -Recurse -Force
     Write-Log 'BIGFILE verificado: 602 entradas retail byte-identical, overlays 230/232 reconstruidos y cuatro assets LGP 1P reemplazados en 24/25/32/33; 608 entradas totales.'
     $lgpManifestPath = Join-Path $script:CacheRoot 'tracks\LGP1P\manifest.json'

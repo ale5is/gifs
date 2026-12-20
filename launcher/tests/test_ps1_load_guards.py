@@ -306,7 +306,10 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("(25, \"hastyhedges.lev\"", plugin)
         self.assertIn("(32, \"wumpaworld.vrm\"", plugin)
         self.assertIn("(33, \"wumpaworld.lev\"", plugin)
-        self.assertIn("_verify_rebuilt_bigfile(_bigtool(plugin_path), game_path)", plugin)
+        self.assertIn("_verify_rebuilt_bigfile(_bigtool(plugin_path), game_path, plugin_path)", plugin)
+        verifier = (ROOT / "plugins" / "ctr-tools" / "Verify-GasmoxianBigfile.ps1").read_text(encoding="utf-8")
+        self.assertIn("BigFileReader]::FromFile", verifier)
+        self.assertIn("Verified 608 BIGFILE entries", verifier)
 
     def test_custom_lev_uses_heap_owned_buffer_with_full_async_cd_chunk_padding(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
@@ -325,15 +328,18 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("if (sdata->queueLength > 6)", stage_six)
         self.assertNotIn("(void*)0x80200000", source)
 
-    def test_pydumpsxiso_receives_windows_paths_as_argv(self):
+    def test_final_iso_verification_extracts_only_required_root_files(self):
         tracks = (ROOT / "mods/Levels/PS1_TrackROM/Download-LgpTracks.ps1").read_text(encoding="utf-8")
         builder = (ROOT / "launcher/Build-GasmoxianBackup.ps1").read_text(encoding="utf-8")
+        helper = (ROOT / "launcher/Extract-CtrIsoRootFiles.py").read_text(encoding="utf-8")
         python_code = "import sys, pydumpsxiso; pydumpsxiso.run(sys.argv[1], sys.argv[2], sys.argv[3])"
 
         self.assertIn(python_code, tracks)
         self.assertIn("-c $pythonCode $patchedImage $discDirectory $xmlPath", tracks)
-        self.assertIn(python_code, builder)
-        self.assertIn("-c $pythonCode $verifyImage.Path $discDirectory $xmlPath", builder)
+        self.assertIn("$extractScript = Join-Path $script:AppRoot 'launcher\\Extract-CtrIsoRootFiles.py'", builder)
+        self.assertIn("& $pythonExe $extractScript $builtBin $finalDiscDirectory", builder)
+        for filename in ("BIGFILE.BIG", "SYSTEM.CNF", "SCUS_944.26", "GASMODSC.BIN"):
+            self.assertIn(filename, helper)
         self.assertNotIn("$pythonImage = ConvertTo-Json", tracks + builder)
 
     def test_ps1_driver_spawn_uses_hardware_scratchpad_not_a_large_stack_buffer(self):
@@ -544,6 +550,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
 
     def test_launcher_build_requires_ci_hash_manifest_and_bigfile_parity(self):
         source = (ROOT / "launcher/Build-GasmoxianBackup.ps1").read_text(encoding="utf-8")
+        verifier = (ROOT / "plugins/ctr-tools/Verify-GasmoxianBigfile.ps1").read_text(encoding="utf-8")
         self.assertIn("$moduleBaseAddress = [Convert]::ToInt64('80700000', 16)", source)
         self.assertIn("$moduleReservedEndAddress = [Convert]::ToInt64('807A0000', 16)", source)
         self.assertIn("$primEnd = $moduleReservedEndAddress + (2 * 0x1E000)", source)
@@ -557,18 +564,23 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("originalBigfileEntriesPreserved = 602", source)
         self.assertIn("replacedBigfileEntries = 4", source)
         self.assertIn("appendedBigfileEntries = 0", source)
+        self.assertIn("Verify-GasmoxianBigfile.ps1", source)
+        self.assertIn("Extract-CtrIsoRootFiles.py", source)
+        self.assertNotIn("$verifyImages = @(", source)
         self.assertIn("$rebuiltDiscDirectory = Join-Path $buildDirectory 'ctr-u_rebuild_PS1'", source)
         self.assertIn("@('SYSTEM.CNF', 'SCUS_944.26', 'GASMODSC.BIN', 'BIGFILE.BIG')", source)
-        self.assertIn("$stagedOverlay = Join-Path", source)
-        self.assertIn("Get-FileHash -LiteralPath $stagedOverlay", source)
-        self.assertIn("$baseOverlayHash -eq $finalOverlayHash", source)
-        self.assertIn("el parche MIPS no llegó al BIGFILE", source)
+        self.assertIn("-StagedBigfileDirectory (Join-Path $rebuiltDiscDirectory 'bigfile')", source)
+        self.assertIn("-VerifyOverlays", source)
+        self.assertNotIn("$baseOverlayHash -eq $finalOverlayHash", source)
+        self.assertIn("-VerifyOverlays", source)
+        self.assertNotIn("el parche MIPS no llegó al BIGFILE", source)
+        self.assertIn("Rebuilt overlay $index did not change from the retail base", verifier)
         self.assertIn("$script:CacheRoot = Split-Path -Parent $script:AppRoot", source)
-        self.assertIn("file_{0:D4}.bin", source)
-        self.assertIn("$finalUsesGenericNames", source)
-        self.assertIn("$baseEntries[$index] -ne $stagedBigfileList[$index]", source)
-        self.assertIn("El BIGFILE reconstruido usa un formato de nombres de extracción inesperado.", source)
-        self.assertIn("$expectedFinalName", source)
+        self.assertIn("file_{0:D4}.bin", verifier)
+        self.assertIn("$finalDiscDirectory = Join-Path $verifyRoot 'final-disc'", source)
+        self.assertNotIn("$finalUsesGenericNames", source)
+        self.assertNotIn("$baseEntries[$index] -ne $stagedBigfileList[$index]", source)
+        self.assertIn("Verify-GasmoxianBigfile.ps1", source)
         self.assertIn("CTR-Gasmoxian-LGP-Replace.bin.new", source)
         self.assertIn("CTR-Gasmoxian-LGP-Replace-*.bin", source)
         ensure_python = source.split("function Ensure-Python", 1)[1].split("function Ensure-Pydumpsxiso", 1)[0]
