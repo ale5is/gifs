@@ -360,6 +360,28 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("GASMOXIAN_CD_DMA_BYTES", main)
         self.assertIn("cdStagingAddress + GASMOXIAN_CD_DMA_BYTES) > GASMOXIAN_CD_DMA_LIMIT", main)
 
+    def test_gasmoxian_main_loop_diagnostics_bracket_loader_and_frame_progress(self):
+        main = (ROOT / "decompile/General/MAIN/MainMain.c").read_text(encoding="utf-8")
+        queue_pump = main.index("DECOMP_LOAD_NextQueuedFile();")
+        queue_return = main.index("GASMOXIAN_MAIN_DIAG(0x20000002);", queue_pump)
+        xa_return = main.index("GASMOXIAN_MAIN_DIAG(0x20000003);", queue_return)
+        loader_entry = main.index("GASMOXIAN_MAIN_DIAG(0x20000004);", xa_return)
+        loader_call = main.index("DECOMP_LOAD_TenStages(gGT, iVar8, sdata->ptrBigfile1);", loader_entry)
+        loader_return = main.index("GASMOXIAN_MAIN_DIAG(0x20000005);", loader_call)
+        frame_gate = main.index("GASMOXIAN_MAIN_DIAG(0x20000006);", loader_return)
+        frame_increment = main.index("sdata->frameCounter++;", frame_gate)
+        frame_return = main.index("GASMOXIAN_MAIN_DIAG(0x20000007);", frame_increment)
+        gamepad_return = main.index("GASMOXIAN_MAIN_DIAG(0x20000008);", frame_return)
+        self.assertLess(queue_pump, queue_return)
+        self.assertLess(queue_return, xa_return)
+        self.assertLess(xa_return, loader_entry)
+        self.assertLess(loader_entry, loader_call)
+        self.assertLess(loader_call, loader_return)
+        self.assertLess(loader_return, frame_gate)
+        self.assertLess(frame_gate, frame_increment)
+        self.assertLess(frame_increment, frame_return)
+        self.assertLess(frame_return, gamepad_return)
+
     def test_gasmoxian_ps1_howl_sector_chains_complete_asynchronously(self):
         source = (ROOT / "decompile/General/LOAD/LOAD_A27_HowlSectorChainStart.c").read_text(encoding="utf-8")
         self.assertIn("CdReadCallback(DECOMP_LOAD_HowlCallback);", source)
