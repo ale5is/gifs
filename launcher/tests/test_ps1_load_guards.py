@@ -399,6 +399,16 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertLess(update_hook, render_frame)
         self.assertLess(render_frame, render_return)
 
+    def test_gasmoxian_vsync_diagnostics_bracket_interrupt_work(self):
+        vsync = (ROOT / "decompile/General/MAIN/MainDrawCb_Vsync.c").read_text(encoding="utf-8")
+        markers = [vsync.index(f"GASMOXIAN_VSYNC_DIAG({phase},") for phase in range(1, 6)]
+        self.assertEqual(markers, sorted(markers))
+        self.assertLess(vsync.index("gGT->frameTimer_VsyncCallback++;"), markers[0])
+        self.assertLess(markers[0], vsync.index("GetRCnt(0xf2000001)"))
+        self.assertLess(vsync.index("ResetRCnt(0xf2000001)"), markers[2])
+        self.assertLess(vsync.index("DECOMP_howl_PlayAudio_Update();"), markers[3])
+        self.assertLess(vsync.index("DECOMP_GAMEPAD_PollVsync(sdata->gGamepads);"), markers[4])
+
     def test_gasmoxian_ps1_howl_sector_chains_complete_asynchronously(self):
         source = (ROOT / "decompile/General/LOAD/LOAD_A27_HowlSectorChainStart.c").read_text(encoding="utf-8")
         self.assertIn("CdReadCallback(DECOMP_LOAD_HowlCallback);", source)
