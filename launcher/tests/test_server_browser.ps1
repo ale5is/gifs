@@ -18,6 +18,10 @@ if (-not $local -or $local.host -ne '127.0.0.1' -or [int]$local.port -ne 64001 -
 }
 
 $launcher = Get-Content -LiteralPath (Join-Path $launcherRoot 'GasmoxianLauncher.ps1') -Raw
+$launcherSettings = $launcher.Substring(0, $launcher.IndexOf('function Save-Settings'))
+if ($launcherSettings -notmatch 'foreach\s*\(\$key\s+in\s+@\(\$settings\.Keys\)\)') {
+    throw 'Launcher settings must iterate over a stable key snapshot while updating the hashtable.'
+}
 foreach ($required in @('System.Windows.Forms.ListView', 'GServerProbe.exe', 'Online (v3)', 'INICIAR CARRERA', 'ServerAddress', '-RemoteServer')) {
     if (-not $launcher.Contains($required)) { throw "Server browser launcher contract is missing: $required" }
 }

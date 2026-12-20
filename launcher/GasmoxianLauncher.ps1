@@ -30,7 +30,7 @@ $settings = [ordered]@{ OriginalPath = ''; OutputDirectory = (Join-Path ([Enviro
 if (Test-Path -LiteralPath $script:SettingsPath) {
     try {
         $saved = Get-Content -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json
-        foreach ($key in $settings.Keys) {
+        foreach ($key in @($settings.Keys)) {
             if ($null -ne $saved.$key -and [string]$saved.$key -ne '') { $settings[$key] = [string]$saved.$key }
         }
     } catch { }
