@@ -467,6 +467,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 		}
 		case 5:
 		{
+				GASMOXIAN_STAGE7_DIAG(0x05000001);
 				// Stage 4 queued DriverMPK asynchronously. The common load gate at
 				// function entry keeps this stage pending until its callback runs;
 				// MainMain pumps the CD queue once per frame and keeps rendering.
@@ -474,10 +475,13 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			if (sdata->ptrMPK == 0) sdata->PLYROBJECTLIST = 0;
 			
 			// clear and reset
+				GASMOXIAN_STAGE7_DIAG(0x05000002);
 				DECOMP_LibraryOfModels_Clear(gGT);
+				GASMOXIAN_STAGE7_DIAG(0x05000003);
 				DECOMP_LOAD_GlobalModelPtrs_MPK();
 
 			// clear and reset
+				GASMOXIAN_STAGE7_DIAG(0x05000004);
 				DECOMP_DecalGlobal_Clear(gGT);
 
 			if ((sdata->ptrMPK == 0) || (*(int*)sdata->ptrMPK == 0))
@@ -486,19 +490,24 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			}
 			else 
 			{
+					GASMOXIAN_STAGE7_DIAG(0x05000005);
 					DECOMP_DecalGlobal_Store(gGT, *(int*)sdata->ptrMPK);
 				gGT->mpkIcons = *(int*)sdata->ptrMPK;
 			}
+				GASMOXIAN_STAGE7_DIAG(0x05000006);
 
 			// if level is not AdvGarage or Naughty Dog Box Scene
 			if ((levelID != ADVENTURE_CHARACTER_SELECT) && (levelID != NAUGHTY_DOG_CRATE))
 			{
+						GASMOXIAN_STAGE7_DIAG(0x05000007);
 					DECOMP_Music_Stop();
+						GASMOXIAN_STAGE7_DIAG(0x05000008);
 					DECOMP_CseqMusic_StopAll();
 						if (GASMOXIAN_IS_INTRO_LEVEL(levelID))
 					{
 						// Gasmoxian boot skips retail intro music banks. Leave these
 						// scenes silent instead of starting a HOWL load that can stall.
+								GASMOXIAN_STAGE7_DIAG(0x05000009);
 					DECOMP_Bank_DestroyAll();
 					}
 					else
@@ -506,6 +515,7 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 						DECOMP_Music_LoadBanks();
 					}
 			}
+				GASMOXIAN_STAGE7_DIAG(0x0500000A);
 			
 			break;
 		}
