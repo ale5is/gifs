@@ -382,6 +382,23 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertLess(frame_increment, frame_return)
         self.assertLess(frame_return, gamepad_return)
 
+        reset_db = main.index("DECOMP_MainFrame_ResetDB(gGT);")
+        reset_db_return = main.index("GASMOXIAN_MAIN_DIAG(0x2000000A);", reset_db)
+        camera_block = main.index("// temporary, no camera thread yet")
+        camera_guard = main.index("if ((gGT->gameMode1 & LOADING) == 0)", camera_block)
+        level_pointer_access = main.index("(gGT->level1 != 0)", camera_guard)
+        camera_return = main.index("GASMOXIAN_MAIN_DIAG(0x2000000E);", level_pointer_access)
+        update_hook = main.index("RunGamemodesUpdateHook();", camera_return)
+        update_guard = main.rindex("if ((gGT->gameMode1 & LOADING) == 0)", 0, update_hook)
+        render_frame = main.index("DECOMP_MainFrame_RenderFrame(gGT, gGS);", update_hook)
+        render_return = main.index("GASMOXIAN_MAIN_DIAG(0x20000012);", render_frame)
+        self.assertLess(reset_db, reset_db_return)
+        self.assertLess(camera_guard, level_pointer_access)
+        self.assertLess(level_pointer_access, camera_return)
+        self.assertLess(update_guard, update_hook)
+        self.assertLess(update_hook, render_frame)
+        self.assertLess(render_frame, render_return)
+
     def test_gasmoxian_ps1_howl_sector_chains_complete_asynchronously(self):
         source = (ROOT / "decompile/General/LOAD/LOAD_A27_HowlSectorChainStart.c").read_text(encoding="utf-8")
         self.assertIn("CdReadCallback(DECOMP_LOAD_HowlCallback);", source)

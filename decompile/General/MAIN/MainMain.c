@@ -396,7 +396,13 @@ FinishLoading:
 				#endif
 
 				// Start new frame (ClearOTagR)
+					#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+					GASMOXIAN_MAIN_DIAG(0x20000009);
+					#endif
 				DECOMP_MainFrame_ResetDB(gGT);
+					#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+					GASMOXIAN_MAIN_DIAG(0x2000000A);
+					#endif
 
 				if
 				(
@@ -461,8 +467,14 @@ FinishLoading:
 
 				if ((gGT->gameMode1 & LOADING) == 0)
 				{
+						#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+						GASMOXIAN_MAIN_DIAG(0x2000000B);
+						#endif
 					DECOMP_MainFrame_GameLogic(gGT, gGS);
 				}
+					#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+					GASMOXIAN_MAIN_DIAG(0x2000000C);
+					#endif
 
 				// If you are in demo mode
 				if (gGT->boolDemoMode != '\0')
@@ -485,6 +497,14 @@ FinishLoading:
 				if(gGT->levelID < 0x1C)
 					gGT->hudFlags |= 1;
 
+					#if defined(USE_GASMOXIAN)
+					GASMOXIAN_MAIN_DIAG(0x2000000D);
+					#endif
+					// The temporary PS1 camera controls below need a loaded LEV and
+					// initialized drivers. Do not touch pushBuffer/driver state while
+					// the lobby or another level is still in the asynchronous load.
+					if ((gGT->gameMode1 & LOADING) == 0)
+					{
 				if (
 						(gGT->level1 != 0) && // for ND Box
 						(gGT->levelID != MAIN_MENU_LEVEL) &&
@@ -597,6 +617,10 @@ FinishLoading:
 						}
 					}
 				}
+					}
+					#if defined(USE_GASMOXIAN)
+					GASMOXIAN_MAIN_DIAG(0x2000000E);
+					#endif
 #endif
 
 
@@ -610,11 +634,26 @@ FinishLoading:
 				// GAMEMODES HANDLING (From Unlimited)
 				extern void RunGamemodesInitHook();
 				extern void RunGamemodesUpdateHook();
+					#if defined(REBUILD_PS1)
+					GASMOXIAN_MAIN_DIAG(0x2000000F);
+					#endif
 				RunGamemodesInitHook();
-				RunGamemodesUpdateHook();
+					if ((gGT->gameMode1 & LOADING) == 0)
+					{
+						RunGamemodesUpdateHook();
+					}
+					#if defined(REBUILD_PS1)
+					GASMOXIAN_MAIN_DIAG(0x20000010);
+					#endif
 				#endif
 
+					#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+					GASMOXIAN_MAIN_DIAG(0x20000011);
+					#endif
 				DECOMP_MainFrame_RenderFrame(gGT, gGS);
+					#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+					GASMOXIAN_MAIN_DIAG(0x20000012);
+					#endif
 				
 				
 #ifdef REBUILD_PC
