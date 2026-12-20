@@ -443,6 +443,16 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("GASMOXIAN_JIT_POOLS_DIAG(0x71000001);", jit_pools)
         self.assertIn("GASMOXIAN_JIT_POOLS_DIAG(0x7100000A);", jit_pools)
 
+    def test_gasmoxian_driver_spawn_uses_scratchpad_safe_decomp_teleport(self):
+        hooks = (ROOT / "decompile/General/AltMods/Gasmoxian/hooks.c").read_text(encoding="utf-8")
+        teleport = (ROOT / "decompile/General/Vehicle/VehBirth_TeleportSelf.c").read_text(encoding="utf-8")
+        self.assertEqual(hooks.count("DECOMP_VehBirth_TeleportSelf(dr,3,0);"), 3)
+        hooks_without_decomp_calls = hooks.replace("DECOMP_VehBirth_TeleportSelf(dr,3,0);", "")
+        self.assertNotIn("VehBirth_TeleportSelf(dr,3,0);", hooks_without_decomp_calls)
+        self.assertIn("struct ScratchpadStruct* sps = (struct ScratchpadStruct*)0x1f800108;", teleport)
+        self.assertIn("if (level1 == NULL || level1->ptr_mesh_info == NULL)", teleport)
+        self.assertLess(teleport.index("if (level1 == NULL || level1->ptr_mesh_info == NULL)"), teleport.index("COLL_SearchTree_FindQuadblock_Touching"))
+
     def test_ps1_gasmoxian_lobby_skips_pc_only_skybox_layout(self):
         source = (ROOT / "decompile/General/AltMods/Gasmoxian/Gasmods.c").read_text(encoding="utf-8")
         skybox_guard = source.split("#if !defined(REBUILD_PS1)", 1)[1].split("#endif", 1)[0]
