@@ -8,6 +8,7 @@
 #if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 #define GASMOXIAN_RENDER_DIAG(value) (*(volatile u_int*)0x8000C3F8 = (u_int)(value))
 #define GASMOXIAN_FLIP_DIAG(value) (*(volatile u_int*)0x8000C3A8 = (u_int)(value))
+#define GASMOXIAN_BREAK_DIAG(value) (*(volatile u_int*)0x8000C3AC = (u_int)(value))
 #define GASMOXIAN_CAPTURE_IRQ_STATE() do { \
 	*(volatile u_int*)0x8000C3E0 = \
 		((u_int)*(volatile u_short*)0x1f801070) | \
@@ -29,6 +30,7 @@
 #else
 #define GASMOXIAN_RENDER_DIAG(value) ((void)0)
 #define GASMOXIAN_FLIP_DIAG(value) ((void)0)
+#define GASMOXIAN_BREAK_DIAG(value) ((void)0)
 #define GASMOXIAN_CAPTURE_IRQ_STATE() ((void)0)
 #define GASMOXIAN_CAPTURE_FRAME_CPU(stage) ((void)0)
 #endif
@@ -1864,19 +1866,23 @@ void RenderVSYNC(struct GameTracker* gGT)
 			// quit, end of stall
 			return;
 		}
+		GASMOXIAN_BREAK_DIAG(0x33000001);
 
 #ifdef USE_GASMOXIAN
 		// gpu submission is not too late,
 		// we got to this while() loop before
 		// the flip was ready, so we're on-time
 		boolFirstFrame = 0;
+		GASMOXIAN_BREAK_DIAG(0x33000002);
 #endif
 
 #ifndef REBUILD_PC
 		// Read the callback-updated counter every poll; do not cache it across
 		// iterations while the main thread waits for a VBlank-driven flip.
 		int vSyncBetweenDrawSync = *(volatile int*)&gGT->vSync_between_drawSync;
+		GASMOXIAN_BREAK_DIAG(0x33000003);
 		int readyToBreak = vSyncBetweenDrawSync > 6;
+		GASMOXIAN_BREAK_DIAG(0x33000004);
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 		*(volatile u_int*)0x8000C3A0 = (u_int)vSyncBetweenDrawSync;
 		*(volatile u_int*)0x8000C3A4 = (u_int)readyToBreak;
