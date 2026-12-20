@@ -307,8 +307,23 @@ void DECOMP_VehBirth_TeleportSelf(struct Driver *d, u_char spawnFlag, int spawnP
 
 #ifdef USE_GASMOXIAN
 	    *(volatile u_int*)0x8000C3FC = 0x8000000C;
-#endif
+	    if (gGT->levelID == LOBBY_LEVEL_ID)
+	    {
+	        // The Gasmoxian lobby has fixed DriverSpawn coordinates. Avoid the
+	        // generic quadblock search here; its return path stalls during lobby
+	        // initialization even though the spawn routine reaches its epilogue.
+	        sps->boolDidTouchQuadblock = 0;
+	        sps->Union.QuadBlockColl.hitPos[0] = posBottom[0];
+	        sps->Union.QuadBlockColl.hitPos[1] = posBottom[1] - 0x80;
+	        sps->Union.QuadBlockColl.hitPos[2] = posBottom[2];
+	    }
+	    else
+	    {
+	        COLL_SearchTree_FindQuadblock_Touching(&posTop[0], &posBottom[0], sps, 0);
+	    }
+#else
 	    COLL_SearchTree_FindQuadblock_Touching(&posTop[0], &posBottom[0], sps, 0);
+#endif
 #ifdef USE_GASMOXIAN
 	    *(volatile u_int*)0x8000C3FC = 0x8000000D;
 #endif
