@@ -6,12 +6,19 @@ El cliente y el servidor incluidos están compilados con el runtime estático de
    Start-LocalHost.bat -Nickname Ale
 2. Para iniciar la partida automáticamente, pasá también -DuckStationExe y -GameCue
    con las rutas al ejecutable de DuckStation y al CUE parcheado.
-3. El script inicia GServer, comprueba UDP 64001, abre DuckStation y espera el mapeo
-   duckstation_<PID>. En cuanto existe, inicia GClient; no espera a que CTR termine
-   de arrancar porque ese gate lo gestiona el propio cliente.
-4. En el selector de servidor de la PS1 elegí PRIVATE SERVER / SERVIDOR PRIVADO.
-5. El cliente local se conecta a 127.0.0.1 por UDP 64001.
-6. Al cerrar GClient, el script detiene GServer. También podés usar Stop-LocalHost.bat.
+3. Por defecto inicia un cliente. Para una carrera local de dos jugadores usá
+   Start-LocalHost.bat -ClientCount 2 -DuckStationExe "C:\DuckStation\duckstation-qt-x64-ReleaseLTCG.exe" -GameCue "C:\CTR\SCUS-94426.cue".
+   El launcher inicia un único GServer y dos procesos DuckStation independientes con
+   el mismo CUE parcheado; espera duckstation_<PID> para cada proceso y arranca
+   GClient Player1 y GClient Player2 con sus PIDs explícitos. Ambos usan el mismo
+   endpoint de data/host/host.txt. El modo predeterminado conserva el nickname -Nickname.
+4. El launcher no espera a que CTR termine de arrancar porque ese gate lo gestiona
+   cada GClient.
+5. En el selector de servidor de cada PS1 elegí PRIVATE SERVER / SERVIDOR PRIVADO.
+6. Los clientes locales se conectan al mismo host (127.0.0.1 por UDP 64001).
+7. Al cerrar cualquiera de los clientes, el launcher finaliza la sesión completa y
+   limpia ambos GClient, ambos DuckStation y el único GServer. También podés usar
+   Stop-LocalHost.bat.
 
 El launcher inicia el host local ligado exclusivamente a 127.0.0.1 para que una
 prueba local no exponga el servidor a la LAN. La seleccion de servidores remotos
@@ -35,3 +42,9 @@ El launcher integrado configura estos valores automáticamente y guarda una copi
 seguridad de settings.ini. Si usás solo este paquete de servidor, agregalos manualmente
 en el settings.ini de DuckStation. GClient busca el mapeo duckstation_<PID>; si no existe,
 no podrá leer la RAM del juego.
+
+GClient.exe mantiene compatibilidad con `GClient.exe [Nickname]` y acepta además
+`GClient.exe [Nickname] --duckstation-pid <PID>` (también `--duckstation-pid=<PID>`).
+Con un PID explícito valida que el proceso sea DuckStation y se conecta directamente
+a `duckstation_<PID>` sin mostrar el selector interactivo. El PID debe ser decimal,
+positivo y corresponder a un proceso DuckStation accesible.

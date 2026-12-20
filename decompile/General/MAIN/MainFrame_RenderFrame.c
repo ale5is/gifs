@@ -14,11 +14,21 @@
 	*(volatile u_int*)0x8000C3E4 = \
 		((u_int)*(volatile u_short*)0x1f801110) | \
 		(((u_int)*(volatile u_short*)0x1f801114) << 16); \
-	*(volatile u_int*)0x8000C3E8 = *(volatile u_int*)0x8008c754; \
+	*(volatile u_int*)0x8000C3E8 = *(volatile u_int*)0x1f801814; \
+	{ u_int cp0Status; __asm__ volatile("mfc0 %0, $12" : "=r"(cp0Status)); \
+	  *(volatile u_int*)0x8000C3EC = cp0Status; } \
+} while(0)
+#define GASMOXIAN_CAPTURE_FRAME_CPU(stage) do { \
+	 u_int cp0Status; \
+	 *(volatile u_int*)0x8000C3D8 = (u_int)(stage); \
+	 *(volatile u_int*)0x8000C3DC = (u_int)sdata->criticalSectionCount; \
+	 __asm__ volatile("mfc0 %0, $12" : "=r"(cp0Status)); \
+	 *(volatile u_int*)0x8000C3EC = cp0Status; \
 } while(0)
 #else
 #define GASMOXIAN_RENDER_DIAG(value) ((void)0)
 #define GASMOXIAN_CAPTURE_IRQ_STATE() ((void)0)
+#define GASMOXIAN_CAPTURE_FRAME_CPU(stage) ((void)0)
 #endif
 
 // all in this file
@@ -221,14 +231,17 @@ void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem*
 {
 	struct Level* lev = gGT->level1;
 	GASMOXIAN_RENDER_DIAG(0x30000001);
+	GASMOXIAN_CAPTURE_FRAME_CPU(0x30000001);
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 	// Keep SPU channel updates out of the PsyQ VBlank callback, where
 	// interrupts are masked. Run the audio tick on the main thread instead.
 	for (int audioTick = 0; audioTick < FPS_HALF(2); audioTick++)
 		DECOMP_howl_PlayAudio_Update();
+	GASMOXIAN_CAPTURE_FRAME_CPU(0x30000002);
 	// Audio/library code may reset the single PsyQ VSync callback slot.
 	// Reassert the game callback before entering the frame's VSync wait.
 	VSyncCallback(DECOMP_MainDrawCb_Vsync);
+	GASMOXIAN_CAPTURE_FRAME_CPU(0x30000003);
 	#endif
 
 	#ifdef USE_HIGH1P
@@ -238,11 +251,14 @@ void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem*
 
 	DrawUnpluggedMsg(gGT, gGamepads);
 	GASMOXIAN_RENDER_DIAG(0x30000002);
+	GASMOXIAN_CAPTURE_FRAME_CPU(0x30000004);
 	DrawFinalLap(gGT);
 	GASMOXIAN_RENDER_DIAG(0x30000003);
+	GASMOXIAN_CAPTURE_FRAME_CPU(0x30000005);
 
 	DECOMP_ElimBG_HandleState(gGT);
 	GASMOXIAN_RENDER_DIAG(0x30000004);
+	GASMOXIAN_CAPTURE_FRAME_CPU(0x30000006);
 
 #ifndef REBUILD_PS1
 	#ifndef USE_HIGHMP
@@ -437,6 +453,7 @@ void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem*
 
 	RenderDispEnv_UI(gGT);
 	GASMOXIAN_RENDER_DIAG(0x3000000B);
+	GASMOXIAN_CAPTURE_FRAME_CPU(0x30000007);
 
 #ifndef REBUILD_PS1
 	gGT->countTotalTime =

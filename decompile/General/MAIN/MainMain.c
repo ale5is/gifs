@@ -7,6 +7,17 @@
 #define GASMOXIAN_MAIN_DIAG(value) (*(volatile u_int*)0x8000C3F8 = (u_int)(value))
 #define GASMOXIAN_BOOT_DIAG(value) (*(volatile u_int*)0x8000C3F0 = (u_int)(value))
 #define GASMOXIAN_BOOT_SIZE(value) (*(volatile u_int*)0x8000C3F4 = (u_int)(value))
+#if defined(REBUILD_PS1)
+#define GASMOXIAN_CAPTURE_MAIN_CPU(stage) do { \
+	 u_int cp0Status; \
+	 *(volatile u_int*)0x8000C3D8 = (u_int)(stage); \
+	 *(volatile u_int*)0x8000C3DC = (u_int)sdata->criticalSectionCount; \
+	 __asm__ volatile("mfc0 %0, $12" : "=r"(cp0Status)); \
+	 *(volatile u_int*)0x8000C3EC = cp0Status; \
+} while (0)
+#else
+#define GASMOXIAN_CAPTURE_MAIN_CPU(stage) ((void)0)
+#endif
 #endif
 
 void StateZero();
@@ -56,14 +67,17 @@ u_int DECOMP_main()
 			#endif
 			#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 			GASMOXIAN_MAIN_DIAG(0x20000001);
+				GASMOXIAN_CAPTURE_MAIN_CPU(0x20000001);
 			#endif
 			DECOMP_LOAD_NextQueuedFile();
 			#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 			GASMOXIAN_MAIN_DIAG(0x20000002);
+				GASMOXIAN_CAPTURE_MAIN_CPU(0x20000002);
 			#endif
 		DECOMP_CDSYS_XAPauseAtEnd();
 			#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
 			GASMOXIAN_MAIN_DIAG(0x20000003);
+				GASMOXIAN_CAPTURE_MAIN_CPU(0x20000003);
 			#endif
 
 		switch(sdata->mainGameState)
@@ -976,17 +990,3 @@ void StateZero()
 	// This loads UI textures (shared.vrm)
 	// This includes traffic lights, font, and more
 	// In nopsx VRAM debug viewer:
-	// 	the area between 2 screen buffers and top right corner in vram
-	// sdata->ptrBigfile1 is the Pointer to "cd position of bigfile"
-	// Add a bookmark before loading (param_3 is 0 in the call)
-	DECOMP_LOAD_VramFile(sdata->ptrBigfile1, 0x102, 0, &vramSize, 0xffffffff);
-
-	sdata->mainGameState = 3;
-
-	// start loading
-	sdata->Loading.stage = 0;
-
-	clockEffect = &gGT->clockEffectEnabled;
-	gGT->gameMode1 |= LOADING;
-	gGT->clockEffectEnabled = *clockEffect & 0xfffe;
-}
