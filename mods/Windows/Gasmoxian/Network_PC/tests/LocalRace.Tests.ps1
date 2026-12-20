@@ -1,16 +1,16 @@
 $ErrorActionPreference = 'Stop'
 
-BeforeAll {
-    $networkRoot = Split-Path -Parent $PSScriptRoot
-    $launcherPath = Join-Path $networkRoot 'Start-LocalHost.ps1'
-    $clientSourcePath = Join-Path $networkRoot 'GClient\GASMOX_CLIENT.cpp'
-    $readmePath = Join-Path $networkRoot 'LOCAL-HOST-README.txt'
-    $launcher = Get-Content -LiteralPath $launcherPath -Raw
-    $clientSource = Get-Content -LiteralPath $clientSourcePath -Raw
-    $readme = Get-Content -LiteralPath $readmePath -Raw
-}
-
 Describe 'Gasmoxian local two-client support' {
+    BeforeAll {
+        $networkRoot = Split-Path -Parent $PSScriptRoot
+        $launcherPath = Join-Path $networkRoot 'Start-LocalHost.ps1'
+        $clientSourcePath = Join-Path $networkRoot 'GClient\GASMOX_CLIENT.cpp'
+        $readmePath = Join-Path $networkRoot 'LOCAL-HOST-README.txt'
+        $launcher = Get-Content -LiteralPath $launcherPath -Raw
+        $clientSource = Get-Content -LiteralPath $clientSourcePath -Raw
+        $readme = Get-Content -LiteralPath $readmePath -Raw
+    }
+
     It 'keeps the launcher PowerShell syntax valid' {
         $tokens = $null
         $parseErrors = $null
