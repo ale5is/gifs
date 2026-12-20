@@ -146,7 +146,7 @@ void OnlineInit_Drivers(struct GameTracker* gGT)
 
 		// fakeID, teleport
 		dr->driverID = (i-numDead)&bitFlag;
-		VehBirth_TeleportSelf(dr,3,0);
+			DECOMP_VehBirth_TeleportSelf(dr,3,0);
 
 		// realID
 		dr->driverID = i+1;
@@ -173,7 +173,7 @@ void OnlineInit_Drivers(struct GameTracker* gGT)
 	GASMOXIAN_DRIVER_INIT_DIAG(0x80000008);
 	#endif
 	dr->driverID = (i-numDead)&bitFlag;
-	VehBirth_TeleportSelf(dr,3,0);
+	DECOMP_VehBirth_TeleportSelf(dr,3,0);
 	#ifdef USE_GASMOXIAN
 	GASMOXIAN_DRIVER_INIT_DIAG(0x80000009);
 	#endif
@@ -201,7 +201,7 @@ void OnlineInit_Drivers(struct GameTracker* gGT)
 
 		// fakeID, teleport
 		dr->driverID = (i-numDead)&bitFlag;
-		VehBirth_TeleportSelf(dr,3,0);
+		DECOMP_VehBirth_TeleportSelf(dr,3,0);
 
 		// realID
 		dr->driverID = i;
