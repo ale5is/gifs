@@ -57,25 +57,25 @@ void octr_entryHook()
 // which is also after the end of camera initialization
 void octr_initHook()
 {
-	// Reuse the driver diagnostic slot after OnlineInit_Drivers has completed;
-	// the main-init slot at C3F8 is reused by later game initialization.
-	*(volatile u_int*)0x8000C3FC = 0x22000001;
+	// Keep hook diagnostics in the append-only OnlineCTR field. The legacy
+	// C3F8/C3FC words are reused by later game/thread initialization.
+	octr->initHookDiag = 0x22000001;
 	void ThreadFunc();
 
 	// small stack pool, pause thread (those threads can't pause)
 	PROC_BirthWithObject(0x30f, ThreadFunc, 0, 0);
-	*(volatile u_int*)0x8000C3FC = 0x22000002;
+	octr->initHookDiag = 0x22000002;
 
 	struct GameTracker* gGT = sdata->gGT;
 	if(gGT->levelID <= TURBO_TRACK || GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID))
 	{
-		*(volatile u_int*)0x8000C3FC = 0x22000003;
+		octr->initHookDiag = 0x22000003;
 		DECOMP_CAM_StartOfRace(&gGT->cameraDC[0]);
-		*(volatile u_int*)0x8000C3FC = 0x22000004;
+		octr->initHookDiag = 0x22000004;
 		gGT->gameMode1 |= START_OF_RACE;
 		gGT->hudFlags &= ~(1);
 	}
-	*(volatile u_int*)0x8000C3FC = 0x22000005;
+	octr->initHookDiag = 0x22000005;
 }
 
 // replace MainInit_Drivers
