@@ -402,6 +402,10 @@ class Ps1LoadGuardTests(unittest.TestCase):
     def test_gasmoxian_vsync_diagnostics_bracket_interrupt_work(self):
         vsync = (ROOT / "decompile/General/MAIN/MainDrawCb_Vsync.c").read_text(encoding="utf-8")
         markers = [vsync.index(f"GASMOXIAN_VSYNC_DIAG({phase},") for phase in range(1, 6)]
+        self.assertIn('move %0, $gp', vsync)
+        self.assertIn("0x8000C3B0", vsync)
+        self.assertIn("0x8000C3B4", vsync)
+        self.assertIn("0x8000C3B8", vsync)
         self.assertEqual(markers, sorted(markers))
         self.assertLess(vsync.index("gGT->frameTimer_VsyncCallback++;"), markers[0])
         self.assertLess(markers[0], vsync.index("GetRCnt(0xf2000001)"))
@@ -710,7 +714,3 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("lgpPatchSha256", source)
         self.assertIn("-CloseDuckStation", source)
         self.assertIn("Detener sesión", source)
-
-
-if __name__ == "__main__":
-    unittest.main()
