@@ -63,11 +63,12 @@ void octr_initHook()
 	void ThreadFunc();
 
 	// small stack pool, pause thread (those threads can't pause)
-	DECOMP_PROC_BirthWithObject(0x30f, ThreadFunc, 0, 0);
-	octr->initHookDiag = 0x22000002;
+	struct Thread* pauseThread = DECOMP_PROC_BirthWithObject(0x30f, ThreadFunc, 0, 0);
+	octr->initHookDiag = (pauseThread != 0) ? 0x22000002 : 0x22FF0002;
 
 	struct GameTracker* gGT = sdata->gGT;
-	if(gGT->levelID <= TURBO_TRACK || GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID))
+	if(gGT->levelID <= TURBO_TRACK ||
+		(GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID) && gGT->levelID != LOBBY_LEVEL_ID))
 	{
 		octr->initHookDiag = 0x22000003;
 		DECOMP_CAM_StartOfRace(&gGT->cameraDC[0]);
