@@ -54,8 +54,17 @@ u_int DECOMP_main()
 				DECOMP_CDSYS_XAPauseForce();
 			}
 			#endif
+			#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+			GASMOXIAN_MAIN_DIAG(0x20000001);
+			#endif
 			DECOMP_LOAD_NextQueuedFile();
+			#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+			GASMOXIAN_MAIN_DIAG(0x20000002);
+			#endif
 		DECOMP_CDSYS_XAPauseAtEnd();
+			#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+			GASMOXIAN_MAIN_DIAG(0x20000003);
+			#endif
 
 		switch(sdata->mainGameState)
 		{
@@ -258,7 +267,13 @@ u_int DECOMP_main()
 					// if something is being loaded
 					else
 					{
+							#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+							GASMOXIAN_MAIN_DIAG(0x20000004);
+							#endif
 						sdata->Loading.stage = DECOMP_LOAD_TenStages(gGT, iVar8, sdata->ptrBigfile1);
+							#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+							GASMOXIAN_MAIN_DIAG(0x20000005);
+							#endif
 
 						// If just finished loading stage 9
 						if (sdata->Loading.stage == -2)
