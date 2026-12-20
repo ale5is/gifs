@@ -121,13 +121,32 @@ class Ps1LoadGuardTests(unittest.TestCase):
 
     def test_itemless_custom_tracks_keep_eight_distinct_online_spawns(self):
         hooks = (ROOT / "decompile/General/AltMods/Gasmoxian/hooks.c").read_text(encoding="utf-8")
-        self.assertIn("USE_ITEMLESS && !GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID)", hooks)
+        self.assertIn("USE_ITEMLESS && !GASMOXIAN_IS_LGP_TRACK(gGT->levelID)", hooks)
         self.assertIn("? 1 : i;", hooks)
+
+    def test_lgp_replacements_use_retail_ids_and_do_not_enter_the_append_loader(self):
+        custom = (ROOT / "decompile/General/AltMods/Gasmoxian/custom_tracks.h").read_text(encoding="utf-8")
+        menu = (ROOT / "decompile/General/AltMods/Gasmoxian/menu.c").read_text(encoding="utf-8")
+        loader = CUSTOM_LOADER.read_text(encoding="utf-8")
+        self.assertIn("GASMOXIAN_TRACK_HASTY_HEDGES 0x03", custom)
+        self.assertIn("GASMOXIAN_TRACK_WUMPA_WORLD  0x04", custom)
+        self.assertIn("GASMOXIAN_APPENDED_TRACK_HASTY_HEDGES 0x14", custom)
+        self.assertIn("GASMOXIAN_APPENDED_TRACK_WUMPA_WORLD  0x15", custom)
+        self.assertIn("GASMOXIAN_IS_CUSTOM_TRACK(id)", custom)
+        self.assertIn("GASMOXIAN_APPENDED_TRACK_WUMPA_WORLD", custom)
+        self.assertIn("GASMOXIAN_IS_LGP_REPLACEMENT_TRACK(id)", custom)
+        self.assertIn("GASMOXIAN_IS_LGP_TRACK(id)", custom)
+        self.assertIn("id == GASMOXIAN_TRACK_HASTY_HEDGES", menu)
+        self.assertIn("id == GASMOXIAN_TRACK_WUMPA_WORLD", menu)
+        stage_six = loader.split("case 6:", 1)[1].split("case 7:", 1)[0]
+        self.assertIn("if(GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID))", stage_six)
+        self.assertIn("DECOMP_LOAD_GetBigfileIndex", stage_six)
+        self.assertIn("GASMOXIAN_APPENDED_TRACK_WUMPA_WORLD", stage_six)
 
     def test_lgp_custom_tracks_use_ctr_modsdk_clip_buffer_capacity(self):
         source = (ROOT / "decompile/General/MAIN/MainDB_GetClipSize.c").read_text(encoding="utf-8")
         self.assertIn('#include "../AltMods/Gasmoxian/custom_tracks.h"', source)
-        self.assertIn("if (GASMOXIAN_IS_CUSTOM_TRACK(levelID)) return 0x4000;", source)
+        self.assertIn("if (GASMOXIAN_IS_LGP_TRACK(levelID)) return 0x4000;", source)
         self.assertIn("return 3000;", source)
         main = (ROOT / "rebuild_PS1/main.c").read_text(encoding="utf-8")
         self.assertIn('#include "../decompile/General/MAIN/MainDB_GetClipSize.c"', main)
@@ -266,7 +285,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("if (sdata->queueLength >= 8) return;", helper)
         self.assertNotIn("Oxide_HookAppendLoadingQueue", helper)
 
-    def test_custom_tracks_use_appended_bigfile_entries_not_retail_overlay_slots(self):
+    def test_legacy_appended_loader_is_separate_from_lgp_retail_replacement_slots(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
         self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, 609 + customTrackOffset", source)
         self.assertIn("int customLevIndex = 608 + customTrackOffset;", source)
@@ -281,7 +300,12 @@ class Ps1LoadGuardTests(unittest.TestCase):
 
         plugin = (ROOT / "plugins" / "plugin.py").read_text(encoding="utf-8")
         self.assertIn("BASE_BIGFILE_ENTRY_COUNT = 608", plugin)
-        self.assertIn("_ensure_custom_track_entries(game_path, plugin_path)", plugin)
+        self.assertIn("_ensure_lgp_replacement_entries(game_path, plugin_path)", plugin)
+        self.assertIn("LGP_REPLACEMENT_ENTRIES", plugin)
+        self.assertIn("(24, \"hastyhedges.vrm\"", plugin)
+        self.assertIn("(25, \"hastyhedges.lev\"", plugin)
+        self.assertIn("(32, \"wumpaworld.vrm\"", plugin)
+        self.assertIn("(33, \"wumpaworld.lev\"", plugin)
         self.assertIn("_verify_rebuilt_bigfile(_bigtool(plugin_path), game_path)", plugin)
 
     def test_custom_lev_uses_heap_owned_buffer_with_full_async_cd_chunk_padding(self):
@@ -434,6 +458,51 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("return -2;", stage_nine)
         self.assertLess(stage_nine.index("return -2;"), stage_nine.index("RaceFlag_IsFullyOffScreen()"))
 
+    def test_ps1_gasmoxian_loader_uses_ram_safe_jit_pool_initializer(self):
+        loader = (ROOT / "mods/Levels/PS1_TrackROM/src/LOAD_TenStages.c").read_text(encoding="utf-8")
+        jit_pools = (ROOT / "decompile/General/MAIN/MainInit_JitPoolsNew.c").read_text(encoding="utf-8")
+        self.assertEqual(loader.count("DECOMP_MainInit_JitPoolsNew(gGT);"), 2)
+        loader_without_rebuilt_calls = loader.replace("DECOMP_MainInit_JitPoolsNew(gGT);", "")
+        self.assertNotIn("MainInit_JitPoolsNew(gGT);", loader_without_rebuilt_calls)
+        self.assertIn("GASMOXIAN_JIT_POOLS_DIAG(0x71000001);", jit_pools)
+        self.assertIn("GASMOXIAN_JIT_POOLS_DIAG(0x7100000A);", jit_pools)
+
+    def test_gasmoxian_driver_spawn_uses_scratchpad_safe_decomp_teleport(self):
+        hooks = (ROOT / "decompile/General/AltMods/Gasmoxian/hooks.c").read_text(encoding="utf-8")
+        teleport = (ROOT / "decompile/General/Vehicle/VehBirth_TeleportSelf.c").read_text(encoding="utf-8")
+        self.assertEqual(hooks.count("DECOMP_VehBirth_TeleportSelf(dr,3,0);"), 3)
+        hooks_without_decomp_calls = hooks.replace("DECOMP_VehBirth_TeleportSelf(dr,3,0);", "")
+        self.assertNotIn("VehBirth_TeleportSelf(dr,3,0);", hooks_without_decomp_calls)
+        self.assertIn("struct ScratchpadStruct* sps = (struct ScratchpadStruct*)0x1f800108;", teleport)
+        self.assertIn("if (level1 == NULL || level1->ptr_mesh_info == NULL)", teleport)
+        self.assertLess(teleport.index("if (level1 == NULL || level1->ptr_mesh_info == NULL)"), teleport.index("COLL_SearchTree_FindQuadblock_Touching"))
+        for marker in ("0x8000000A", "0x8000000B", "0x8000000C", "0x8000000D", "0x8000000E"):
+            self.assertIn(marker, teleport)
+        self.assertLess(teleport.index("0x8000000C"), teleport.index("COLL_SearchTree_FindQuadblock_Touching"))
+        self.assertLess(teleport.index("COLL_SearchTree_FindQuadblock_Touching"), teleport.index("0x8000000D"))
+        self.assertIn("if (gGT->levelID == LOBBY_LEVEL_ID)", teleport)
+        self.assertIn("sps->boolDidTouchQuadblock = 0;", teleport)
+        self.assertIn("sps->Union.QuadBlockColl.hitPos[1] = posBottom[1] - 0x80;", teleport)
+
+    def test_gasmoxian_init_hook_diagnostics_split_thread_and_camera(self):
+        hooks = (ROOT / "decompile/General/AltMods/Gasmoxian/hooks.c").read_text(encoding="utf-8")
+        header = (ROOT / "decompile/General/AltMods/Gasmoxian/global.h").read_text(encoding="utf-8")
+        thread = (ROOT / "decompile/General/AltMods/Gasmoxian/thread.c").read_text(encoding="utf-8")
+        init_hook = hooks.split("void octr_initHook()", 1)[1].split("bool HasRaceEnded()", 1)[0]
+        markers = ("0x22000001", "0x22000002", "0x22000003", "0x22000004", "0x22000005")
+        for marker in markers:
+            self.assertIn(marker, init_hook)
+        self.assertIn("octr->initHookDiag", init_hook)
+        self.assertIn("volatile unsigned int initHookDiag;", header)
+        self.assertIn("offsetof(struct OnlineCTR, initHookDiag) == 0x168", header)
+        self.assertLess(init_hook.index("0x22000001"), init_hook.index("DECOMP_PROC_BirthWithObject"))
+        self.assertLess(init_hook.index("DECOMP_PROC_BirthWithObject"), init_hook.index("0x22000002"))
+        self.assertLess(init_hook.index("0x22000002"), init_hook.index("DECOMP_CAM_StartOfRace"))
+        self.assertLess(init_hook.index("DECOMP_CAM_StartOfRace"), init_hook.index("0x22000004"))
+        self.assertIn("pauseThread != 0", init_hook)
+        self.assertIn("GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID) && gGT->levelID != LOBBY_LEVEL_ID", init_hook)
+        self.assertIn("octr->initHookDiag |= 0x10000000;", thread)
+
     def test_ps1_gasmoxian_lobby_skips_pc_only_skybox_layout(self):
         source = (ROOT / "decompile/General/AltMods/Gasmoxian/Gasmods.c").read_text(encoding="utf-8")
         skybox_guard = source.split("#if !defined(REBUILD_PS1)", 1)[1].split("#endif", 1)[0]
@@ -483,9 +552,11 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("$hostManifest", source)
         self.assertIn("GASMODSC.bin", source)
         self.assertIn("608", source)
-        self.assertIn("612", source)
         self.assertIn("rebuiltOverlayEntries = @(230, 232)", source)
-        self.assertIn("originalBigfileEntriesPreserved = 606", source)
+        self.assertIn("rebuiltTrackEntries = @(24, 25, 32, 33)", source)
+        self.assertIn("originalBigfileEntriesPreserved = 602", source)
+        self.assertIn("replacedBigfileEntries = 4", source)
+        self.assertIn("appendedBigfileEntries = 0", source)
         self.assertIn("$rebuiltDiscDirectory = Join-Path $buildDirectory 'ctr-u_rebuild_PS1'", source)
         self.assertIn("@('SYSTEM.CNF', 'SCUS_944.26', 'GASMODSC.BIN', 'BIGFILE.BIG')", source)
         self.assertIn("$stagedOverlay = Join-Path", source)
@@ -494,8 +565,12 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("el parche MIPS no llegó al BIGFILE", source)
         self.assertIn("$script:CacheRoot = Split-Path -Parent $script:AppRoot", source)
         self.assertIn("file_{0:D4}.bin", source)
-        self.assertIn("CTR-Gasmoxian-LGP.bin.new", source)
-        self.assertIn("CTR-Gasmoxian-LGP-*.bin", source)
+        self.assertIn("$finalUsesGenericNames", source)
+        self.assertIn("$baseEntries[$index] -ne $stagedBigfileList[$index]", source)
+        self.assertIn("El BIGFILE reconstruido usa un formato de nombres de extracción inesperado.", source)
+        self.assertIn("$expectedFinalName", source)
+        self.assertIn("CTR-Gasmoxian-LGP-Replace.bin.new", source)
+        self.assertIn("CTR-Gasmoxian-LGP-Replace-*.bin", source)
         ensure_python = source.split("function Ensure-Python", 1)[1].split("function Ensure-Pydumpsxiso", 1)[0]
         self.assertNotIn("pymkpsxiso", ensure_python)
         self.assertIn("import cv2, PIL, pydumpsxiso, pyxdelta", ensure_python)

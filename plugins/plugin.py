@@ -8,14 +8,18 @@ from pathlib import Path
 
 BASE_BIGFILE_ENTRY_COUNT = 608
 RETAIL_BIGFILE_MANIFEST = ".ctr-gasmoxian-retail-bigfile.json"
-# The PS1 buildList intentionally patches these retail overlays. All other
-# retail BIGFILE records must remain byte-identical during custom-track insertion.
-RETAIL_BIGFILE_PATCHED_INDICES = frozenset({230, 232})
-CUSTOM_TRACK_ENTRIES = (
-    ("hastyhedges.lev", "levels\\tracks\\gasmoxian\\hastyhedges\\data.lev", "cb3f11a9e457e92cd118d28661923291e65c980b0f757a164ff71aa4425add0a"),
-    ("hastyhedges.vrm", "levels\\tracks\\gasmoxian\\hastyhedges\\data.vrm", "6dc4dfbce2ba1f380ec80fc1ef97aa7f0d0980885888a4e780ac0f7825c11cbb"),
-    ("wumpaworld.lev", "levels\\tracks\\gasmoxian\\wumpaworld\\data.lev", "a0d91706532b52ea177505b5e5d575f3270b78621caeaf7871e885cc80bda647"),
-    ("wumpaworld.vrm", "levels\\tracks\\gasmoxian\\wumpaworld\\data.vrm", "161262f9ebc8b306e3d8fd83eeb66d427e438a9efe7e1fda672142a806651ea5"),
+# The PS1 buildList intentionally patches these retail overlays. The four
+# LGP replacement records are also allowed to differ; all other retail
+# BIGFILE entries must remain byte-identical.
+RETAIL_BIGFILE_PATCHED_INDICES = frozenset({24, 25, 32, 33, 230, 232})
+
+# (retail BIGFILE index, local source filename, retail BIGFILE path, SHA256)
+# CTR's 1P order is VRM then LEV. Keep the retail paths and indices unchanged.
+LGP_REPLACEMENT_ENTRIES = (
+    (24, "hastyhedges.vrm", "levels\\tracks\\island1\\1P\\data.vrm", "6dc4dfbce2ba1f380ec80fc1ef97aa7f0d0980885888a4e780ac0f7825c11cbb"),
+    (25, "hastyhedges.lev", "levels\\tracks\\island1\\1P\\data.lev", "cb3f11a9e457e92cd118d28661923291e65c980b0f757a164ff71aa4425add0a"),
+    (32, "wumpaworld.vrm", "levels\\tracks\\temple1\\1P\\data.vrm", "161262f9ebc8b306e3d8fd83eeb66d427e438a9efe7e1fda672142a806651ea5"),
+    (33, "wumpaworld.lev", "levels\\tracks\\temple1\\1P\\data.lev", "a0d91706532b52ea177505b5e5d575f3270b78621caeaf7871e885cc80bda647"),
 )
 
 
@@ -33,18 +37,22 @@ def _track_sources(plugin_path: str) -> tuple[Path, ...]:
     project_root = Path(plugin_path).resolve().parent
     track_root = project_root / "mods" / "Levels" / "PS1_TrackROM" / "src" / "tracks"
     sources = []
-    for filename, _, expected_hash in CUSTOM_TRACK_ENTRIES:
+    for _, filename, _, expected_hash in LGP_REPLACEMENT_ENTRIES:
         source = track_root / filename
         if not source.is_file():
-            raise FileNotFoundError(f"Required custom track asset is missing: {source}")
+            raise FileNotFoundError(f"Required LGP replacement asset is missing: {source}")
         actual_hash = _sha256(source)
         if actual_hash != expected_hash:
-            raise RuntimeError(f"Custom track asset SHA256 mismatch for {filename}: {actual_hash}")
+            raise RuntimeError(f"LGP replacement asset SHA256 mismatch for {filename}: {actual_hash}")
         sources.append(source)
     return tuple(sources)
 
 
-def _ensure_custom_track_entries(game_path: str, plugin_path: str) -> list[str]:
+def _bigfile_entry_path(root: Path, entry: str) -> Path:
+    return root.joinpath(*entry.replace("/", "\\").split("\\"))
+
+
+def _ensure_lgp_replacement_entries(game_path: str, plugin_path: str) -> list[str]:
     game_root = Path(game_path)
     bigfile_root = game_root / "bigfile"
     file_list = game_root / "bigfile.txt"
@@ -53,31 +61,22 @@ def _ensure_custom_track_entries(game_path: str, plugin_path: str) -> list[str]:
 
     sources = _track_sources(plugin_path)
     lines = [line.strip() for line in file_list.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
-    expected_paths = [entry[1] for entry in CUSTOM_TRACK_ENTRIES]
-    present = [index for index, line in enumerate(lines) if line.lower() in {path.lower() for path in expected_paths}]
-    if present:
-        if present != list(range(BASE_BIGFILE_ENTRY_COUNT, BASE_BIGFILE_ENTRY_COUNT + len(expected_paths))):
-            raise RuntimeError("Custom track BIGFILE entries already exist outside the reserved appended slots; refusing to shift retail indices.")
-        if [lines[index].lower() for index in present] != [path.lower() for path in expected_paths]:
-            raise RuntimeError("Custom track BIGFILE entries are not in the required LEV/VRM order.")
-    else:
-        if len(lines) != BASE_BIGFILE_ENTRY_COUNT:
-            raise RuntimeError(f"Unexpected NTSC-U BIGFILE entry count: expected {BASE_BIGFILE_ENTRY_COUNT}, found {len(lines)}.")
-        lines.extend(expected_paths)
+    if len(lines) != BASE_BIGFILE_ENTRY_COUNT:
+        raise RuntimeError(f"Replacement experiment requires exactly {BASE_BIGFILE_ENTRY_COUNT} retail entries; found {len(lines)}.")
 
-    for source, (_, relative_path, _) in zip(sources, CUSTOM_TRACK_ENTRIES):
-        destination = bigfile_root.joinpath(*relative_path.split("\\"))
+    for source, (index, filename, relative_path, expected_hash) in zip(sources, LGP_REPLACEMENT_ENTRIES):
+        if lines[index].lower() != relative_path.lower():
+            raise RuntimeError(
+                f"Retail BIGFILE index {index} is {lines[index]!r}, expected {relative_path!r}; refusing to replace an unknown slot."
+            )
+        destination = _bigfile_entry_path(bigfile_root, relative_path)
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)
-        if _sha256(destination) != _sha256(source):
-            raise RuntimeError(f"Custom track asset copy verification failed: {relative_path}")
+        if _sha256(destination) != expected_hash:
+            raise RuntimeError(f"LGP replacement copy verification failed: {filename}")
 
     file_list.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return lines
-
-
-def _bigfile_entry_path(root: Path, entry: str) -> Path:
-    return root.joinpath(*entry.replace("/", "\\").split("\\"))
 
 
 def _capture_retail_bigfile_manifest(game_path: str) -> None:
@@ -88,28 +87,23 @@ def _capture_retail_bigfile_manifest(game_path: str) -> None:
         raise FileNotFoundError("Cannot snapshot retail BIGFILE entries without bigfile/ and bigfile.txt.")
 
     lines = [line.strip() for line in file_list.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
-    if len(lines) < BASE_BIGFILE_ENTRY_COUNT:
-        raise RuntimeError(f"Retail BIGFILE has only {len(lines)} entries; expected at least {BASE_BIGFILE_ENTRY_COUNT}.")
+    if len(lines) != BASE_BIGFILE_ENTRY_COUNT:
+        raise RuntimeError(f"Retail BIGFILE has {len(lines)} entries; expected exactly {BASE_BIGFILE_ENTRY_COUNT}.")
 
     entries = []
-    for index, relative_path in enumerate(lines[:BASE_BIGFILE_ENTRY_COUNT]):
+    for index, relative_path in enumerate(lines):
         source = _bigfile_entry_path(bigfile_root, relative_path)
         if source.is_file() and source.stat().st_size > 0:
             size = source.stat().st_size
             digest = _sha256(source)
         else:
-            # bigtool represents zero-byte BIGFILE entries as missing files.
             size = 0
             digest = None
         entries.append({"index": index, "path": relative_path, "size": size, "sha256": digest})
 
-    manifest = {
-        "entry_count": BASE_BIGFILE_ENTRY_COUNT,
-        "entries": entries,
-    }
+    manifest = {"entry_count": BASE_BIGFILE_ENTRY_COUNT, "entries": entries}
     (game_root / RETAIL_BIGFILE_MANIFEST).write_text(
-        json.dumps(manifest, indent=2) + "\n",
-        encoding="utf-8",
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
     )
 
 
@@ -129,16 +123,12 @@ def _verify_retail_bigfile_manifest(game_path: str, verify_root: Path, lines: li
         expected_path = expected.get("path")
         if not isinstance(expected_path, str) or expected.get("index") != index:
             raise RuntimeError(f"Retail BIGFILE manifest has an invalid entry at index {index}.")
-        # bigtool keeps the retail entry order but may rename every extracted
-        # entry to file_XXXX.bin when the expanded BIGFILE signature is unknown.
-        # The game addresses these records by index, so compare their bytes at
-        # that index rather than relying on extraction-only filenames.
-        extracted = _bigfile_entry_path(verify_folder, lines[index])
+        # These indices are intentionally rebuilt: 24/25 and 32/33 are the
+        # two 1P LGP pairs; 230/232 are the PS1 overlays patched by buildList.
         if index in RETAIL_BIGFILE_PATCHED_INDICES:
-            if expected.get("size", 0) > 0 and (not extracted.is_file() or extracted.stat().st_size == 0):
-                raise RuntimeError(f"Patched retail overlay {index} is missing after BIGFILE rebuild: {expected_path}.")
             continue
 
+        extracted = _bigfile_entry_path(verify_folder, lines[index])
         if extracted.is_file() and extracted.stat().st_size > 0:
             actual_size = extracted.stat().st_size
             actual_hash = _sha256(extracted)
@@ -165,23 +155,19 @@ def _verify_rebuilt_bigfile(bigtool: str, game_path: str) -> None:
         if not verify_list.is_file() or not verify_folder.is_dir():
             raise RuntimeError("Re-extracting the rebuilt BIGFILE did not produce its entry list and files.")
         lines = [line.strip() for line in verify_list.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
-        expected_paths = [entry[1] for entry in CUSTOM_TRACK_ENTRIES]
-        expected_tail = list(range(BASE_BIGFILE_ENTRY_COUNT, BASE_BIGFILE_ENTRY_COUNT + len(expected_paths)))
-        if len(lines) != BASE_BIGFILE_ENTRY_COUNT + len(expected_paths):
-            raise RuntimeError(f"Rebuilt BIGFILE has {len(lines)} entries; expected {BASE_BIGFILE_ENTRY_COUNT + len(expected_paths)}.")
+        if len(lines) != BASE_BIGFILE_ENTRY_COUNT:
+            raise RuntimeError(f"Rebuilt BIGFILE has {len(lines)} entries; expected {BASE_BIGFILE_ENTRY_COUNT}.")
         _verify_retail_bigfile_manifest(game_path, verify_root, lines)
-        if [lines[index].lower() for index in expected_tail] == [path.lower() for path in expected_paths]:
-            extracted_paths = [verify_folder.joinpath(*path.split("\\")) for path in expected_paths]
-        elif [lines[index].lower() for index in expected_tail] == [f"file_{index:04}.bin" for index in expected_tail]:
-            # CTR-tools cannot identify the modified BIGFILE signature and
-            # therefore names extracted entries generically. The index order
-            # is still authoritative; verify the exact bytes at 608-611.
-            extracted_paths = [verify_folder / f"file_{index:04}.bin" for index in expected_tail]
-        else:
-            raise RuntimeError("Rebuilt BIGFILE does not preserve the four custom track slots at indices 608-611.")
-        for extracted, (_, _, expected_hash) in zip(extracted_paths, CUSTOM_TRACK_ENTRIES):
+
+        exact_paths = all(lines[index].lower() == path.lower() for (index, _, path, _) in LGP_REPLACEMENT_ENTRIES)
+        generic_paths = all(lines[index].lower() == f"file_{index:04}.bin" for index, _, _, _ in LGP_REPLACEMENT_ENTRIES)
+        if not exact_paths and not generic_paths:
+            raise RuntimeError("Rebuilt BIGFILE changed the retail index order for the LGP replacement slots.")
+
+        for index, filename, _, expected_hash in LGP_REPLACEMENT_ENTRIES:
+            extracted = _bigfile_entry_path(verify_folder, lines[index])
             if not extracted.is_file() or _sha256(extracted) != expected_hash:
-                raise RuntimeError(f"Rebuilt BIGFILE failed the custom track content check: {extracted.name}")
+                raise RuntimeError(f"Rebuilt BIGFILE failed the LGP replacement content check at index {index}: {filename}")
 
 
 def _bigtool(plugin_path: str) -> str:
@@ -198,20 +184,17 @@ def extract(plugin_path: str, game_path: str, game_version: str) -> None:
     if not os.path.isfile(bigfile):
         raise FileNotFoundError(f"The extracted game is missing {bigfile}")
 
-    # bigtool resolves the input filename against its current directory and
-    # ignores the directory portion of an absolute argument on Windows.
     subprocess.run([_bigtool(plugin_path), os.path.basename(bigfile)], check=True, cwd=game_path)
-
     extracted_folder = os.path.join(game_path, "bigfile")
     file_list = os.path.join(game_path, "bigfile.txt")
     if not os.path.isdir(extracted_folder) or not os.path.isfile(file_list):
         raise RuntimeError("CTR-tools did not produce the BIGFILE file list and extracted folder.")
     if game_version.lower() not in ("ntsc-u", "usa", "us"):
-        raise RuntimeError(f"Custom Gasmoxian tracks are only mapped for NTSC-U (build 926), not {game_version}.")
+        raise RuntimeError(f"LGP replacement experiment is only mapped for NTSC-U (build 926), not {game_version}.")
     _capture_retail_bigfile_manifest(game_path)
-    lines = _ensure_custom_track_entries(game_path, plugin_path)
-    if len(lines) != BASE_BIGFILE_ENTRY_COUNT + len(CUSTOM_TRACK_ENTRIES):
-        raise RuntimeError("Custom track BIGFILE insertion produced an unexpected entry count.")
+    lines = _ensure_lgp_replacement_entries(game_path, plugin_path)
+    if len(lines) != BASE_BIGFILE_ENTRY_COUNT:
+        raise RuntimeError("LGP replacement changed the retail BIGFILE entry count.")
 
 
 def build(plugin_path: str, game_path: str, game_version: str) -> None:
@@ -219,13 +202,10 @@ def build(plugin_path: str, game_path: str, game_version: str) -> None:
     if not os.path.isdir(os.path.join(game_path, "bigfile")) or not os.path.isfile(file_list):
         raise FileNotFoundError("The working disc copy is missing bigfile/ or bigfile.txt.")
     if game_version.lower() not in ("ntsc-u", "usa", "us"):
-        raise RuntimeError(f"Custom Gasmoxian tracks are only mapped for NTSC-U (build 926), not {game_version}.")
+        raise RuntimeError(f"LGP replacement experiment is only mapped for NTSC-U (build 926), not {game_version}.")
 
-    # bigtool resolves both the list and bigfile/ paths from cwd. Build in the
-    # extracted disc folder so it writes the BIGFILE.BIG that the packager uses.
-    lines = _ensure_custom_track_entries(game_path, plugin_path)
-    if len(lines) != BASE_BIGFILE_ENTRY_COUNT + len(CUSTOM_TRACK_ENTRIES):
-        raise RuntimeError("Custom track BIGFILE insertion produced an unexpected entry count.")
+    lines = _ensure_lgp_replacement_entries(game_path, plugin_path)
+    if len(lines) != BASE_BIGFILE_ENTRY_COUNT:
+        raise RuntimeError("LGP replacement must preserve all 608 retail BIGFILE records.")
     subprocess.run([_bigtool(plugin_path), os.path.basename(file_list)], check=True, cwd=game_path)
-
     _verify_rebuilt_bigfile(_bigtool(plugin_path), game_path)

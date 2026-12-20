@@ -3,6 +3,7 @@
 
 #define GASMOXIAN_VER 3
 #include "custom_tracks.h"
+#include <stddef.h>
 
 #ifdef __cplusplus
 
@@ -183,10 +184,15 @@ struct OnlineCTR
 	unsigned char roomPasswordSeq[8];
 
 	unsigned char passwordCharEntered[8];
+
+	// 0x168: append-only startup diagnostic shared with GClient. Keep all
+	// existing OnlineCTR/network field offsets unchanged.
+	volatile unsigned int initHookDiag;
 };
 
 STATIC_ASSERT2(sizeof(struct OnlineCTR) <= 0x400, "Size of OnlineCTR must be lte 1kb");
 STATIC_ASSERT2(sizeof(struct OnlineCTR) <= 0x3F0, "Reserved diagnostic word must remain outside OnlineCTR ABI");
+STATIC_ASSERT2(offsetof(struct OnlineCTR, initHookDiag) == 0x168, "OnlineCTR init diagnostic offset must remain stable");
 
 #define MAX_LAPS 16
 #define CPS_PER_LAP 2

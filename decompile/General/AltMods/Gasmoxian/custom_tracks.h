@@ -4,14 +4,22 @@
 // The Gasmoxian lobby reuses NTSC-U level 38 (INTRO_CORTEX). Skip retail
 // intro IDs 33-41 during launcher boot so the client reaches its lobby fast.
 #define GASMOXIAN_IS_INTRO_LEVEL(levelID) (((levelID) >= INTRO_RACE_TODAY) && ((levelID) <= INTRO_OXIDE))
-// The Gasmoxian menu repurposes retail level IDs Turbo Track (20) and
-// Nitro Court (21). Their original BIGFILE entries remain intact, but these
-// IDs select the appended LGP assets while Gasmoxian is active.
+// First-pass LGP replacement experiment: use the existing retail race IDs
+// Island 1 (3) and Temple 1 (4), replacing only their 1P LEV/VRM BIGFILE pairs.
+#define GASMOXIAN_TRACK_HASTY_HEDGES 0x03
+#define GASMOXIAN_TRACK_WUMPA_WORLD  0x04
+
+// Keep the existing append-only IDs separate. They remain reserved for the
+// later additive-track implementation and must not select retail replacements.
+#define GASMOXIAN_APPENDED_TRACK_HASTY_HEDGES 0x14
+#define GASMOXIAN_APPENDED_TRACK_WUMPA_WORLD  0x15
 #define GASMOXIAN_LOBBY_LEVEL_ID 38
-#define GASMOXIAN_TRACK_HASTY_HEDGES 0x14
-#define GASMOXIAN_TRACK_WUMPA_WORLD  0x15
 #define GASMOXIAN_IS_CUSTOM_TRACK(id) \
+	(((id) == GASMOXIAN_APPENDED_TRACK_HASTY_HEDGES) || ((id) == GASMOXIAN_APPENDED_TRACK_WUMPA_WORLD))
+#define GASMOXIAN_IS_LGP_REPLACEMENT_TRACK(id) \
 	(((id) == GASMOXIAN_TRACK_HASTY_HEDGES) || ((id) == GASMOXIAN_TRACK_WUMPA_WORLD))
+#define GASMOXIAN_IS_LGP_TRACK(id) \
+	(GASMOXIAN_IS_CUSTOM_TRACK(id) || GASMOXIAN_IS_LGP_REPLACEMENT_TRACK(id))
 
 // This port keeps GASMODSC.BIN separate at 0x80700000. Do not let the
 // expanded MEMPACK range grow across it. Two 120 KiB temporary PrimMem

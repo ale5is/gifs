@@ -32,6 +32,9 @@ RECT endRaceRECT =
 
 void ThreadFunc(struct Thread* t)
 {
+	// The pause thread is scheduled after octr_initHook; keep a persistent
+	// marker so the host can distinguish thread creation from first execution.
+	octr->initHookDiag |= 0x10000000;
 	
 	int isIdle = 0;
 

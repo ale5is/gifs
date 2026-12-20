@@ -551,7 +551,7 @@ try {
 
     $serial = Join-Path $buildDirectory 'ctr-u\SCUS_944.26'
     if (-not (Test-Path -LiteralPath $builder -PathType Leaf)) { throw 'No se encontró el constructor de ISO del PSX Modding Toolchain.' }
-    Write-Log 'Reconstruyendo CTR NTSC-U con Gasmoxian + Hasty Hedges + Wumpa World…'
+    Write-Log 'Reconstruyendo CTR NTSC-U con Gasmoxian + reemplazo LGP de Island 1 y Temple 1…'
     $builderStdout = Join-Path (Split-Path -Parent $LogPath) 'builder.stdout.log'
     $builderStderr = Join-Path (Split-Path -Parent $LogPath) 'builder.stderr.log'
     Remove-Item -LiteralPath $builderStdout, $builderStderr -Force -ErrorAction SilentlyContinue
@@ -574,9 +574,9 @@ try {
     if (-not (Test-Path -LiteralPath $serial -PathType Leaf)) { throw 'La extracción no encontró SCUS_944.26. El respaldo no parece ser CTR NTSC-U compatible.' }
 
     # Compare the complete BIGFILE against the official Gasmoxian base before
-    # publishing. Entries 230 and 232 are the two intentional rebuilt overlays;
-    # the other 606 retail entries must remain byte-identical. Four LGP 1P
-    # assets are appended at 608-611.
+    # publishing. Entries 24/25 and 32/33 are the two intentional 1P LGP
+    # replacements; overlays 230/232 are rebuilt by buildList. The other 602
+    # retail entries must remain byte-identical and the count stays at 608.
     $verifyRoot = Join-Path $buildDirectory 'bigfile-verify'
     if (Test-Path -LiteralPath $verifyRoot) { Remove-Item -LiteralPath $verifyRoot -Recurse -Force }
     New-Item -ItemType Directory -Path $verifyRoot -Force | Out-Null
@@ -626,17 +626,40 @@ try {
         }
     }
     $stagedBigfileList = @(Get-Content -LiteralPath (Join-Path $rebuiltDiscDirectory 'bigfile.txt'))
-    if ($stagedBigfileList.Count -ne 612) { throw "El árbol preparado contiene $($stagedBigfileList.Count) entradas BIGFILE; esperado 612." }
+    if ($stagedBigfileList.Count -ne 608) { throw "El árbol preparado contiene $($stagedBigfileList.Count) entradas BIGFILE; esperado 608." }
     $rebuiltOverlayEntries = @(230, 232)
-    if ($baseEntries.Count -ne 608 -or $finalEntries.Count -ne 612) {
-        throw "Conteo BIGFILE inesperado: base=$($baseEntries.Count), final=$($finalEntries.Count); esperado 608/612."
+    $rebuiltTrackEntries = @(24, 25, 32, 33)
+    if ($baseEntries.Count -ne 608 -or $finalEntries.Count -ne 608) {
+        throw "Conteo BIGFILE inesperado: base=$($baseEntries.Count), final=$($finalEntries.Count); esperado 608/608."
     }
     for ($index = 0; $index -lt 608; $index++) {
-        if ($baseEntries[$index] -ne $finalEntries[$index]) { throw "Cambió el orden BIGFILE en el índice $index." }
-        $baseFile = Join-Path (Join-Path $verifyImages[0].Directory 'bigfile') ('file_{0:D4}.bin' -f $index)
-        $finalFile = Join-Path (Join-Path $verifyImages[1].Directory 'bigfile') ('file_{0:D4}.bin' -f $index)
-        if (-not (Test-Path -LiteralPath $baseFile) -or -not (Test-Path -LiteralPath $finalFile)) { throw "Falta el BIGFILE entry $index durante la comparación." }
+        if ($baseEntries[$index] -ne $stagedBigfileList[$index]) {
+            throw "El orden BIGFILE preparado cambió respecto de la base oficial en el índice $index."
+        }
+    }
+    # CTR-tools r14 can no longer identify the expanded BIGFILE signature
+    # after the custom overlays are rebuilt. In that case it emits generic
+    # file_XXXX.bin names while preserving record order. Accept either the
+    # original paths or that complete generic naming scheme, never a mixture.
+    $firstGenericName = 'file_{0:D4}.bin' -f 0
+    $finalUsesGenericNames = $finalEntries[0] -eq $firstGenericName
+    if (-not $finalUsesGenericNames -and $finalEntries[0] -ne $stagedBigfileList[0]) {
+        throw 'El BIGFILE reconstruido usa un formato de nombres de extracción inesperado.'
+    }
+    for ($index = 0; $index -lt 608; $index++) {
+        $expectedPath = $stagedBigfileList[$index]
+        $expectedFinalName = if ($finalUsesGenericNames) { 'file_{0:D4}.bin' -f $index } else { $expectedPath }
+        if ($finalEntries[$index] -ne $expectedFinalName) {
+            throw "El BIGFILE reconstruido cambió el orden o mezcló nombres en el índice $index."
+        }
+        $baseFile = Join-Path (Join-Path $verifyImages[0].Directory 'bigfile') $baseEntries[$index]
+        $finalFile = Join-Path (Join-Path $verifyImages[1].Directory 'bigfile') $expectedFinalName
+        $baseExists = Test-Path -LiteralPath $baseFile -PathType Leaf
+        $finalExists = Test-Path -LiteralPath $finalFile -PathType Leaf
+        $baseSize = if ($baseExists) { (Get-Item -LiteralPath $baseFile).Length } else { 0 }
+        $finalSize = if ($finalExists) { (Get-Item -LiteralPath $finalFile).Length } else { 0 }
         if ($index -in $rebuiltOverlayEntries) {
+            if (-not $baseExists -or -not $finalExists) { throw "Falta el overlay $index durante la comparación." }
             $baseOverlayHash = (Get-FileHash -LiteralPath $baseFile -Algorithm SHA256).Hash
             $finalOverlayHash = (Get-FileHash -LiteralPath $finalFile -Algorithm SHA256).Hash
             if ($baseOverlayHash -eq $finalOverlayHash) {
@@ -651,26 +674,37 @@ try {
             }
             continue
         }
-        if ((Get-Item -LiteralPath $baseFile).Length -ne (Get-Item -LiteralPath $finalFile).Length -or
+        if ($index -in $rebuiltTrackEntries) {
+            continue
+        }
+        if ($baseSize -ne $finalSize) {
+            throw "El BIGFILE entry retail $index cambió fuera de los overlays y reemplazos LGP permitidos."
+        }
+        if ($baseSize -gt 0 -and
             (Get-FileHash -LiteralPath $baseFile -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $finalFile -Algorithm SHA256).Hash) {
-            throw "El BIGFILE entry retail $index cambió fuera de los overlays 230/232 permitidos."
+            throw "El BIGFILE entry retail $index cambió fuera de los overlays y reemplazos LGP permitidos."
         }
     }
-    $appendedAssets = @(
-        @{ Index = 608; Name = 'hastyhedges.lev' },
-        @{ Index = 609; Name = 'hastyhedges.vrm' },
-        @{ Index = 610; Name = 'wumpaworld.lev' },
-        @{ Index = 611; Name = 'wumpaworld.vrm' }
+    $replacementAssets = @(
+        @{ Index = 24; Name = 'hastyhedges.vrm' },
+        @{ Index = 25; Name = 'hastyhedges.lev' },
+        @{ Index = 32; Name = 'wumpaworld.vrm' },
+        @{ Index = 33; Name = 'wumpaworld.lev' }
     )
-    foreach ($asset in $appendedAssets) {
-        $actual = Join-Path (Join-Path $verifyImages[1].Directory 'bigfile') ('file_{0:D4}.bin' -f $asset.Index)
+    foreach ($asset in $replacementAssets) {
+        $expectedPath = $stagedBigfileList[$asset.Index]
+        $expectedFinalName = if ($finalUsesGenericNames) { 'file_{0:D4}.bin' -f $asset.Index } else { $expectedPath }
+        if ($finalEntries[$asset.Index] -ne $expectedFinalName) {
+            throw "El BIGFILE reconstruido cambió el índice retail $($asset.Index) para $($asset.Name)."
+        }
+        $actual = Join-Path (Join-Path $verifyImages[1].Directory 'bigfile') $expectedFinalName
         $expected = Join-Path $tracksOutput $asset.Name
         if ((Get-FileHash -LiteralPath $actual -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $expected -Algorithm SHA256).Hash) {
-            throw "El BIGFILE entry $($asset.Index) no coincide con el asset LGP $($asset.Name)."
+            throw "El BIGFILE replacement $($asset.Index) no coincide con el asset LGP $($asset.Name)."
         }
     }
     Remove-Item -LiteralPath $verifyRoot -Recurse -Force
-    Write-Log 'BIGFILE verificado: 606 entradas retail byte-identical, overlays 230/232 reconstruidos y cuatro assets LGP 1P añadidos.'
+    Write-Log 'BIGFILE verificado: 602 entradas retail byte-identical, overlays 230/232 reconstruidos y cuatro assets LGP 1P reemplazados en 24/25/32/33; 608 entradas totales.'
     $lgpManifestPath = Join-Path $script:CacheRoot 'tracks\LGP1P\manifest.json'
     if (-not (Test-Path -LiteralPath $lgpManifestPath -PathType Leaf)) { throw 'No se encontró el manifiesto local de los assets LGP 1P.' }
     $lgpManifest = Get-Content -LiteralPath $lgpManifestPath -Raw | ConvertFrom-Json
@@ -681,10 +715,10 @@ try {
     }
 
     New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
-    $destinationBin = Join-Path $OutputDirectory 'CTR-Gasmoxian-LGP.bin'
-    $destinationCue = Join-Path $OutputDirectory 'CTR-Gasmoxian-LGP.cue'
-    $stagedDestinationBin = Join-Path $OutputDirectory '.CTR-Gasmoxian-LGP.bin.new'
-    $stagedDestinationCue = Join-Path $OutputDirectory '.CTR-Gasmoxian-LGP.cue.new'
+    $destinationBin = Join-Path $OutputDirectory 'CTR-Gasmoxian-LGP-Replace.bin'
+    $destinationCue = Join-Path $OutputDirectory 'CTR-Gasmoxian-LGP-Replace.cue'
+    $stagedDestinationBin = Join-Path $OutputDirectory '.CTR-Gasmoxian-LGP-Replace.bin.new'
+    $stagedDestinationCue = Join-Path $OutputDirectory '.CTR-Gasmoxian-LGP-Replace.cue.new'
     Remove-Item -LiteralPath $stagedDestinationBin, $stagedDestinationCue -Force -ErrorAction SilentlyContinue
     Copy-Item -LiteralPath $builtBin -Destination $stagedDestinationBin
     $cueText = Get-Content -LiteralPath $builtCue -Raw
@@ -696,10 +730,10 @@ try {
     if ($originalHashAfter -ne $originalHash) { throw 'El hash del respaldo original cambió inesperadamente; detené el proceso y conservá ambos archivos.' }
     Move-Item -LiteralPath $stagedDestinationBin -Destination $destinationBin -Force
     Move-Item -LiteralPath $stagedDestinationCue -Destination $destinationCue -Force
-    Get-ChildItem -LiteralPath $OutputDirectory -File -Filter 'CTR-Gasmoxian-LGP-*.bin' | Remove-Item -Force
-    Get-ChildItem -LiteralPath $OutputDirectory -File -Filter 'CTR-Gasmoxian-LGP-*.cue' | Remove-Item -Force
+    Get-ChildItem -LiteralPath $OutputDirectory -File -Filter 'CTR-Gasmoxian-LGP-Replace-*.bin' | Remove-Item -Force
+    Get-ChildItem -LiteralPath $OutputDirectory -File -Filter 'CTR-Gasmoxian-LGP-Replace-*.cue' | Remove-Item -Force
     $result = [ordered]@{
-        version = 'CTR NTSC-U / Gasmoxian v3 / LGP Hasty Hedges + Wumpa World'
+        version = 'CTR NTSC-U / Gasmoxian v3 / LGP Hasty Hedges + Wumpa World retail replacement experiment'
         builtAt = (Get-Date).ToString('o')
         projectCommit = $buildInfo.project_commit
         workflowRun = $buildInfo.workflow_run
@@ -721,9 +755,11 @@ try {
         lgpSourcePage = $lgpManifest.sourcePage
         lgpPatchSha256 = $lgpManifest.patchSha256
         lgpTrackAssets = $lgpManifest.trackAssets
-        originalBigfileEntriesPreserved = 606
+        originalBigfileEntriesPreserved = 602
         rebuiltOverlayEntries = $rebuiltOverlayEntries
-        appendedBigfileEntries = 4
+        replacedBigfileEntries = 4
+        replacedRetailIndices = $rebuiltTrackEntries
+        appendedBigfileEntries = 0
         originalPreserved = $true
     }
     $result | ConvertTo-Json | Set-Content -LiteralPath $ResultPath -Encoding UTF8

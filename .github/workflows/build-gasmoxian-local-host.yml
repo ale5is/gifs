@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - work/ctr-online-customtracks
+      - experiment/lgp-retail-replacement
     paths:
       - '.gitmodules'
       - '.github/workflows/build-gasmoxian-local-host.yml'

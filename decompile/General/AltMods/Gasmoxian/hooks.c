@@ -57,18 +57,26 @@ void octr_entryHook()
 // which is also after the end of camera initialization
 void octr_initHook()
 {
+	// Keep hook diagnostics in the append-only OnlineCTR field. The legacy
+	// C3F8/C3FC words are reused by later game/thread initialization.
+	octr->initHookDiag = 0x22000001;
 	void ThreadFunc();
 
 	// small stack pool, pause thread (those threads can't pause)
-	PROC_BirthWithObject(0x30f, ThreadFunc, 0, 0);
+	struct Thread* pauseThread = DECOMP_PROC_BirthWithObject(0x30f, ThreadFunc, 0, 0);
+	octr->initHookDiag = (pauseThread != 0) ? 0x22000002 : 0x22FF0002;
 
 	struct GameTracker* gGT = sdata->gGT;
-	if(gGT->levelID <= TURBO_TRACK || GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID))
+	if(gGT->levelID <= TURBO_TRACK ||
+		(GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID) && gGT->levelID != LOBBY_LEVEL_ID))
 	{
+		octr->initHookDiag = 0x22000003;
 		DECOMP_CAM_StartOfRace(&gGT->cameraDC[0]);
+		octr->initHookDiag = 0x22000004;
 		gGT->gameMode1 |= START_OF_RACE;
 		gGT->hudFlags &= ~(1);
 	}
+	octr->initHookDiag = 0x22000005;
 }
 
 // replace MainInit_Drivers
@@ -85,10 +93,10 @@ void OnlineInit_Drivers(struct GameTracker* gGT)
 	{
 		gGT->drivers[i] = 0;
 		// Itemless disables pickups, not grid placement. LGP 1P LEVs contain
-		// eight online start positions, so custom tracks must keep 0..7 even
+			// eight online start positions, so LGP tracks must keep 0..7 even
 		// when the host selects the itemless game mode.
 		sdata->kartSpawnOrderArray[i] =
-			(USE_ITEMLESS && !GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID)) ? 1 : i;
+			(USE_ITEMLESS && !GASMOXIAN_IS_LGP_TRACK(gGT->levelID)) ? 1 : i;
 	}
 	#ifdef USE_GASMOXIAN
 	GASMOXIAN_DRIVER_INIT_DIAG(0x80000002);
@@ -146,7 +154,7 @@ void OnlineInit_Drivers(struct GameTracker* gGT)
 
 		// fakeID, teleport
 		dr->driverID = (i-numDead)&bitFlag;
-		VehBirth_TeleportSelf(dr,3,0);
+			DECOMP_VehBirth_TeleportSelf(dr,3,0);
 
 		// realID
 		dr->driverID = i+1;
@@ -173,7 +181,7 @@ void OnlineInit_Drivers(struct GameTracker* gGT)
 	GASMOXIAN_DRIVER_INIT_DIAG(0x80000008);
 	#endif
 	dr->driverID = (i-numDead)&bitFlag;
-	VehBirth_TeleportSelf(dr,3,0);
+	DECOMP_VehBirth_TeleportSelf(dr,3,0);
 	#ifdef USE_GASMOXIAN
 	GASMOXIAN_DRIVER_INIT_DIAG(0x80000009);
 	#endif
@@ -201,7 +209,7 @@ void OnlineInit_Drivers(struct GameTracker* gGT)
 
 		// fakeID, teleport
 		dr->driverID = (i-numDead)&bitFlag;
-		VehBirth_TeleportSelf(dr,3,0);
+		DECOMP_VehBirth_TeleportSelf(dr,3,0);
 
 		// realID
 		dr->driverID = i;
