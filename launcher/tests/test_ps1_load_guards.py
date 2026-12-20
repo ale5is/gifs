@@ -408,6 +408,14 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertLess(vsync.index("ResetRCnt(0xf2000001)"), markers[2])
         self.assertLess(vsync.index("DECOMP_howl_PlayAudio_Update();"), markers[3])
         self.assertLess(vsync.index("DECOMP_GAMEPAD_PollVsync(sdata->gGamepads);"), markers[4])
+        self.assertIn("#if !defined(REBUILD_PS1) || !defined(USE_GASMOXIAN)", vsync)
+
+    def test_gasmoxian_ps1_audio_tick_runs_outside_vblank_callback(self):
+        frame = (ROOT / "decompile/General/MAIN/MainFrame_RenderFrame.c").read_text(encoding="utf-8")
+        self.assertIn("#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)", frame)
+        audio_tick = frame.index("DECOMP_howl_PlayAudio_Update();")
+        render_wait = frame.index("RenderVSYNC(gGT);")
+        self.assertLess(audio_tick, render_wait)
 
     def test_gasmoxian_render_vsync_diagnostics_capture_irq_and_gpu_state(self):
         source = (ROOT / "decompile/General/MAIN/MainFrame_RenderFrame.c").read_text(encoding="utf-8")

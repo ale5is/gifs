@@ -27,7 +27,9 @@ void DECOMP_MainDrawCb_Vsync()
 	ResetRCnt(0xf2000001);
 		GASMOXIAN_VSYNC_DIAG(3, gGT->frameTimer_VsyncCallback);
 
+	#if !defined(REBUILD_PS1) || !defined(USE_GASMOXIAN)
 	DECOMP_howl_PlayAudio_Update();
+	#endif
 		GASMOXIAN_VSYNC_DIAG(4, gGT->frameTimer_VsyncCallback);
 
 	#ifdef REBUILD_PC

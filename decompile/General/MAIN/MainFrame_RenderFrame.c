@@ -221,6 +221,11 @@ void DECOMP_MainFrame_RenderFrame(struct GameTracker* gGT, struct GamepadSystem*
 {
 	struct Level* lev = gGT->level1;
 	GASMOXIAN_RENDER_DIAG(0x30000001);
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+	// Keep SPU channel updates out of the PsyQ VBlank callback, where
+	// interrupts are masked. Run the audio tick on the main thread instead.
+	DECOMP_howl_PlayAudio_Update();
+	#endif
 
 	#ifdef USE_HIGH1P
 	if ((gGT->renderFlags & 0x20) != 0)
