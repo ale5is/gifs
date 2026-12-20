@@ -33,6 +33,21 @@ function Write-Log([string]$Message) {
     }
 }
 
+function Invoke-PythonLogged([string]$PythonExe, [string[]]$Arguments) {
+    # Some probes intentionally return nonzero (for example, checking whether
+    # pydumpsxiso is installed before downloading its wheel). With
+    # ErrorActionPreference=Stop, PowerShell 7 promotes native stderr into a
+    # terminating NativeCommandError before the caller can inspect LASTEXITCODE.
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & $PythonExe @Arguments 2>&1 | ForEach-Object { Write-Log ([string]$_) }
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+}
+
 function Get-Download([string]$Uri, [string]$Destination) {
     if (Test-Path -LiteralPath $Destination) { Remove-Item -LiteralPath $Destination -Force }
     Write-Log "Descargando $Uri"
@@ -204,8 +219,8 @@ function Ensure-Python {
     $sitePackages = Join-Path $pythonRoot 'Lib\site-packages'
     $readyMarker = Join-Path $pythonRoot '.gasmoxian-dependencies-ready'
     if ((Test-Path -LiteralPath $pythonExe) -and (Test-Path -LiteralPath $readyMarker)) {
-        & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
-        if ($LASTEXITCODE -eq 0) {
+        $importExit = Invoke-PythonLogged -PythonExe $pythonExe -Arguments @('-c', 'import cv2, PIL, pydumpsxiso, pyxdelta')
+        if ($importExit -eq 0) {
             Write-Log 'Python portable y todas sus dependencias superaron la verificación.'
             return $pythonExe
         }
@@ -235,23 +250,23 @@ function Ensure-Python {
     $getPip = Join-Path $downloadRoot 'get-pip.py'
     if (-not (Test-Path -LiteralPath (Join-Path $sitePackages 'pip'))) {
         Get-Download 'https://bootstrap.pypa.io/get-pip.py' $getPip
-        & $pythonExe $getPip --no-warn-script-location --disable-pip-version-check 2>&1 | ForEach-Object { Write-Log ([string]$_) }
-        if ($LASTEXITCODE -ne 0) { throw "No se pudo instalar pip (código $LASTEXITCODE)." }
+        $pipExit = Invoke-PythonLogged -PythonExe $pythonExe -Arguments @($getPip, '--no-warn-script-location', '--disable-pip-version-check')
+        if ($pipExit -ne 0) { throw "No se pudo instalar pip (código $pipExit)." }
     }
 
     $env:PYTHONPATH = $sitePackages
-    & $pythonExe -m pip install --upgrade --disable-pip-version-check --no-warn-script-location --target $sitePackages setuptools wheel requests opencv-python==4.12.0.88 pillow pyxdelta==0.3.0 2>&1 | ForEach-Object { Write-Log ([string]$_) }
-    if ($LASTEXITCODE -ne 0) { throw "No se pudieron instalar las dependencias Python (código $LASTEXITCODE)." }
+    $installExit = Invoke-PythonLogged -PythonExe $pythonExe -Arguments @('-m', 'pip', 'install', '--upgrade', '--disable-pip-version-check', '--no-warn-script-location', '--target', $sitePackages, 'setuptools', 'wheel', 'requests', 'opencv-python==4.12.0.88', 'pillow', 'pyxdelta==0.3.0')
+    if ($installExit -ne 0) { throw "No se pudieron instalar las dependencias Python (código $installExit)." }
     Ensure-Pydumpsxiso -PythonExe $pythonExe -SitePackages $sitePackages
-    & $pythonExe -c 'import cv2, PIL, pydumpsxiso, pyxdelta' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
-    if ($LASTEXITCODE -ne 0) { throw 'Las dependencias Python no pasaron la prueba de importación.' }
+    $finalImportExit = Invoke-PythonLogged -PythonExe $pythonExe -Arguments @('-c', 'import cv2, PIL, pydumpsxiso, pyxdelta')
+    if ($finalImportExit -ne 0) { throw 'Las dependencias Python no pasaron la prueba de importación.' }
     Set-Content -LiteralPath $readyMarker -Value 'Python 3.12 dependencies ready' -Encoding ASCII
     return $pythonExe
 }
 
 function Ensure-Pydumpsxiso([string]$PythonExe, [string]$SitePackages) {
-    & $PythonExe -c 'import pydumpsxiso' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
-    if ($LASTEXITCODE -eq 0) { return }
+    $probeExit = Invoke-PythonLogged -PythonExe $PythonExe -Arguments @('-c', 'import pydumpsxiso')
+    if ($probeExit -eq 0) { return }
 
     # pymkpsxiso 0.3.0 bundles the required pydumpsxiso extension, but its
     # Python build wrapper is unstable. Download the wheel only; extract the
@@ -261,8 +276,8 @@ function Ensure-Pydumpsxiso([string]$PythonExe, [string]$SitePackages) {
     New-Item -ItemType Directory -Path $wheelDirectory -Force | Out-Null
     $wheel = Get-ChildItem -LiteralPath $wheelDirectory -File -Filter 'pymkpsxiso-0.3.0-*.whl' | Select-Object -First 1
     if (-not $wheel) {
-        & $PythonExe -m pip download --disable-pip-version-check --only-binary=:all: --no-deps --dest $wheelDirectory 'pymkpsxiso==0.3.0' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
-        if ($LASTEXITCODE -ne 0) { throw "No se pudo descargar el wheel que contiene pydumpsxiso (código $LASTEXITCODE)." }
+        $downloadExit = Invoke-PythonLogged -PythonExe $PythonExe -Arguments @('-m', 'pip', 'download', '--disable-pip-version-check', '--only-binary=:all:', '--no-deps', '--dest', $wheelDirectory, 'pymkpsxiso==0.3.0')
+        if ($downloadExit -ne 0) { throw "No se pudo descargar el wheel que contiene pydumpsxiso (código $downloadExit)." }
         $wheel = Get-ChildItem -LiteralPath $wheelDirectory -File -Filter 'pymkpsxiso-0.3.0-*.whl' | Select-Object -First 1
     }
     if (-not $wheel) { throw 'No se encontró el wheel binario de pydumpsxiso después de descargarlo.' }
@@ -288,10 +303,16 @@ with zipfile.ZipFile(wheel_path) as archive:
     for name in members:
         (destination / pathlib.PurePosixPath(name).name).write_bytes(archive.read(name))
 '@
-    & $PythonExe -c $extractCode $wheel.FullName $SitePackages 2>&1 | ForEach-Object { Write-Log ([string]$_) }
-    if ($LASTEXITCODE -ne 0) { throw 'No se pudieron extraer pydumpsxiso y su runtime DLL sin instalar el wrapper.' }
-    & $PythonExe -c 'import pydumpsxiso' 2>&1 | ForEach-Object { Write-Log ([string]$_) }
-    if ($LASTEXITCODE -ne 0) { throw 'El módulo pydumpsxiso extraído no se pudo importar.' }
+    $extractScript = Join-Path $env:TEMP ("gasmoxian-extract-pydumpsxiso-" + [guid]::NewGuid().ToString('N') + '.py')
+    try {
+        Set-Content -LiteralPath $extractScript -Value $extractCode -Encoding UTF8
+        $extractExit = Invoke-PythonLogged -PythonExe $PythonExe -Arguments @($extractScript, $wheel.FullName, $SitePackages)
+    } finally {
+        Remove-Item -LiteralPath $extractScript -Force -ErrorAction SilentlyContinue
+    }
+    if ($extractExit -ne 0) { throw 'No se pudieron extraer pydumpsxiso y su runtime DLL sin instalar el wrapper.' }
+    $importExit = Invoke-PythonLogged -PythonExe $PythonExe -Arguments @('-c', 'import pydumpsxiso')
+    if ($importExit -ne 0) { throw 'El módulo pydumpsxiso extraído no se pudo importar.' }
 }
 
 function Ensure-CtrTools([string]$GameRoot) {

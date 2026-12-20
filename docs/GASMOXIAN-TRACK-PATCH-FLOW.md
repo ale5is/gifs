@@ -139,9 +139,8 @@ output directory is published. The display-name/payload mapping is still
 inferred until runtime selection tests pass. See `tools/lrpg2_tracks/README.md`
 for the exact command line and mapping caveats.
 
-The target profile must pin `GASMODSC.BIN` by SHA-256. Its hash remains null
-until CI compiles the mode-aware registry into the launcher module; the data
-importer fails closed rather than accepting the older module.
+The target profile pins `GASMODSC.BIN` by SHA-256 from the mode-aware CI build.
+The data importer fails closed rather than accepting an older module.
 
 ## 5. Validation gates
 

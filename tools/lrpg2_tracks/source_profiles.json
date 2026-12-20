@@ -16,7 +16,7 @@
       "target": {
         "profile_id": "gasmoxian-lgp-612",
         "bigfile_entry_count": 612,
-        "gasmoxian_module_sha256": null,
+        "gasmoxian_module_sha256": "a7e0ec0eb3ce61a7bad0118a735cd035f122b20985b89507655e0c005ce870d6",
         "protected_entries": [
           {
             "index": 608,

@@ -13,6 +13,7 @@ MENU = ROOT / "decompile" / "General" / "AltMods" / "Gasmoxian" / "menu.c"
 LOADER = ROOT / "mods" / "Levels" / "PS1_TrackROM" / "src" / "LOAD_TenStages.c"
 PLUGIN_PATH = ROOT / "plugins" / "plugin.py"
 GENERATOR_PATH = ROOT / "tools" / "gasmoxian_tracks" / "generate_registry.py"
+BACKUP_BUILDER = ROOT / "launcher" / "Build-GasmoxianBackup.ps1"
 
 
 def _load_module(name, path):
@@ -79,6 +80,14 @@ class GasmoxianTrackRegistryTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "build-gasmoxian-local-host.yml").read_text(encoding="utf-8")
         self.assertIn("tools/lrpg2_tracks/**", workflow)
         self.assertIn("python tools/gasmoxian_tracks/generate_registry.py --check", workflow)
+
+    def test_backup_builder_handles_expected_python_probe_failures_and_preserves_wheel_script_quotes(self):
+        script = BACKUP_BUILDER.read_text(encoding="utf-8")
+        self.assertIn("function Invoke-PythonLogged", script)
+        self.assertIn("$ErrorActionPreference = 'Continue'", script)
+        self.assertIn("Set-Content -LiteralPath $extractScript -Value $extractCode -Encoding UTF8", script)
+        self.assertIn("Invoke-PythonLogged -PythonExe $PythonExe -Arguments @($extractScript, $wheel.FullName, $SitePackages)", script)
+        self.assertNotIn("& $PythonExe -c $extractCode", script)
 
     def test_manifest_rejects_noncontiguous_slots_before_generating_c(self):
         invalid = copy.deepcopy(self.manifest)

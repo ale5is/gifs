@@ -731,6 +731,9 @@ def build_image(
         if not rebuilt_bigfile.is_file() or rebuilt_bigfile.stat().st_size == 0:
             raise ValueError("CTR-tools did not rebuild BIGFILE.BIG")
         shutil.copy2(rebuilt_bigfile, target_disc / "BIGFILE.BIG")
+        # The immutable entry snapshot is in memory now; the extracted files
+        # and duplicate BIGFILE are no longer needed for repacking/verification.
+        shutil.rmtree(target_bigtool, ignore_errors=True)
 
         output_bin = staging / "CTR-LRGP2-Gasmoxian.bin"
         output_cue = staging / "CTR-LRGP2-Gasmoxian.cue"
@@ -745,6 +748,10 @@ def build_image(
         )
         if not output_bin.is_file() or output_bin.stat().st_size < 100 * 1024 * 1024 or not output_cue.is_file():
             raise ValueError("mkpsxiso did not produce a complete BIN/CUE pair")
+        # mkpsxiso has consumed target_disc and target_xml. The final ISO is
+        # independently re-extracted below, so release this second full disc
+        # tree before allocating the verification copy.
+        shutil.rmtree(target_work, ignore_errors=True)
 
         verify_work = work_root / "verify"
         verify_work.mkdir()

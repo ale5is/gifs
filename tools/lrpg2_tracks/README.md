@@ -38,8 +38,8 @@ Required inputs:
 - A separate personalized Gasmoxian BIN with 612 BIGFILE entries and the
   pinned Hasty Hedges/Wumpa World hashes at entries 608–611, built with the
   mode-aware registry generated from both manifests. `source_profiles.json`
-  must pin the resulting `GASMODSC.BIN` SHA-256; the builder currently fails
-  closed while that value is null, until the updated launcher module is built.
+  pins the `GASMODSC.BIN` SHA-256 produced by the mode-aware CI build; the
+  builder refuses target images carrying an older module.
 - XDelta3, dumpsxiso, CTR-tools `bigtool`, and mkpsxiso executables.
 
 First verify and extract the source pairs:

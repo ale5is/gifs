@@ -502,6 +502,12 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "must pin the Gasmoxian module"):
                 importer.verify_gasmoxian_module(root, {})
 
+    def test_source_profile_pins_the_mode_aware_module(self):
+        importer = self.importer()
+        module_hash = importer.load_profile()["target"]["gasmoxian_module_sha256"]
+        self.assertIsInstance(module_hash, str)
+        self.assertRegex(module_hash, r"^[A-Fa-f0-9]{64}$")
+
     def test_build_refuses_to_use_a_target_until_mode_aware_module_hash_is_pinned(self):
         importer = self.importer()
         with tempfile.TemporaryDirectory() as temporary:
@@ -514,6 +520,8 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
                 path.write_bytes(b"fixture")
             output = root / "output"
             tools = importer.ToolPaths(Path("xdelta"), Path("dumpsxiso"), Path("bigtool"), mkpsxiso)
+            profile = importer.load_profile()
+            profile["target"]["gasmoxian_module_sha256"] = None
             with self.assertRaisesRegex(ValueError, "no pinned mode-aware Gasmoxian module"):
                 importer.build_image(
                     source,
@@ -521,7 +529,7 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
                     target,
                     output,
                     tools,
-                    profile=importer.load_profile(),
+                    profile=profile,
                     manifest=importer.load_manifest(),
                 )
             self.assertFalse(output.exists())
