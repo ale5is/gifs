@@ -462,11 +462,14 @@ class Ps1LoadGuardTests(unittest.TestCase):
 
     def test_gasmoxian_init_hook_diagnostics_split_thread_and_camera(self):
         hooks = (ROOT / "decompile/General/AltMods/Gasmoxian/hooks.c").read_text(encoding="utf-8")
+        header = (ROOT / "decompile/General/AltMods/Gasmoxian/global.h").read_text(encoding="utf-8")
         init_hook = hooks.split("void octr_initHook()", 1)[1].split("bool HasRaceEnded()", 1)[0]
         markers = ("0x22000001", "0x22000002", "0x22000003", "0x22000004", "0x22000005")
         for marker in markers:
             self.assertIn(marker, init_hook)
-        self.assertIn("0x8000C3FC", init_hook)
+        self.assertIn("octr->initHookDiag", init_hook)
+        self.assertIn("volatile unsigned int initHookDiag;", header)
+        self.assertIn("offsetof(struct OnlineCTR, initHookDiag) == 0x14C", header)
         self.assertLess(init_hook.index("0x22000001"), init_hook.index("PROC_BirthWithObject"))
         self.assertLess(init_hook.index("PROC_BirthWithObject"), init_hook.index("0x22000002"))
         self.assertLess(init_hook.index("0x22000002"), init_hook.index("DECOMP_CAM_StartOfRace"))
