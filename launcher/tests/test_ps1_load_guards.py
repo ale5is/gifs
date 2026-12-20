@@ -402,7 +402,9 @@ class Ps1LoadGuardTests(unittest.TestCase):
     def test_gasmoxian_vsync_diagnostics_bracket_interrupt_work(self):
         vsync = (ROOT / "decompile/General/MAIN/MainDrawCb_Vsync.c").read_text(encoding="utf-8")
         markers = [vsync.index(f"GASMOXIAN_VSYNC_DIAG({phase},") for phase in range(1, 6)]
-        self.assertIn('move %0, $gp', vsync)
+        self.assertIn("*(volatile u_int*)0x8000C3B0 = (u_int)gGT;", vsync)
+        self.assertNotIn('move %0, $gp', vsync)
+        self.assertLess(vsync.index("gGT = sdata->gGT;"), vsync.index("0x8000C3B0"))
         self.assertIn("0x8000C3B0", vsync)
         self.assertIn("0x8000C3B4", vsync)
         self.assertIn("0x8000C3B8", vsync)
@@ -445,7 +447,9 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("0x1f801114", capture)
         self.assertIn("0x1f801814", capture)  # GPUSTAT, not an unverified RAM counter
         self.assertIn('mfc0 %0, $12', capture)  # live CP0 Status inside the wait loop
-        self.assertIn("0x8000C3EC", capture)
+        self.assertIn("0x8000C3C4", capture)
+        self.assertNotIn("0x8000C3EC", capture)
+        self.assertNotIn("0x8000C3C4 = (u_int)readyToFlip", source)
         self.assertNotIn("0x8008c754", capture)
         self.assertIn("drawOTagInProgress = gGT->bool_DrawOTag_InProgress", source)
         self.assertIn("vsyncTillFlip = sdata->vsyncTillFlip", source)
@@ -455,12 +459,13 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("0x8000C3CC", source)
         self.assertIn("0x8000C3D0", source)
         self.assertIn("0x8000C3DC", source)
+        self.assertIn("0x8000C3BC", source)
         self.assertIn("0x8000C3C0", source)
-        self.assertIn("0x8000C3C4", source)
+        self.assertNotIn("diagPollCounter", source)
         self.assertIn("vSyncBetweenDrawSync = *(volatile int*)&gGT->vSync_between_drawSync", source)
         self.assertIn("readyToBreak = vSyncBetweenDrawSync > 6", source)
-        self.assertIn("0x8000C3A0", source)
-        self.assertIn("0x8000C3A4", source)
+        self.assertNotIn("0x8000C3A0", source)
+        self.assertNotIn("0x8000C3A4", source)
         self.assertIn("GASMOXIAN_BREAK_DIAG(value) (*(volatile u_int*)0x8000C3AC", source)
         for marker in ("0x33000001", "0x33000002", "0x33000003", "0x33000004"):
             self.assertIn(f"GASMOXIAN_BREAK_DIAG({marker});", source)
@@ -468,7 +473,30 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("GASMOXIAN_CAPTURE_IRQ_STATE();", source)
         self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000021);", source)
         self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000023);", source)
-        self.assertIn("diagPollCounter & 0xffff", source)
+        self.assertNotIn("0x8000C3EC", source)
+
+    def test_gasmoxian_render_diagnostics_do_not_clobber_cd_dma_or_flip_state(self):
+        frame = (ROOT / "decompile/General/MAIN/MainFrame_RenderFrame.c").read_text(encoding="utf-8")
+        main = (ROOT / "decompile/General/MAIN/MainMain.c").read_text(encoding="utf-8")
+        vsync = (ROOT / "decompile/General/MAIN/MainDrawCb_Vsync.c").read_text(encoding="utf-8")
+        dma = (ROOT / "include/gasmoxian_cd_dma.h").read_text(encoding="utf-8")
+
+        self.assertIn("GASMOXIAN_CD_DMA_STAGING_POINTER (*(volatile unsigned int*)0x8000C3ECU)", dma)
+        for source, macro_name in (
+            (frame, "GASMOXIAN_CAPTURE_FRAME_CPU"),
+            (main, "GASMOXIAN_CAPTURE_MAIN_CPU"),
+        ):
+            capture = source.split(f"#define {macro_name}(stage)", 1)[1].split("#else", 1)[0]
+            self.assertNotIn("0x8000C3EC", capture)
+            self.assertNotIn("0x8000C3D8", capture)
+            self.assertNotIn("0x8000C3DC", capture)
+            self.assertIn("0x8000C3C4", capture)
+
+        self.assertIn("*(volatile u_int*)0x8000C3B0 = (u_int)gGT;", vsync)
+        self.assertNotIn('move %0, $gp', vsync)
+        self.assertIn("*(volatile u_int*)0x8000C3BC = (u_int)vSyncBetweenDrawSync;", frame)
+        self.assertIn("*(volatile u_int*)0x8000C3C0 = (u_int)readyToBreak;", frame)
+        self.assertNotIn("diagPollCounter", frame)
 
     def test_gasmoxian_ps1_howl_sector_chains_complete_asynchronously(self):
         source = (ROOT / "decompile/General/LOAD/LOAD_A27_HowlSectorChainStart.c").read_text(encoding="utf-8")

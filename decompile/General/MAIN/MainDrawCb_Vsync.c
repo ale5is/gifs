@@ -11,15 +11,16 @@ void DECOMP_MainDrawCb_Vsync()
 {
 	struct GameTracker* gGT;
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-	{ u_int gpValue; __asm__ volatile("move %0, $gp" : "=r"(gpValue));
-	  *(volatile u_int*)0x8000C3B0 = gpValue;
-	  *(volatile u_int*)0x8000C3B4 = (u_int)&sdata->vsyncTillFlip;
-	  *(volatile u_int*)0x8000C3B8 = (u_int)sdata->vsyncTillFlip; }
+	*(volatile u_int*)0x8000C3B4 = (u_int)&sdata->vsyncTillFlip;
+	*(volatile u_int*)0x8000C3B8 = (u_int)sdata->vsyncTillFlip;
 	#endif
 	
 	sdata->vsyncTillFlip--;
 	
 	gGT = sdata->gGT;
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+	*(volatile u_int*)0x8000C3B0 = (u_int)gGT;
+	#endif
 	gGT->frameTimer_VsyncCallback++;
 	gGT->vSync_between_drawSync++;
 		GASMOXIAN_VSYNC_DIAG(1, gGT->frameTimer_VsyncCallback);

@@ -10,10 +10,8 @@
 #if defined(REBUILD_PS1)
 #define GASMOXIAN_CAPTURE_MAIN_CPU(stage) do { \
 	 u_int cp0Status; \
-	 *(volatile u_int*)0x8000C3D8 = (u_int)(stage); \
-	 *(volatile u_int*)0x8000C3DC = (u_int)sdata->criticalSectionCount; \
 	 __asm__ volatile("mfc0 %0, $12" : "=r"(cp0Status)); \
-	 *(volatile u_int*)0x8000C3EC = cp0Status; \
+	 *(volatile u_int*)0x8000C3C4 = cp0Status; \
 } while (0)
 #else
 #define GASMOXIAN_CAPTURE_MAIN_CPU(stage) ((void)0)

@@ -18,14 +18,12 @@
 		(((u_int)*(volatile u_short*)0x1f801114) << 16); \
 	*(volatile u_int*)0x8000C3E8 = *(volatile u_int*)0x1f801814; \
 	{ u_int cp0Status; __asm__ volatile("mfc0 %0, $12" : "=r"(cp0Status)); \
-	  *(volatile u_int*)0x8000C3EC = cp0Status; } \
+	  *(volatile u_int*)0x8000C3C4 = cp0Status; } \
 } while(0)
 #define GASMOXIAN_CAPTURE_FRAME_CPU(stage) do { \
 	 u_int cp0Status; \
-	 *(volatile u_int*)0x8000C3D8 = (u_int)(stage); \
-	 *(volatile u_int*)0x8000C3DC = (u_int)sdata->criticalSectionCount; \
 	 __asm__ volatile("mfc0 %0, $12" : "=r"(cp0Status)); \
-	 *(volatile u_int*)0x8000C3EC = cp0Status; \
+	 *(volatile u_int*)0x8000C3C4 = cp0Status; \
 } while(0)
 #else
 #define GASMOXIAN_RENDER_DIAG(value) ((void)0)
@@ -1832,24 +1830,10 @@ void RenderVSYNC(struct GameTracker* gGT)
 	#ifdef USE_GASMOXIAN
 	int boolFirstFrame = 1;
 	#endif
-	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-	u_int diagPollCounter = 0;
-	#endif
-
 	while(1)
 	{
 		GASMOXIAN_RENDER_DIAG(0x30000021);
 		GASMOXIAN_FLIP_DIAG(0x32000010);
-	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-		// Sample PsyQ's HSync timer and VSync counter while the wait is stalled.
-		if ((++diagPollCounter & 0xffff) == 0)
-			GASMOXIAN_CAPTURE_IRQ_STATE();
-		GASMOXIAN_FLIP_DIAG(0x32000012);
-		*(volatile u_int*)0x8000C3C0 = diagPollCounter;
-		*(volatile u_int*)0x8000C3C4 = (u_int)sdata->vsyncTillFlip;
-		GASMOXIAN_FLIP_DIAG(0x32000013);
-	#endif
-
 #ifdef REBUILD_PC
 		// must be called in the loop,
 		// or else it wont properly sync
@@ -1859,9 +1843,6 @@ void RenderVSYNC(struct GameTracker* gGT)
 
 		int readyToFlip = ReadyToFlip(gGT);
 		GASMOXIAN_FLIP_DIAG(0x32000011);
-	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-		*(volatile u_int*)0x8000C3C4 = (u_int)readyToFlip;
-	#endif
 		if(readyToFlip)
 		{
 			GASMOXIAN_RENDER_DIAG(0x30000023);
@@ -1886,8 +1867,8 @@ void RenderVSYNC(struct GameTracker* gGT)
 		int readyToBreak = vSyncBetweenDrawSync > 6;
 		GASMOXIAN_BREAK_DIAG(0x33000004);
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-		*(volatile u_int*)0x8000C3A0 = (u_int)vSyncBetweenDrawSync;
-		*(volatile u_int*)0x8000C3A4 = (u_int)readyToBreak;
+		*(volatile u_int*)0x8000C3BC = (u_int)vSyncBetweenDrawSync;
+		*(volatile u_int*)0x8000C3C0 = (u_int)readyToBreak;
 	#endif
 		if(readyToBreak)
 		{
