@@ -39,12 +39,13 @@
 **Files:**
 - Create: `tools/lrpg2_tracks/manifest.schema.json`
 - Create: `tools/lrpg2_tracks/source_profiles.json`
+- Create: `tools/lrpg2_tracks/tracks.manifest.json`
 - Test: `launcher/tests/test_lrpg2_track_importer.py`
 
 **Interfaces:**
 - Consumes: the audited source hashes, 19 names, 19 source BIGFILE slots, and extracted LEV/VRM pair metadata from the local audit package.
-- Produces: schema version `1`; each track record has `track_id`, `display_name`, `bigfile_entry_index_0based`, `game_level_id`, `mode` (`race` or `battle`), `bigfile_paths`, `lev` and `vrm` objects (`size`, `sha256`), `mapping_status` (`inferred`, `runtime-confirmed`, or `rejected`), and `evidence`.
-- Source profile identifies NTSC-U `SCUS-94426`, clean BIN hash, patch hash, and expected patched-source BIN hash. It must not contain local absolute paths or proprietary asset bytes.
+- Produces: schema version `1`; each track record has `track_id`, `display_name`, `bigfile_entry_index_0based` (LEV), `vrm_entry_index_0based` (LEV minus one), `game_level_id`, `mode` (`race` or `battle`), source `bigfile_paths`, `lev` and `vrm` objects (`size`, `sha256`, `base_size`, `base_sha256`, `package_path`), `mapping_status` (`inferred`, `runtime-confirmed`, or `rejected`), parser validation metadata, and `evidence`.
+- Source profile identifies NTSC-U `SCUS-94426`, clean BIN hash, patch hash, expected patched-source BIN hash, and the separate target profile (612 BIGFILE entries plus exact protected hashes for entries 608–611). It must not contain local absolute paths or proprietary asset bytes.
 
 - [ ] **Step 1: Write failing schema/profile tests**
 
@@ -66,7 +67,7 @@ Expected: PASS for valid profile/schema fixtures and rejection of malformed/dupl
 
 - [ ] **Step 5: Commit the schema and tests**
 
-Stage only `tools/lrpg2_tracks/manifest.schema.json`, `tools/lrpg2_tracks/source_profiles.json`, and `launcher/tests/test_lrpg2_track_importer.py`.
+Stage only `tools/lrpg2_tracks/manifest.schema.json`, `tools/lrpg2_tracks/source_profiles.json`, `tools/lrpg2_tracks/tracks.manifest.json`, and `launcher/tests/test_lrpg2_track_importer.py`.
 
 ### Task 2: Implement safe source intake and deterministic extraction
 
@@ -77,7 +78,7 @@ Stage only `tools/lrpg2_tracks/manifest.schema.json`, `tools/lrpg2_tracks/source
 **Interfaces:**
 - Produces `verify_source(bin_path: Path, patch_path: Path, profile: dict) -> SourceVerification`.
 - Produces `extract_source(source_bin: Path, patch_path: Path, work_dir: Path, tools: ToolPaths) -> ExtractedSource`.
-- CLI: `python tools/lrpg2_tracks/import_tracks.py verify --bin <path> --patch <path>` and `... extract --bin <path> --patch <path> --work-dir <new-empty-path> --bigtool <path> --xdelta <path>`.
+- CLI: `python tools/lrpg2_tracks/import_tracks.py verify --source-bin <path> --patch <path>` and `... extract --source-bin <path> --patch <path> --work-dir <new-empty-path> --bigtool <path> --dumpsxiso <path> --xdelta <path>`.
 - `ToolPaths` carries explicit executable paths; no implicit downloads, PATH mutation, or remote fetches.
 
 - [ ] **Step 1: Add failing intake tests**
@@ -111,7 +112,7 @@ Stage only `tools/lrpg2_tracks/import_tracks.py` and `launcher/tests/test_lrpg2_
 
 **Interfaces:**
 - Produces `validate_track_pair(lev_path: Path, vrm_path: Path, expected: dict) -> TrackValidation`.
-- Produces `replace_track_slots(extracted_root: Path, manifest: dict, track_assets: Path) -> ReplacementReport`.
+- Produces `replace_track_slots(target_bigfile_root: Path, manifest: dict, track_assets: Path) -> ReplacementReport`.
 - Produces `verify_protected_entries(before: Path, after: Path, protected_indices: tuple[int, ...]) -> None`.
 - The allowlist is the 19 audited source slots only. Existing Gasmoxian appended entries 608–611 are protected and must not be repurposed.
 
@@ -126,7 +127,7 @@ Expected: FAIL on missing validation/replacement behavior.
 
 - [ ] **Step 3: Implement structural validation and in-place replacement**
 
-Validate file pairing, nonzero lengths, expected hashes, safe relative paths, and structural bounds before copying. Use the manifest's explicitly verified existing BIGFILE paths; do not infer paths by string concatenation. Keep slot 145 tagged `mode: battle`, `game_level_id: 18`; do not expose it in the race selector. Snapshot protected entries before replacement and verify their bytes after the rebuilt BIGFILE is re-extracted.
+Validate file pairing, nonzero lengths, expected hashes, safe relative paths, and structural bounds before copying. Source BIGFILE paths are recorded and checked against the source image. The personalized target BIGFILE may have an unknown signature and generic `file_XXXX.bin` extraction names; in that case, replace by the manifest's explicit zero-based VRM/LEV indices, never by guessed path concatenation. Keep slot 145 tagged `mode: battle`, `game_level_id: 18`; do not expose it in the race selector. Snapshot all target entries before replacement and verify every non-target entry, especially protected entries 608–611, after the rebuilt BIGFILE is re-extracted.
 
 - [ ] **Step 4: Run pair and slot tests**
 
@@ -145,9 +146,9 @@ Stage only the importer, schema, and focused tests.
 - Modify: `launcher/tests/test_lrpg2_track_importer.py`
 
 **Interfaces:**
-- Produces `build_image(extracted_root: Path, output_dir: Path, tools: ToolPaths) -> PackageReport`.
+- Produces `build_image(source_bin: Path, patch_path: Path, target_bin: Path, track_assets: Path, output_dir: Path, tools: ToolPaths) -> PackageReport`.
 - Produces a local `manifest.json` with input hashes, tool versions, source slots, output hashes, protected-entry verification, and per-track mapping status.
-- CLI: `python tools/lrpg2_tracks/import_tracks.py build --bin <path> --patch <path> --assets <local-path> --output <new-path> --bigtool <path> --xdelta <path>`.
+- CLI: `python tools/lrpg2_tracks/import_tracks.py build --source-bin <path> --patch <path> --target-bin <personalized-gasmoxian-bin> --assets <local-path> --output-dir <new-path> --bigtool <path> --xdelta <path> --dumpsxiso <path> --mkpsxiso <path>`.
 
 - [ ] **Step 1: Add failing package-integrity tests**
 
@@ -160,7 +161,7 @@ Expected: FAIL on missing build/report behavior.
 
 - [ ] **Step 3: Implement atomic package output and independent verification**
 
-Build only in a fresh staging directory, re-extract the produced BIGFILE, verify entry count/order, all 19 replaced pair hashes, and all protected entries, then atomically publish the completed personalized image into a new output directory. Emit a deterministic manifest; exclude timestamps and machine-specific absolute paths from its content hash.
+Build only in a fresh staging directory. Extract the separate target BIN, verify its NTSC-U descriptor, 612-entry BIGFILE, and protected entries 608–611, then snapshot all 612 entries. Replace only the 38 approved VRM/LEV payload entries by explicit index, rebuild BIGFILE and the BIN/CUE, re-extract, and verify all 19 pair hashes plus byte identity of every non-target entry. Atomically publish the completed personalized image into a new output directory. Emit a deterministic manifest; exclude timestamps and machine-specific absolute paths from its content hash.
 
 - [ ] **Step 4: Run focused and existing regression tests**
 

@@ -43,6 +43,8 @@ Keep the existing Gasmoxian project and LGP integration intact. Add a standalone
 
 The user explicitly approved replacing the 19 retail track payloads in the *personalized output image* with the 19 LRGP2 track payloads. The clean source BIN remains untouched. This is an in-place replacement of existing BIGFILE track slots, not an append operation: do not allocate IDs 22–40 or BIGFILE entries 612–649. Preserve the existing Gasmoxian LGP integration exactly: IDs 20/21 and appended entries 608–611 remain unchanged. The original retail BIN and all source inputs remain available as the rollback source.
 
+The source image and destination image are separate inputs. The clean retail BIN plus `NEWUPDATE.xdelta` are used only to reconstruct and extract the 19 source track pairs in a disposable workspace. A separate, already-personalized Gasmoxian BIN is the destination; it must have 612 BIGFILE entries and the known Hasty Hedges/Wumpa World payload hashes at entries 608–611. The importer writes a new output BIN/CUE and never modifies either input. This prevents importing the source patch's executable/module wholesale over the project's current Gasmoxian build.
+
 This approval fixes the content strategy, but it does **not** prove the inferred display-name-to-slot mapping. Source slot numbers here are zero-based BIGFILE entry indices (they identify the LEV entry, not the ordinal count of files). The candidate source LEV indices are `1, 9, 17, 25, 33, 41, 49, 57, 65, 73, 81, 89, 97, 105, 113, 121, 129, 137, 145`. Static game code confirms that race LEVs use `BI_ARCADETRACKS + levelID*8 + LVI_LEV`, so indices `1..137` in steps of eight map to race level IDs `0–17`. `BI_BATTLETRACKS` begins at index `144`; index `145` is its first LEV entry and is a battle-map payload, not race ID 18. The nineteenth LRGP2 asset must therefore be treated as a battle-map replacement and tested through battle setup, not added to the race selector. All name-to-payload mappings still require runtime evidence before being marked `runtime-confirmed`.
 
 ## Constraints and evidence baseline
@@ -65,6 +67,8 @@ This approval fixes the content strategy, but it does **not** prove the inferred
 ### 1. Local source intake
 
 The user supplies a retail BIN/CUE and the matching patch locally. The importer verifies the base-image SHA-256 and patch SHA-256 against an explicit source profile, applies the patch in a disposable work directory, and extracts only the required BIGFILE entries. It never modifies the source BIN. The 19 LRGP2 track pairs replace their approved existing retail BIGFILE slots only in the personalized output image; they are not appended as new entries. Paths and hashes are recorded in a local manifest; sensitive or copyrighted source payloads remain untracked and excluded from CI.
+
+The destination is a separate personalized Gasmoxian BIN/CUE, not the reconstructed source image. Its 612-entry BIGFILE is extracted and snapshotted before replacement. CTR-tools reports generic `file_XXXX.bin` names for this modified BIGFILE signature, so destination replacement is by the explicitly audited zero-based BIGFILE indices; source BIGFILE paths remain in the manifest as provenance. The rebuilt destination is re-extracted and every non-target entry, especially entries 608–611, must remain byte-identical.
 
 ### 2. Track manifest and validation
 
