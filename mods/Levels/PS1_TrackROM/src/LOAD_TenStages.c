@@ -650,9 +650,9 @@ int DECOMP_LOAD_TenStages(struct GameTracker* gGT, int loadingStage, struct BigH
 			{
 				int customLevIndex = customTrack->levBigfileIndex;
 					void* customLevBuffer;
-				// NTSC-U has 608 retail BIGFILE entries (0-607). The launcher
-				// appends the custom LEV/VRM pairs at 608-611. 221-224 are
-				// retail overlay files, not free custom-track slots.
+				// The registry points LRGP2 tracks at approved retail replacement
+				// slots and Hasty/Wumpa at appended entries 608-611. 221-224 are
+				// retail overlays, not free custom-track slots.
 					if (sdata->queueLength > 6)
 					{
 						sdata->load_inProgress = 0;

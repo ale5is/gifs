@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://example.invalid/ctr-online-customtracks/lrpg2-track-manifest.schema.json",
+  "$id": "urn:ctr-online-customtracks:lrpg2-track-manifest:v1",
   "title": "CTR NTSC-U LRGP2 track replacement manifest",
   "type": "object",
   "additionalProperties": false,
@@ -30,7 +30,7 @@
         "track_id_mapping": { "type": "string", "minLength": 1 },
         "name_mapping": { "type": "string", "minLength": 1 },
         "normalization": { "type": "string", "minLength": 1 },
-        "runtime_verified": { "const": false }
+        "runtime_verified": { "type": "boolean" }
       }
     },
     "tracks": {

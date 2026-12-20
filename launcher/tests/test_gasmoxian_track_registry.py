@@ -38,8 +38,47 @@ class GasmoxianTrackRegistryTests(unittest.TestCase):
         self.assertEqual(self.header, self.generator.render_header(data))
         self.assertIn('#define GASMOXIAN_TRACK_HASTY_HEDGES 0x14', self.header)
         self.assertIn('#define GASMOXIAN_TRACK_WUMPA_WORLD 0x15', self.header)
-        self.assertIn('X(GASMOXIAN_TRACK_HASTY_HEDGES, 608, 609, "HASTY HEDGES")', self.header)
-        self.assertIn('X(GASMOXIAN_TRACK_WUMPA_WORLD, 610, 611, "WUMPA WORLD")', self.header)
+        self.assertIn('X(GASMOXIAN_TRACK_HASTY_HEDGES, 608, 609, "HASTY HEDGES", GASMOXIAN_TRACK_MODE_RACE)', self.header)
+        self.assertIn('X(GASMOXIAN_TRACK_WUMPA_WORLD, 610, 611, "WUMPA WORLD", GASMOXIAN_TRACK_MODE_RACE)', self.header)
+
+    def test_lrpg2_race_tracks_are_registered_with_their_existing_retail_slots(self):
+        data = self.generator.load_manifest()
+        tracks = [track for track in data["tracks"] if track["symbol"].startswith("GASMOXIAN_TRACK_LRPG2_")]
+        self.assertEqual(len(tracks), 19)
+        self.assertEqual([track["level_id"] for track in tracks], list(range(19)))
+        self.assertEqual([track["lev_bigfile_index"] for track in tracks], list(range(1, 146, 8)))
+        self.assertEqual([track["vrm_bigfile_index"] for track in tracks], list(range(0, 145, 8)))
+        self.assertLessEqual(max(track["lev_size"] for track in tracks), 0x00200000)
+        self.assertIn('X(GASMOXIAN_TRACK_LRPG2_00, 1, 0, "NEON PARADISE", GASMOXIAN_TRACK_MODE_RACE)', self.header)
+        self.assertIn('X(GASMOXIAN_TRACK_LRPG2_17, 137, 136, "CROW FOREST", GASMOXIAN_TRACK_MODE_RACE)', self.header)
+        self.assertIn('X(GASMOXIAN_TRACK_LRPG2_18, 145, 144, "ICY TRACK", GASMOXIAN_TRACK_MODE_BATTLE)', self.header)
+        self.assertIn('X(GASMOXIAN_TRACK_HASTY_HEDGES, 608, 609, "HASTY HEDGES", GASMOXIAN_TRACK_MODE_RACE)', self.header)
+        self.assertIn('X(GASMOXIAN_TRACK_WUMPA_WORLD, 610, 611, "WUMPA WORLD", GASMOXIAN_TRACK_MODE_RACE)', self.header)
+
+    def test_lrpg2_battle_map_is_not_registered_as_a_race(self):
+        data = self.generator.load_manifest()
+        battle = next(track for track in data["tracks"] if track["level_id"] == 18)
+        self.assertEqual(battle["display_name"], "ICY TRACK")
+        self.assertEqual(battle["mode"], "battle")
+        self.assertEqual(self.generator.load_lrpg2_tracks()[-1]["mode"], "battle")
+
+    def test_custom_track_mode_selects_race_or_battle_runtime_paths(self):
+        custom_header = (ROOT / "decompile" / "General" / "AltMods" / "Gasmoxian" / "custom_tracks.h").read_text(encoding="utf-8")
+        states = (ROOT / "decompile" / "General" / "AltMods" / "Gasmoxian" / "states.c").read_text(encoding="utf-8")
+        hooks = (ROOT / "decompile" / "General" / "AltMods" / "Gasmoxian" / "hooks.c").read_text(encoding="utf-8")
+        battle_runtime = (ROOT / "mods" / "Levels" / "PS1_TrackROM" / "src" / "battle_runtime.c").read_text(encoding="utf-8")
+        self.assertIn("GASMOXIAN_IS_CUSTOM_RACE_TRACK", custom_header)
+        self.assertIn("GASMOXIAN_IS_CUSTOM_BATTLE_TRACK", custom_header)
+        self.assertIn("GASMOXIAN_IS_CUSTOM_RACE_TRACK(octr->levelID)", states)
+        self.assertIn("GASMOXIAN_IS_CUSTOM_BATTLE_TRACK(octr->levelID)", states)
+        self.assertIn("GASMOXIAN_IS_CUSTOM_BATTLE_TRACK(gGT->levelID)", hooks)
+        self.assertIn("GASMOXIAN_IS_CUSTOM_RACE_TRACK(gGT->levelID)", hooks)
+        self.assertIn("GASMOXIAN_IS_CUSTOM_RACE_TRACK(gGT->levelID)", battle_runtime)
+
+    def test_registry_build_workflow_runs_when_lrpg2_manifest_changes(self):
+        workflow = (ROOT / ".github" / "workflows" / "build-gasmoxian-local-host.yml").read_text(encoding="utf-8")
+        self.assertIn("tools/lrpg2_tracks/**", workflow)
+        self.assertIn("python tools/gasmoxian_tracks/generate_registry.py --check", workflow)
 
     def test_manifest_rejects_noncontiguous_slots_before_generating_c(self):
         invalid = copy.deepcopy(self.manifest)

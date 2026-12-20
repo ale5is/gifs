@@ -267,7 +267,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("if (sdata->queueLength >= 8) return;", helper)
         self.assertNotIn("Oxide_HookAppendLoadingQueue", helper)
 
-    def test_custom_tracks_use_appended_bigfile_entries_not_retail_overlay_slots(self):
+    def test_custom_tracks_use_manifest_bigfile_slots_and_avoid_retail_overlay_slots(self):
         source = CUSTOM_LOADER.read_text(encoding="utf-8")
         self.assertIn("GASMOX_LOAD_AppendQueue(bigfile, LT_VRAM, customTrack->vrmBigfileIndex", source)
         self.assertIn("int customLevIndex = customTrack->levBigfileIndex;", source)
@@ -277,8 +277,10 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertNotIn("LT_DRAM, 221 + customTrackOffset", source)
 
         registry = (ROOT / "decompile/General/AltMods/Gasmoxian/custom_tracks_registry.h").read_text(encoding="utf-8")
-        self.assertIn('X(GASMOXIAN_TRACK_HASTY_HEDGES, 608, 609, "HASTY HEDGES")', registry)
-        self.assertIn('X(GASMOXIAN_TRACK_WUMPA_WORLD, 610, 611, "WUMPA WORLD")', registry)
+        self.assertIn('X(GASMOXIAN_TRACK_LRPG2_00, 1, 0, "NEON PARADISE", GASMOXIAN_TRACK_MODE_RACE)', registry)
+        self.assertIn('X(GASMOXIAN_TRACK_LRPG2_18, 145, 144, "ICY TRACK", GASMOXIAN_TRACK_MODE_BATTLE)', registry)
+        self.assertIn('X(GASMOXIAN_TRACK_HASTY_HEDGES, 608, 609, "HASTY HEDGES", GASMOXIAN_TRACK_MODE_RACE)', registry)
+        self.assertIn('X(GASMOXIAN_TRACK_WUMPA_WORLD, 610, 611, "WUMPA WORLD", GASMOXIAN_TRACK_MODE_RACE)', registry)
 
         build_list = (ROOT / "rebuild_PS1" / "buildList.txt").read_text(encoding="utf-8")
         self.assertNotIn("src/tracks/hastyhedges.lev", build_list)
@@ -482,7 +484,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertLess(init_hook.index("0x22000002"), init_hook.index("DECOMP_CAM_StartOfRace"))
         self.assertLess(init_hook.index("DECOMP_CAM_StartOfRace"), init_hook.index("0x22000004"))
         self.assertIn("pauseThread != 0", init_hook)
-        self.assertIn("GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID) && gGT->levelID != LOBBY_LEVEL_ID", init_hook)
+        self.assertIn("GASMOXIAN_IS_CUSTOM_RACE_TRACK(gGT->levelID)", init_hook)
         self.assertIn("octr->initHookDiag |= 0x10000000;", thread)
 
     def test_ps1_gasmoxian_lobby_skips_pc_only_skybox_layout(self):

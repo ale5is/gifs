@@ -22,6 +22,7 @@ on:
       - 'mods/Windows/Gasmoxian/Network_PC/**'
       - 'mods/Levels/PS1_TrackROM/**'
       - 'tools/gasmoxian_tracks/**'
+      - 'tools/lrpg2_tracks/**'
       - 'launcher/**'
       - 'plugins/plugin.py'
 

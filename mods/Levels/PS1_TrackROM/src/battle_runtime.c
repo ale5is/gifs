@@ -83,7 +83,7 @@ void RunInitHook()
 	// wont clear itself?
 	sdata->ptrLoadSaveObj = 0;
 	
-	if(!GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID)) return;
+	if(!GASMOXIAN_IS_CUSTOM_RACE_TRACK(gGT->levelID)) return;
 	
 	sdata->ptrActiveMenu = 0;
 }
@@ -158,7 +158,7 @@ void RunUpdateHook()
 		sdata->ptrActiveMenu->rows = &NewRowsEND[0];
 	}
 	
-	if(!GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID)) return;
+	if(!GASMOXIAN_IS_CUSTOM_RACE_TRACK(gGT->levelID)) return;
 	
 	// TT_EndEvent_DrawHighScore - JR RA
 	*(int*)0x8009f8c0 = 0x3E00008;

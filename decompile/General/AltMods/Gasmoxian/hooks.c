@@ -68,7 +68,7 @@ void octr_initHook()
 
 	struct GameTracker* gGT = sdata->gGT;
 	if(gGT->levelID <= TURBO_TRACK ||
-		(GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID) && gGT->levelID != LOBBY_LEVEL_ID))
+		GASMOXIAN_IS_CUSTOM_RACE_TRACK(gGT->levelID))
 	{
 		octr->initHookDiag = 0x22000003;
 		DECOMP_CAM_StartOfRace(&gGT->cameraDC[0]);
@@ -126,9 +126,10 @@ void OnlineInit_Drivers(struct GameTracker* gGT)
 
 	// override for battle maps
 	if(
-		(gGT->levelID > TURBO_TRACK) &&
-		(gGT->levelID < GEM_STONE_VALLEY) &&
-		!GASMOXIAN_IS_CUSTOM_TRACK(gGT->levelID)
+		((gGT->levelID > TURBO_TRACK) &&
+		 (gGT->levelID < GEM_STONE_VALLEY) &&
+		 !GASMOXIAN_IS_CUSTOM_RACE_TRACK(gGT->levelID)) ||
+		GASMOXIAN_IS_CUSTOM_BATTLE_TRACK(gGT->levelID)
 	  )
 	{
 		// 4 spawn positions

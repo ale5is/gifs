@@ -497,11 +497,15 @@ void StatePS1_Lobby_StartLoading()
 	// for battle tracks
 	gGT->gameMode1 = LOADING | BATTLE_MODE;
 
-	if (GASMOXIAN_IS_CUSTOM_TRACK(octr->levelID))
+	if (GASMOXIAN_IS_CUSTOM_RACE_TRACK(octr->levelID))
 	{
-		// Project Saphi lists both initial LGP tracks as Time Trial-only.
-		// Keep multiplayer synchronization, but use the supported itemless mode.
+		// Custom race LEVs use the synchronized Time Trial/itemless path.
 		gGT->gameMode1 = LOADING | TIME_TRIAL;
+	}
+	else if (GASMOXIAN_IS_CUSTOM_BATTLE_TRACK(octr->levelID))
+	{
+		// Custom battle maps retain BATTLE_MODE and their four battle spawns.
+		gGT->gameMode1 = LOADING | BATTLE_MODE;
 	}
 	else if(
 		(octr->levelID <= TURBO_TRACK) ||
