@@ -431,6 +431,11 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn('mfc0 %0, $12', capture)  # live CP0 Status inside the wait loop
         self.assertIn("0x8000C3EC", capture)
         self.assertNotIn("0x8008c754", capture)
+        self.assertIn("drawOTagInProgress = gGT->bool_DrawOTag_InProgress", source)
+        self.assertIn("vsyncTillFlip = sdata->vsyncTillFlip", source)
+        self.assertIn("readyToFlip =", source)
+        self.assertIn("0x8000C3D0", source)
+        self.assertIn("0x8000C3DC", source)
         self.assertIn("GASMOXIAN_CAPTURE_IRQ_STATE();", source)
         self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000021);", source)
         self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000023);", source)

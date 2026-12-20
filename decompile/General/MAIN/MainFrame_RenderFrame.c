@@ -1790,13 +1790,22 @@ void RenderDispEnv_UI(struct GameTracker* gGT)
 __attribute__((optimize("O0")))
 int ReadyToFlip(struct GameTracker* gGT)
 {
-	return
+	int drawOTagInProgress = gGT->bool_DrawOTag_InProgress;
+	int vsyncTillFlip = sdata->vsyncTillFlip;
+	int readyToFlip =
+		// if DrawOTag finished
+		(drawOTagInProgress == 0) &&
+		// two VSYNCs passed, 30fps lock
+		(vsyncTillFlip < 1);
 
-			// if DrawOTag finished
-			(gGT->bool_DrawOTag_InProgress == 0) &&
+#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+	*(volatile u_int*)0x8000C3D0 = (u_int)gGT;
+	*(volatile u_int*)0x8000C3D4 = (u_int)drawOTagInProgress;
+	*(volatile u_int*)0x8000C3D8 = (u_int)vsyncTillFlip;
+	*(volatile u_int*)0x8000C3DC = (u_int)readyToFlip;
+#endif
 
-			// two VSYNCs passed, 30fps lock
-			(sdata->vsyncTillFlip < 1);
+	return readyToFlip;
 }
 
 __attribute__((optimize("O0")))
