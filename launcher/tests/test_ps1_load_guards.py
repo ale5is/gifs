@@ -439,6 +439,8 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("0x8000C3CC", source)
         self.assertIn("0x8000C3D0", source)
         self.assertIn("0x8000C3DC", source)
+        self.assertIn("0x8000C3C0", source)
+        self.assertIn("0x8000C3C4", source)
         self.assertIn("GASMOXIAN_CAPTURE_IRQ_STATE();", source)
         self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000021);", source)
         self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000023);", source)

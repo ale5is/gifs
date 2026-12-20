@@ -1847,6 +1847,8 @@ void RenderVSYNC(struct GameTracker* gGT)
 		// Sample PsyQ's HSync timer and VSync counter while the wait is stalled.
 		if ((++diagPollCounter & 0xffff) == 0)
 			GASMOXIAN_CAPTURE_IRQ_STATE();
+		*(volatile u_int*)0x8000C3C0 = diagPollCounter;
+		*(volatile u_int*)0x8000C3C4 = (u_int)sdata->vsyncTillFlip;
 	#endif
 
 #ifdef REBUILD_PC
@@ -1856,7 +1858,11 @@ void RenderVSYNC(struct GameTracker* gGT)
 		GASMOXIAN_RENDER_DIAG(0x30000022);
 #endif
 
-		if(ReadyToFlip(gGT))
+		int readyToFlip = ReadyToFlip(gGT);
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+		*(volatile u_int*)0x8000C3C4 = (u_int)readyToFlip;
+	#endif
+		if(readyToFlip)
 		{
 			GASMOXIAN_RENDER_DIAG(0x30000023);
 			// quit, end of stall
