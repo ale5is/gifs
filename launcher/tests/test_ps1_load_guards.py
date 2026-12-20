@@ -427,7 +427,10 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("0x1f801074", capture)
         self.assertIn("0x1f801110", capture)
         self.assertIn("0x1f801114", capture)
-        self.assertIn("0x8008c754", capture)
+        self.assertIn("0x1f801814", capture)  # GPUSTAT, not an unverified RAM counter
+        self.assertIn('mfc0 %0, $12', capture)  # live CP0 Status inside the wait loop
+        self.assertIn("0x8000C3EC", capture)
+        self.assertNotIn("0x8008c754", capture)
         self.assertIn("GASMOXIAN_CAPTURE_IRQ_STATE();", source)
         self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000021);", source)
         self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000023);", source)
@@ -698,6 +701,3 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("-CloseDuckStation", source)
         self.assertIn("Detener sesión", source)
 
-
-if __name__ == "__main__":
-    unittest.main()
