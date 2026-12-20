@@ -1792,6 +1792,7 @@ int ReadyToFlip(struct GameTracker* gGT)
 {
 	int drawOTagInProgress = gGT->bool_DrawOTag_InProgress;
 	int vsyncTillFlip = sdata->vsyncTillFlip;
+	int vsyncTillFlipUncached = *(volatile int*)(((u_int)&sdata->vsyncTillFlip) | 0x20000000);
 	int readyToFlip =
 		// if DrawOTag finished
 		(drawOTagInProgress == 0) &&
@@ -1805,7 +1806,8 @@ int ReadyToFlip(struct GameTracker* gGT)
 	*(volatile u_int*)0x8000C3D0 = (u_int)gGT;
 	*(volatile u_int*)0x8000C3D4 = (u_int)drawOTagInProgress;
 	*(volatile u_int*)0x8000C3D8 = (u_int)vsyncTillFlip;
-	*(volatile u_int*)0x8000C3DC = (u_int)readyToFlip;
+	*(volatile u_int*)0x8000C3DC = (u_int)vsyncTillFlipUncached;
+	*(volatile u_int*)0x8000C3C4 = (u_int)readyToFlip;
 #endif
 
 	return readyToFlip;

@@ -437,6 +437,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertNotIn("0x8008c754", capture)
         self.assertIn("drawOTagInProgress = gGT->bool_DrawOTag_InProgress", source)
         self.assertIn("vsyncTillFlip = sdata->vsyncTillFlip", source)
+        self.assertIn("vsyncTillFlipUncached = *(volatile int*)(((u_int)&sdata->vsyncTillFlip) | 0x20000000)", source)
         self.assertIn("readyToFlip =", source)
         self.assertIn('move %0, $gp', source)
         self.assertIn("0x8000C3C8", source)
