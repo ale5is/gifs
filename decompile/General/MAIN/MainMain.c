@@ -348,11 +348,20 @@ FinishLoading:
 					gGT->trafficLightsTimer = 0xfffffc40;
 				}
 
+					#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+					GASMOXIAN_MAIN_DIAG(0x20000006);
+					#endif
 				// frame counter, not represented in common.h currently
 				sdata->frameCounter++;
+					#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+					GASMOXIAN_MAIN_DIAG(0x20000007);
+					#endif
 
 				// Process all gamepad input
 				DECOMP_GAMEPAD_ProcessAnyoneVars(gGS);
+					#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+					GASMOXIAN_MAIN_DIAG(0x20000008);
+					#endif
 
 				#ifdef FastBoot
 				// disable spawn
