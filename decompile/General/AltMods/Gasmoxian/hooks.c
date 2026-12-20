@@ -63,7 +63,7 @@ void octr_initHook()
 	void ThreadFunc();
 
 	// small stack pool, pause thread (those threads can't pause)
-	PROC_BirthWithObject(0x30f, ThreadFunc, 0, 0);
+	DECOMP_PROC_BirthWithObject(0x30f, ThreadFunc, 0, 0);
 	octr->initHookDiag = 0x22000002;
 
 	struct GameTracker* gGT = sdata->gGT;
