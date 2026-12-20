@@ -1788,39 +1788,6 @@ void RenderDispEnv_UI(struct GameTracker* gGT)
 }
 
 __attribute__((optimize("O0")))
-int ReadyToFlip(struct GameTracker* gGT)
-{
-	GASMOXIAN_FLIP_DIAG(0x32000001);
-	int drawOTagInProgress = gGT->bool_DrawOTag_InProgress;
-	int vsyncTillFlip = sdata->vsyncTillFlip;
-	GASMOXIAN_FLIP_DIAG(0x32000002);
-	int readyToFlip =
-		// if DrawOTag finished
-		(drawOTagInProgress == 0) &&
-		// two VSYNCs passed, 30fps lock
-		(vsyncTillFlip < 1);
-	GASMOXIAN_FLIP_DIAG(0x32000003);
-
-#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-	{ u_int gpValue; __asm__ volatile("move %0, $gp" : "=r"(gpValue));
-	  *(volatile u_int*)0x8000C3C8 = gpValue;
-	  *(volatile u_int*)0x8000C3CC = (u_int)&sdata->vsyncTillFlip; }
-	*(volatile u_int*)0x8000C3D0 = (u_int)gGT;
-	*(volatile u_int*)0x8000C3D4 = (u_int)drawOTagInProgress;
-	*(volatile u_int*)0x8000C3D8 = (u_int)vsyncTillFlip;
-	*(volatile u_int*)0x8000C3DC = (u_int)readyToFlip;
-	{ u_int returnAddress; u_int stackPointer;
-	  __asm__ volatile("move %0, $ra" : "=r"(returnAddress));
-	  __asm__ volatile("move %0, $sp" : "=r"(stackPointer));
-	  *(volatile u_int*)0x8000C3E4 = returnAddress;
-	  *(volatile u_int*)0x8000C3E8 = stackPointer; }
-	GASMOXIAN_FLIP_DIAG(0x32000004);
-#endif
-
-	return readyToFlip;
-}
-
-__attribute__((optimize("O0")))
 void RenderVSYNC(struct GameTracker* gGT)
 {
 	GASMOXIAN_CAPTURE_IRQ_STATE();
@@ -1845,7 +1812,31 @@ void RenderVSYNC(struct GameTracker* gGT)
 		GASMOXIAN_RENDER_DIAG(0x30000022);
 #endif
 
-		int readyToFlip = ReadyToFlip(gGT);
+		GASMOXIAN_FLIP_DIAG(0x32000001);
+		int drawOTagInProgress = gGT->bool_DrawOTag_InProgress;
+		int vsyncTillFlip = sdata->vsyncTillFlip;
+		GASMOXIAN_FLIP_DIAG(0x32000002);
+		int readyToFlip =
+			// if DrawOTag finished
+			(drawOTagInProgress == 0) &&
+			// two VSYNCs passed, 30fps lock
+			(vsyncTillFlip < 1);
+		GASMOXIAN_FLIP_DIAG(0x32000003);
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+		{ u_int gpValue; __asm__ volatile("move %0, $gp" : "=r"(gpValue));
+		  *(volatile u_int*)0x8000C3C8 = gpValue;
+		  *(volatile u_int*)0x8000C3CC = (u_int)&sdata->vsyncTillFlip; }
+		*(volatile u_int*)0x8000C3D0 = (u_int)gGT;
+		*(volatile u_int*)0x8000C3D4 = (u_int)drawOTagInProgress;
+		*(volatile u_int*)0x8000C3D8 = (u_int)vsyncTillFlip;
+		*(volatile u_int*)0x8000C3DC = (u_int)readyToFlip;
+		{ u_int returnAddress; u_int stackPointer;
+		  __asm__ volatile("move %0, $ra" : "=r"(returnAddress));
+		  __asm__ volatile("move %0, $sp" : "=r"(stackPointer));
+		  *(volatile u_int*)0x8000C3E4 = returnAddress;
+		  *(volatile u_int*)0x8000C3E8 = stackPointer; }
+		GASMOXIAN_FLIP_DIAG(0x32000004);
+	#endif
 		GASMOXIAN_FLIP_DIAG(0x32000011);
 		if(readyToFlip)
 		{

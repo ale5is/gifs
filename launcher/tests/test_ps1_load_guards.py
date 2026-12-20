@@ -489,6 +489,16 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("GASMOXIAN_RENDER_DIAG(0x30000023);", source)
         self.assertNotIn("0x8000C3EC", source)
 
+    def test_gasmoxian_render_vsync_inlines_ready_to_flip_check(self):
+        source = (ROOT / "decompile/General/MAIN/MainFrame_RenderFrame.c").read_text(encoding="utf-8")
+        self.assertNotIn("int ReadyToFlip(", source)
+        self.assertNotIn("ReadyToFlip(gGT)", source)
+        render = source[source.index("void RenderVSYNC(struct GameTracker* gGT)"):]
+        self.assertIn("int drawOTagInProgress = gGT->bool_DrawOTag_InProgress;", render)
+        self.assertIn("int vsyncTillFlip = sdata->vsyncTillFlip;", render)
+        self.assertIn("int readyToFlip =", render)
+        self.assertIn("if(readyToFlip)", render)
+
     def test_gasmoxian_render_diagnostics_do_not_clobber_cd_dma_or_flip_state(self):
         frame = (ROOT / "decompile/General/MAIN/MainFrame_RenderFrame.c").read_text(encoding="utf-8")
         main = (ROOT / "decompile/General/MAIN/MainMain.c").read_text(encoding="utf-8")
