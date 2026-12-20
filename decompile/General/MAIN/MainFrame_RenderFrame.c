@@ -1790,7 +1790,6 @@ void RenderDispEnv_UI(struct GameTracker* gGT)
 __attribute__((optimize("O0")))
 void RenderVSYNC(struct GameTracker* gGT)
 {
-	GASMOXIAN_CAPTURE_IRQ_STATE();
 	GASMOXIAN_RENDER_DIAG(0x30000020);
 	// render checkered flag
 	if((gGT->renderFlags & 0x1000) != 0)
@@ -1801,9 +1800,22 @@ void RenderVSYNC(struct GameTracker* gGT)
 	#ifdef USE_GASMOXIAN
 	int boolFirstFrame = 1;
 	#endif
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+	u_int vblankPendingCount = 0;
+	#endif
 	while(1)
 	{
 		GASMOXIAN_RENDER_DIAG(0x30000021);
+	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
+		GASMOXIAN_CAPTURE_IRQ_STATE();
+		{ u_int irqCause; u_int irqStatus = *(volatile u_short*)0x1f801070;
+		  __asm__ volatile("mfc0 %0, $13" : "=r"(irqCause));
+		  if ((irqCause & 0x00000400) || (irqStatus & 0x0001))
+			vblankPendingCount++;
+		  *(volatile u_int*)0x8000C3C8 = irqCause;
+		  *(volatile u_int*)0x8000C3CC = irqStatus;
+		  *(volatile u_int*)0x8000C3E4 = vblankPendingCount; }
+	#endif
 		GASMOXIAN_FLIP_DIAG(0x32000010);
 #ifdef REBUILD_PC
 		// must be called in the loop,
@@ -1823,18 +1835,10 @@ void RenderVSYNC(struct GameTracker* gGT)
 			(vsyncTillFlip < 1);
 		GASMOXIAN_FLIP_DIAG(0x32000003);
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-		{ u_int gpValue; __asm__ volatile("move %0, $gp" : "=r"(gpValue));
-		  *(volatile u_int*)0x8000C3C8 = gpValue;
-		  *(volatile u_int*)0x8000C3CC = (u_int)&sdata->vsyncTillFlip; }
 		*(volatile u_int*)0x8000C3D0 = (u_int)gGT;
 		*(volatile u_int*)0x8000C3D4 = (u_int)drawOTagInProgress;
 		*(volatile u_int*)0x8000C3D8 = (u_int)vsyncTillFlip;
 		*(volatile u_int*)0x8000C3DC = (u_int)readyToFlip;
-		{ u_int returnAddress; u_int stackPointer;
-		  __asm__ volatile("move %0, $ra" : "=r"(returnAddress));
-		  __asm__ volatile("move %0, $sp" : "=r"(stackPointer));
-		  *(volatile u_int*)0x8000C3E4 = returnAddress;
-		  *(volatile u_int*)0x8000C3E8 = stackPointer; }
 		GASMOXIAN_FLIP_DIAG(0x32000004);
 	#endif
 		GASMOXIAN_FLIP_DIAG(0x32000011);

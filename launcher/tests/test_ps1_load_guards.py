@@ -450,7 +450,7 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("(u_int)previousVsyncCallback", frame[previous:installed_capture])
         self.assertIn("(u_int)DECOMP_MainDrawCb_Vsync", frame[installed_capture:render_wait])
 
-    def test_gasmoxian_render_vsync_diagnostics_capture_irq_and_return_state(self):
+    def test_gasmoxian_render_vsync_diagnostics_capture_irq_and_readyflip_state(self):
         source = (ROOT / "decompile/General/MAIN/MainFrame_RenderFrame.c").read_text(encoding="utf-8")
         capture = source[source.index("#define GASMOXIAN_CAPTURE_IRQ_STATE()"):source.index("#else", source.index("#define GASMOXIAN_CAPTURE_IRQ_STATE()"))]
         self.assertIn("0x1f801070", capture)
@@ -463,15 +463,15 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("drawOTagInProgress = gGT->bool_DrawOTag_InProgress", source)
         self.assertIn("vsyncTillFlip = sdata->vsyncTillFlip", source)
         self.assertIn("readyToFlip =", source)
-        self.assertIn('move %0, $gp', source)
         self.assertIn("0x8000C3C8", source)
         self.assertIn("0x8000C3CC", source)
         self.assertIn("0x8000C3D0", source)
         self.assertIn("0x8000C3DC", source)
-        self.assertIn('move %0, $ra', source)
-        self.assertIn('move %0, $sp', source)
-        self.assertIn("0x8000C3E4", source)
-        self.assertIn("0x8000C3E8", source)
+        self.assertIn('mfc0 %0, $13', source)
+        self.assertIn("0x1f801070", source)
+        self.assertIn("vblankPendingCount", source)
+        self.assertIn("0x8000C3C8", source)
+        self.assertIn("0x8000C3CC", source)
         self.assertIn("GASMOXIAN_FLIP_DIAG(0x32000004);", source)
         self.assertIn("0x8000C3BC", source)
         self.assertIn("0x8000C3C0", source)
