@@ -54,6 +54,13 @@ jobs:
           & .\launcher\tests\test_gclient_early_attach.ps1
           & .\launcher\tests\test_ps1_intro_skip.ps1
 
+      - name: Test local two-client launcher and GClient CLI contract
+        shell: pwsh
+        run: |
+          Install-Module Pester -RequiredVersion 3.4.0 -Scope CurrentUser -Force
+          Import-Module Pester -RequiredVersion 3.4.0 -Force
+          Invoke-Pester -Script mods/Windows/Gasmoxian/Network_PC/tests/LocalRace.Tests.ps1 -EnableExit
+
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
 
@@ -74,6 +81,31 @@ jobs:
           "/p:OutDir=$env:RUNNER_TEMP\gasmoxian-build\"
           "/p:IntDir=$env:RUNNER_TEMP\gasmoxian-obj\GClient\"
           /verbosity:minimal
+
+      - name: Verify compiled GClient contains PID-pinned DuckStation CLI
+        shell: pwsh
+        run: |
+          $clientPath = Join-Path $env:RUNNER_TEMP 'gasmoxian-build\GClient.exe'
+          if (-not (Test-Path -LiteralPath $clientPath -PathType Leaf)) { throw 'GClient.exe was not produced.' }
+          $bytes = [IO.File]::ReadAllBytes($clientPath)
+          if ($bytes.Length -lt 256 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { throw 'GClient.exe is not a valid PE image.' }
+          $image = [Text.Encoding]::ASCII.GetString($bytes)
+          $requiredMarkers = @(
+            '--duckstation-pid',
+            'Usage: GClient.exe [Nickname] [--duckstation-pid <PID>]',
+            'Error: PID %lu is not a verifiable DuckStation process.',
+            'duckstation_%s'
+          )
+          foreach ($marker in $requiredMarkers) {
+            if (-not $image.Contains($marker)) { throw "Compiled GClient.exe is missing CLI marker: $marker" }
+          }
+          $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
+          if ($peOffset -lt 0 -or $peOffset + 6 -gt $bytes.Length -or
+              [Text.Encoding]::ASCII.GetString($bytes, $peOffset, 4) -ne "PE`0`0" -or
+              [BitConverter]::ToUInt16($bytes, $peOffset + 4) -ne 0x8664) {
+            throw 'GClient.exe is not an x64 PE image.'
+          }
+          Write-Host "Verified x64 GClient.exe PID-pinned CLI ($($bytes.Length) bytes)."
 
       - name: Build ENet protocol probe x64
         shell: pwsh
