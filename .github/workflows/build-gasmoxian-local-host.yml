@@ -406,6 +406,7 @@ jobs:
             required_sections = $required
             schema_version = 2
             ctr_tools_sha256 = $ctrToolsHash
+            gasmoxian_module_sha256 = $module.sha256.ToLowerInvariant()
             section_manifest = $sectionManifest
             module_memory = $moduleMemory
             host_binaries = $hostManifest
@@ -419,6 +420,13 @@ jobs:
               stack_guard = '0x00024000'
             }
           } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $package 'build-info.json') -Encoding UTF8
+
+          $profileDocument = Get-Content -LiteralPath 'tools/lrpg2_tracks/source_profiles.json' -Raw | ConvertFrom-Json
+          $targetProfiles = @($profileDocument.profiles | Where-Object { $_.profile_id -eq 'ctr-ntsc-u-newupdate' })
+          if ($targetProfiles.Count -ne 1 -or
+              $targetProfiles[0].target.gasmoxian_module_sha256 -ne $module.sha256.ToLowerInvariant()) {
+            throw 'source_profiles.json does not pin the GASMODSC.BIN SHA-256 from this launcher build.'
+          }
 
           $zipOut = Join-Path $env:RUNNER_TEMP 'CTR-Gasmoxian-Launcher-Windows-x64.zip'
           Compress-Archive -Path (Join-Path $package '*') -DestinationPath $zipOut -CompressionLevel Optimal -Force

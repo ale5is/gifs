@@ -47,25 +47,25 @@
 - Produces: schema version `1`; each track record has `track_id`, `display_name`, `bigfile_entry_index_0based` (LEV), `vrm_entry_index_0based` (LEV minus one), `game_level_id`, `mode` (`race` or `battle`), source `bigfile_paths`, `lev` and `vrm` objects (`size`, `sha256`, `base_size`, `base_sha256`, `package_path`), `mapping_status` (`inferred`, `runtime-confirmed`, or `rejected`), parser validation metadata, and `evidence`.
 - Source profile identifies NTSC-U `SCUS-94426`, clean BIN hash, patch hash, expected patched-source BIN hash, and the separate target profile (612 BIGFILE entries plus exact protected hashes for entries 608–611). It must not contain local absolute paths or proprietary asset bytes.
 
-- [ ] **Step 1: Write failing schema/profile tests**
+- [x] **Step 1: Write failing schema/profile tests**
 
 Test names: `test_source_profile_pins_ntsc_u_hashes`, `test_manifest_requires_exact_track_count_and_unique_slots`, `test_manifest_rejects_unknown_mapping_status`, `test_manifest_marks_slot_145_as_battle_not_race`.
 
-- [ ] **Step 2: Run the focused tests and verify they fail**
+- [x] **Step 2: Run the focused tests and verify they fail**
 
 Run: `python -m unittest discover -s launcher/tests -p 'test_lrpg2_track_importer.py' -v`
 Expected: FAIL because the schema/profile and test module do not yet exist.
 
-- [ ] **Step 3: Add the versioned JSON schema and source profile**
+- [x] **Step 3: Add the versioned JSON schema and source profile**
 
 Encode exactly 19 candidate records and the audited slot allowlist. Keep the candidate display-name mapping explicitly `inferred`; do not promote slot 145 based on naming/order alone.
 
-- [ ] **Step 4: Run the focused tests**
+- [x] **Step 4: Run the focused tests**
 
 Run: `python -m unittest discover -s launcher/tests -p 'test_lrpg2_track_importer.py' -v`
 Expected: PASS for valid profile/schema fixtures and rejection of malformed/duplicate records.
 
-- [ ] **Step 5: Commit the schema and tests**
+- [x] **Step 5: Commit the schema and tests**
 
 Stage only `tools/lrpg2_tracks/manifest.schema.json`, `tools/lrpg2_tracks/source_profiles.json`, `tools/lrpg2_tracks/tracks.manifest.json`, and `launcher/tests/test_lrpg2_track_importer.py`.
 
@@ -77,29 +77,29 @@ Stage only `tools/lrpg2_tracks/manifest.schema.json`, `tools/lrpg2_tracks/source
 
 **Interfaces:**
 - Produces `verify_source(bin_path: Path, patch_path: Path, profile: dict) -> SourceVerification`.
-- Produces `extract_source(source_bin: Path, patch_path: Path, work_dir: Path, tools: ToolPaths) -> ExtractedSource`.
-- CLI: `python tools/lrpg2_tracks/import_tracks.py verify --source-bin <path> --patch <path>` and `... extract --source-bin <path> --patch <path> --work-dir <new-empty-path> --bigtool <path> --dumpsxiso <path> --xdelta <path>`.
-- `ToolPaths` carries explicit executable paths; no implicit downloads, PATH mutation, or remote fetches.
+- Produces `extract_source(source_bin: Path, patch_path: Path, work_dir: Path, tools: ToolPaths, keep_patched_disc: bool = True) -> ExtractedSource`.
+- CLI: `python tools/lrpg2_tracks/import_tracks.py verify --source-bin <path> --patch <path>` and `... extract --source-bin <path> --patch <path> --work-dir <new-empty-path> --bigtool <path> --xdelta <path>`, plus either `--dumpsxiso <path>` or `--python <bundled-python-with-pydumpsxiso>`.
+- `ToolPaths` carries explicit executable paths; no implicit downloads, PATH mutation, or remote fetches. The bundled Python/pydumpsxiso backend is used when the launcher package lacks `dumpsxiso.exe`.
 
-- [ ] **Step 1: Add failing intake tests**
+- [x] **Step 1: Add failing intake tests**
 
 Test names: `test_verify_source_accepts_exact_profile`, `test_verify_source_rejects_wrong_bin_hash`, `test_verify_source_rejects_wrong_patch_hash`, `test_extract_refuses_nonempty_work_dir`, `test_extract_never_writes_to_source_bin`.
 
-- [ ] **Step 2: Run tests and verify they fail**
+- [x] **Step 2: Run tests and verify they fail**
 
 Run: `python -m unittest discover -s launcher/tests -p 'test_lrpg2_track_importer.py' -v`
 Expected: FAIL on missing intake functions.
 
-- [ ] **Step 3: Implement hash-first source verification and isolated extraction**
+- [x] **Step 3: Implement hash-first source verification and isolated extraction**
 
-Verify both source hashes before launching XDelta3. Apply the patch only to a new output file under the caller-provided empty work directory; verify the reconstructed BIN hash. Extract BIGFILE using the explicit `bigtool` path and confirm `bigfile/` plus `bigfile.txt` exist. Never modify the input BIN or patch.
+Verify both source hashes before launching XDelta3. Apply the patch only to a new output file under the caller-provided empty work directory; verify the reconstructed BIN hash. Extract with explicit `dumpsxiso` or bundled `pydumpsxiso`, then extract BIGFILE using the explicit `bigtool` path and confirm `bigfile/` plus `bigfile.txt` exist. Build mode may delete the reconstructed source BIN after successful extraction to reduce peak disk use; standalone extraction retains it by default. Never modify the input BIN or patch.
 
-- [ ] **Step 4: Run intake tests**
+- [x] **Step 4: Run intake tests**
 
 Run: `python -m unittest discover -s launcher/tests -p 'test_lrpg2_track_importer.py' -v`
 Expected: PASS, including unchanged source-file hashes after extraction.
 
-- [ ] **Step 5: Commit source intake**
+- [x] **Step 5: Commit source intake**
 
 Stage only `tools/lrpg2_tracks/import_tracks.py` and `launcher/tests/test_lrpg2_track_importer.py`.
 
@@ -116,25 +116,25 @@ Stage only `tools/lrpg2_tracks/import_tracks.py` and `launcher/tests/test_lrpg2_
 - Produces `verify_protected_entries(before: Path, after: Path, protected_indices: tuple[int, ...]) -> None`.
 - The allowlist is the 19 audited source slots only. Existing Gasmoxian appended entries 608–611 are protected and must not be repurposed.
 
-- [ ] **Step 1: Add failing pair/slot tests**
+- [x] **Step 1: Add failing pair/slot tests**
 
 Test names: `test_pair_requires_lev_and_vrm`, `test_pair_checks_size_and_sha256`, `test_pair_rejects_truncated_headers_and_invalid_offsets`, `test_replacement_rejects_duplicate_or_unapproved_slot`, `test_replacement_keeps_slot_145_in_battle_mode`, `test_replacement_preserves_lgp_entries_608_to_611`.
 
-- [ ] **Step 2: Run tests and verify they fail**
+- [x] **Step 2: Run tests and verify they fail**
 
 Run: `python -m unittest discover -s launcher/tests -p 'test_lrpg2_track_importer.py' -v`
 Expected: FAIL on missing validation/replacement behavior.
 
-- [ ] **Step 3: Implement structural validation and in-place replacement**
+- [x] **Step 3: Implement structural validation and in-place replacement**
 
-Validate file pairing, nonzero lengths, expected hashes, safe relative paths, and structural bounds before copying. Source BIGFILE paths are recorded and checked against the source image. The personalized target BIGFILE may have an unknown signature and generic `file_XXXX.bin` extraction names; in that case, replace by the manifest's explicit zero-based VRM/LEV indices, never by guessed path concatenation. Keep slot 145 tagged `mode: battle`, `game_level_id: 18`; do not expose it in the race selector. Snapshot all target entries before replacement and verify every non-target entry, especially protected entries 608–611, after the rebuilt BIGFILE is re-extracted.
+Validate file pairing, nonzero lengths, expected hashes, safe relative paths, and structural bounds before copying. LEV pointer target zero is permitted as valid base-relative data; only targets outside the level-data region are rejected. Source BIGFILE paths are recorded and checked against the source image. The personalized target BIGFILE may have an unknown signature and generic `file_XXXX.bin` extraction names; in that case, replace by the manifest's explicit zero-based VRM/LEV indices, never by guessed path concatenation. Keep slot 145 tagged `mode: battle`, `game_level_id: 18`; do not expose it in the race selector. Snapshot all target entries before replacement and verify every non-target entry, especially protected entries 608–611, after the rebuilt BIGFILE is re-extracted.
 
-- [ ] **Step 4: Run pair and slot tests**
+- [x] **Step 4: Run pair and slot tests**
 
 Run: `python -m unittest discover -s launcher/tests -p 'test_lrpg2_track_importer.py' -v`
 Expected: PASS, including unchanged bytes for protected entries and rejection of slot 145 without evidence.
 
-- [ ] **Step 5: Commit pair validation and replacement**
+- [x] **Step 5: Commit pair validation and replacement**
 
 Stage only the importer, schema, and focused tests.
 
@@ -146,30 +146,30 @@ Stage only the importer, schema, and focused tests.
 - Modify: `launcher/tests/test_lrpg2_track_importer.py`
 
 **Interfaces:**
-- Produces `build_image(source_bin: Path, patch_path: Path, target_bin: Path, track_assets: Path, output_dir: Path, tools: ToolPaths) -> PackageReport`.
-- Produces a local `manifest.json` with input hashes, tool versions, source slots, output hashes, protected-entry verification, and per-track mapping status.
-- CLI: `python tools/lrpg2_tracks/import_tracks.py build --source-bin <path> --patch <path> --target-bin <personalized-gasmoxian-bin> --assets <local-path> --output-dir <new-path> --bigtool <path> --xdelta <path> --dumpsxiso <path> --mkpsxiso <path>`.
+- Produces `build_image(source_bin: Path, patch_path: Path, target_bin: Path, output_dir: Path, tools: ToolPaths) -> PackageReport`; source assets are extracted internally from the verified source patch.
+- Produces a local `import-report.json` with input hashes, target module pin, replaced target entry indices, output BIN/CUE hashes, protected-entry verification, and per-track mapping status. It contains no absolute paths or timestamps.
+- CLI: `python tools/lrpg2_tracks/import_tracks.py build --source-bin <path> --patch <path> --target-bin <personalized-gasmoxian-bin> --output-dir <new-path> --bigtool <path> --xdelta <path> --mkpsxiso <path>`, plus either `--dumpsxiso <path>` or `--python <bundled-python-with-pydumpsxiso>`.
 
-- [ ] **Step 1: Add failing package-integrity tests**
+- [x] **Step 1: Add failing package-integrity tests**
 
 Test names: `test_build_refuses_existing_output`, `test_build_reextracts_and_verifies_bigfile`, `test_build_manifest_is_deterministic`, `test_build_reports_protected_lgp_entries`, `test_build_does_not_emit_proprietary_assets_to_repo`.
 
-- [ ] **Step 2: Run tests and verify they fail**
+- [x] **Step 2: Run tests and verify they fail**
 
 Run: `python -m unittest discover -s launcher/tests -p 'test_lrpg2_track_importer.py' -v`
 Expected: FAIL on missing build/report behavior.
 
-- [ ] **Step 3: Implement atomic package output and independent verification**
+- [x] **Step 3: Implement atomic package output and independent verification**
 
 Build only in a fresh staging directory. Extract the separate target BIN, verify its NTSC-U descriptor, 612-entry BIGFILE, and protected entries 608–611, then snapshot all 612 entries. Replace only the 38 approved VRM/LEV payload entries by explicit index, rebuild BIGFILE and the BIN/CUE, re-extract, and verify all 19 pair hashes plus byte identity of every non-target entry. Atomically publish the completed personalized image into a new output directory. Emit a deterministic manifest; exclude timestamps and machine-specific absolute paths from its content hash.
 
-- [ ] **Step 4: Run focused and existing regression tests**
+- [x] **Step 4: Run focused and existing regression tests**
 
 Run: `python -m unittest discover -s launcher/tests -p 'test_lrpg2_track_importer.py' -v`
 Run: `python -m unittest discover -s launcher/tests -p 'test_*.py' -v`
 Expected: PASS. If an existing test fails, report the exact failure and do not alter unrelated local work to make it pass.
 
-- [ ] **Step 5: Commit the package builder and documentation**
+- [x] **Step 5: Commit the package builder and documentation**
 
 Stage only `tools/lrpg2_tracks/import_tracks.py`, `tools/lrpg2_tracks/README.md`, `launcher/tests/test_lrpg2_track_importer.py`, and `tools/lrpg2_tracks/manifest.schema.json`.
 
@@ -184,7 +184,7 @@ Stage only `tools/lrpg2_tracks/import_tracks.py`, `tools/lrpg2_tracks/README.md`
 - Consumes: the locally built personalized image, DuckStation NTSC-U profile (8 MiB RAM, existing project CPU overclock), and actual screenshots/logs.
 - Produces: a per-slot evidence record for race level IDs 0–17 and a separate battle-mode evidence record for level ID 18/Nitro Court. Mapping statuses are promoted only with actual selector/load evidence.
 
-- [ ] **Step 1: Confirm the active DuckStation/GServer process ownership and paths**
+- [x] **Step 1: Confirm the active DuckStation/GServer process ownership and paths**
 
 Do not attach to, stop, or reconfigure any pre-existing process. If a session is already running, identify whether it is the exact CTR test session before interacting.
 
@@ -196,7 +196,7 @@ Use the personalized image and test race IDs 0–17 in DuckStation's Gasmoxian t
 
 Promote only runtime-proven mappings. Keep slot 145 classified as battle content and never advertise it as a race. Mark failed mappings `rejected`; keep untested entries `inferred`.
 
-- [ ] **Step 4: Verify the clean source BIN and existing LGP integration remain intact**
+- [x] **Step 4: Verify the clean source BIN and existing LGP integration remain intact**
 
 Compare the original BIN hash and protected BIGFILE entry hashes against the recorded baseline.
 
