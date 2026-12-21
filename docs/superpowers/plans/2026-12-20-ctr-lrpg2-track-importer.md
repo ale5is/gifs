@@ -200,9 +200,11 @@ Promote only runtime-proven mappings. Keep slot 145 classified as battle content
 
 Compare the original BIN hash and protected BIGFILE entry hashes against the recorded baseline.
 
-- [ ] **Step 5: Commit only the mapping report and metadata**
+- [x] **Step 5: Commit only the mapping report and metadata**
 
 Runtime result: no per-track selector or gameplay was reached. The 19-slot report therefore keeps every mapping `inferred`; see `docs/superpowers/reports/2026-12-20-ctr-lrpg2-runtime-slot-proof.md` and `docs/superpowers/reports/2026-12-21-ctr-lrpg2-duckstation-boot-diagnostic.md`. The newly confirmed PS1 queue-release race is handled as a separate prerequisite in `docs/superpowers/plans/2026-12-21-ctr-ps1-async-queue-release.md`; it does not change LRPG2 mapping metadata.
+
+The reports were committed locally in `55d1fb4`; no mapping metadata changed because no candidate was runtime-verified. Step 2 remains blocked, so the overall runtime-proof task is not complete.
 
 Stage the report and profile only. Do not commit screenshots containing proprietary game assets or any ROM/patch/extracted asset.
 
