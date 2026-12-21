@@ -411,6 +411,25 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("#ifdef USE_GASMOXIAN", source)
         self.assertIn("#define GASMOXIAN_MEMCARD_DIAG(value)", source)
 
+    def test_gasmoxian_timer_init_reports_each_root_counter_boundary(self):
+        source = (ROOT / "decompile/General/Timer/Timer_Init.c").read_text(encoding="utf-8")
+        ordered = (
+            ("EnterCriticalSection();", "timer critical section entered"),
+            ("0xB0070041", "timer critical-section marker"),
+            ("StopRCnt(DescRC+1);", "root counter stopped"),
+            ("0xB0070042", "root-counter stop marker"),
+            ("SetRCnt(DescRC+1,0xffff,0x2000);", "root counter configured"),
+            ("0xB0070043", "root-counter config marker"),
+            ("StartRCnt(DescRC+1);", "root counter started"),
+            ("0xB0070044", "root-counter start marker"),
+            ("ExitCriticalSection();", "timer critical section exited"),
+            ("0xB0070045", "timer init completion marker"),
+        )
+        positions = [source.index(token) for token, _ in ordered]
+        self.assertEqual(positions, sorted(positions), [label for _, label in ordered])
+        self.assertIn("#ifdef USE_GASMOXIAN", source)
+        self.assertIn("#define GASMOXIAN_TIMER_DIAG(value)", source)
+
     def test_gasmoxian_ps1_reads_are_chunked_and_completed_without_blocking(self):
         source = (ROOT / "decompile/General/LOAD/LOAD_A22_ReadFile.c").read_text(encoding="utf-8")
         self.assertIn("#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)", source)
