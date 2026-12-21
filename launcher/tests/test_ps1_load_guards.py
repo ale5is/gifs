@@ -439,6 +439,53 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("uVar2 = CdRead(sectorsToRead,buf,0x80);", source)
         self.assertNotIn("DECOMP_LOAD_ReadFileASyncCallback(CdlComplete);", source)
 
+    def test_vram_completion_keeps_queue_slot_until_two_frame_gate(self):
+        callback = (ROOT / "decompile/General/LOAD/LOAD_A21_ReadFileASyncCallback.c").read_text(encoding="utf-8")
+        vram_callback = (ROOT / "decompile/General/LOAD/LOAD_A19_VramFileCallback.c").read_text(encoding="utf-8")
+        queue_pump = (ROOT / "decompile/General/LOAD/LOAD_A37_NextQueuedFile.c").read_text(encoding="utf-8")
+
+        self.assertIn("sdata->frameWhenLoadingFinished = sdata->gGT->frameTimer_VsyncCallback;", vram_callback)
+        callback_start = callback.index("if(result == CdlComplete)")
+        callback_success = callback[callback_start:callback.index("// CdlDiskError", callback_start)]
+        callback_dispatch = callback_success.index("(*sdata->ReadFileAsyncCallbackFuncPtr)(lqs);")
+        release_guard = callback_success.index("if (sdata->frameWhenLoadingFinished == 0)")
+        guarded_release = callback_success.index("sdata->queueReady = 1;", release_guard)
+        self.assertRegex(
+            callback,
+            r"if\s*\(sdata->queueReady\s*!=\s*0\)\s*return;\s*"
+            r"sdata->queueReady\s*=\s*3;\s*#endif\s*CdReadCallback\(0\);\s*"
+            r"struct LoadQueueSlot\* lqs = &data\.currSlot;\s*int flags = lqs->flags & 1;\s*"
+            r"if\s*\(result\s*==\s*CdlComplete\)",
+        )
+        self.assertLess(callback_dispatch, release_guard)
+        self.assertLess(release_guard, guarded_release)
+        self.assertEqual(callback_success.count("sdata->queueReady = 1;"), 1)
+
+        frame_gate = queue_pump.index("frameWhenLoadingFinished != 0")
+        gate_if_start = queue_pump.rfind("if", 0, frame_gate)
+        gate_open = queue_pump.index("{", frame_gate)
+        depth = 0
+        gate_close = None
+        for position in range(gate_open, len(queue_pump)):
+            if queue_pump[position] == "{":
+                depth += 1
+            elif queue_pump[position] == "}":
+                depth -= 1
+                if depth == 0:
+                    gate_close = position
+                    break
+        self.assertIsNotNone(gate_close, "frame completion gate must have a balanced block")
+        gate_header = queue_pump[gate_if_start:gate_open]
+        gate_block = queue_pump[gate_open:gate_close]
+        self.assertIn("(2 < (unsigned int)(sdata->gGT->frameTimer_VsyncCallback - sdata->frameWhenLoadingFinished))", gate_header)
+        user_callback = gate_block.index("(*curr->callback.funcPtr)(curr);")
+        marker_clear = gate_block.index("sdata->frameWhenLoadingFinished = 0;", user_callback)
+        mempack_pop = gate_block.index("DECOMP_MEMPACK_PopState();", marker_clear)
+        queue_release = gate_block.index("sdata->queueReady = 1;", mempack_pop)
+        self.assertLess(user_callback, marker_clear)
+        self.assertLess(marker_clear, mempack_pop)
+        self.assertLess(mempack_pop, queue_release)
+
     def test_gasmoxian_ps1_howl_sector_chains_complete_asynchronously(self):
         source = (ROOT / "decompile/General/LOAD/LOAD_A27_HowlSectorChainStart.c").read_text(encoding="utf-8")
         self.assertIn("CdReadCallback(DECOMP_LOAD_HowlCallback);", source)

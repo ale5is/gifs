@@ -44,8 +44,11 @@ void DECOMP_LOAD_ReadFileASyncCallback(char result)
 			(*sdata->ReadFileAsyncCallbackFuncPtr)(lqs);
 		}
 	#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)
-			// Release the queue pump only after the complete file callback ran.
-			sdata->queueReady = 1;
+			// VRAM callbacks start a two-frame GPU-use window. Keep queueReady=3
+			// until LOAD_NextQueuedFile releases that window; otherwise the next
+			// slot overwrites currSlot before its frame gate and MEMPACK cleanup.
+			if (sdata->frameWhenLoadingFinished == 0)
+				sdata->queueReady = 1;
 	#endif
 	}
 	

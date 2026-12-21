@@ -35,8 +35,11 @@ if ($callbackCode -notmatch 'lqs->flags\s*>>\s*2') {
 if ($callbackCode -notmatch 'sdata->queueReady\s*=\s*2' -or $callbackCode -match 'CdRead\(') {
     throw 'A completed chunk must schedule its successor instead of issuing a re-entrant CdRead from the interrupt callback.'
 }
-if ($callbackCode -notmatch 'sdata->queueReady\s*=\s*1') {
-    throw 'A fully completed file must release the main queue pump after its callback finishes.'
+if ($callbackCode -notmatch 'if\s*\(sdata->frameWhenLoadingFinished\s*==\s*0\)\s*sdata->queueReady\s*=\s*1') {
+    throw 'A completed VRAM callback must keep the queue locked until the two-frame completion gate; callbacks without that gate may release it immediately.'
+}
+if ($callbackCode -notmatch 'if\s*\(sdata->queueReady\s*!=\s*0\)\s*return;\s*sdata->queueReady\s*=\s*3;\s*#endif\s*CdReadCallback\(0\);\s*struct LoadQueueSlot\* lqs = &data\.currSlot;\s*int flags = lqs->flags & 1;\s*if\s*\(result\s*==\s*CdlComplete\)' -or $callbackCode -notmatch '(?s)\(\*sdata->ReadFileAsyncCallbackFuncPtr\)\(lqs\);.*?if\s*\(sdata->frameWhenLoadingFinished\s*==\s*0\).*?sdata->queueReady\s*=\s*1') {
+    throw 'The async completion callback must enter the held state before dispatch and only release immediately when no frame gate was set.'
 }
 if ($callbackCode -notmatch 'if\s*\(sdata->queueReady\s*!=\s*0\)\s*return') {
     throw 'Late duplicate CD callbacks must not process a chunk after the queue pump has claimed it.'
@@ -55,6 +58,37 @@ if ($queueCode -notmatch 'sdata->queueReady\s*==\s*2' -or $queueCode -notmatch '
 }
 if ($queueCode -notmatch 'sdata->queueReady\s*==\s*1') {
     throw 'Only a fully completed file may advance the pending queue.'
+}
+$frameGateIndex = $queueCode.IndexOf('frameWhenLoadingFinished != 0')
+if ($frameGateIndex -lt 0) {
+    throw 'The queue pump must retain a frame-completion gate for VRAM uploads.'
+}
+$gateIfStart = $queueCode.LastIndexOf('if', $frameGateIndex)
+$gateOpen = $queueCode.IndexOf('{', $frameGateIndex)
+if ($gateIfStart -lt 0 -or $gateOpen -lt 0) {
+    throw 'The frame completion condition must own a block.'
+}
+$depth = 0
+$gateClose = -1
+for ($i = $gateOpen; $i -lt $queueCode.Length; $i++) {
+    if ($queueCode[$i] -eq '{') { $depth++ }
+    elseif ($queueCode[$i] -eq '}') {
+        $depth--
+        if ($depth -eq 0) { $gateClose = $i; break }
+    }
+}
+if ($gateClose -lt 0) {
+    throw 'The frame completion block must have balanced braces.'
+}
+$gateHeader = $queueCode.Substring($gateIfStart, $gateOpen - $gateIfStart)
+$gateBlock = $queueCode.Substring($gateOpen, $gateClose - $gateOpen + 1)
+$frameDeltaIndex = $gateHeader.IndexOf('(2 < (unsigned int)(sdata->gGT->frameTimer_VsyncCallback - sdata->frameWhenLoadingFinished))')
+$userCallbackIndex = $gateBlock.IndexOf('(*curr->callback.funcPtr)(curr);')
+$frameClearIndex = $gateBlock.IndexOf('sdata->frameWhenLoadingFinished = 0;')
+$mempackPopIndex = $gateBlock.IndexOf('DECOMP_MEMPACK_PopState();')
+$queueReleaseIndex = $gateBlock.IndexOf('sdata->queueReady = 1;')
+if ($frameDeltaIndex -lt 0 -or $userCallbackIndex -lt 0 -or $frameClearIndex -lt $userCallbackIndex -or $mempackPopIndex -lt $frameClearIndex -or $queueReleaseIndex -lt $mempackPopIndex) {
+    throw 'The two-frame gate must run the slot callback, clear the frame marker, release MEMPACK, then advance queueReady.'
 }
 if ($queueCode -notmatch 'DECOMP_LOAD_ReadFileASyncCallback\(CdlComplete\)') {
     throw 'The queue pump must dispatch a completed CD callback when DuckStation leaves it pending.'
