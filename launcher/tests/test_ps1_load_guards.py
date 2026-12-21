@@ -370,6 +370,32 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("bootPhase=0x%08X", client)
         self.assertNotIn("mainState=0x%08X", client)
 
+    def test_gasmoxian_memory_card_init_reports_each_blocking_boundary(self):
+        source = (ROOT / "decompile/General/MEMCARD/MEMCARD_InitCard.c").read_text(encoding="utf-8")
+        ordered = (
+            ("0xB0070030", "entry before critical section"),
+            ("EnterCriticalSection();", "critical section entered"),
+            ("0xB0070031", "critical section marker"),
+            ("OpenEvent(HwCARD, EvSpNEW, EvMdNOINTR, NULL);", "all card events opened"),
+            ("0xB0070032", "event-open marker"),
+            ("EnableEvent(sdata->HwCARD_EvSpNEW);", "all card events enabled"),
+            ("0xB0070033", "event-enable marker"),
+            ("ExitCriticalSection();", "critical section exited"),
+            ("0xB0070034", "critical-section completion marker"),
+            ("InitCARD(0);", "InitCARD returned"),
+            ("0xB0070035", "InitCARD marker"),
+            ("StartCARD();", "StartCARD returned"),
+            ("0xB0070036", "StartCARD marker"),
+            ("_bu_init();", "BIOS card library initialized"),
+            ("0xB0070037", "BIOS init marker"),
+            ("sdata->memcardStatusFlags = 1;", "card status published"),
+            ("0xB0070038", "function completion marker"),
+        )
+        positions = [source.index(token) for token, _ in ordered]
+        self.assertEqual(positions, sorted(positions), [label for _, label in ordered])
+        self.assertIn("#ifdef USE_GASMOXIAN", source)
+        self.assertIn("#define GASMOXIAN_MEMCARD_DIAG(value)", source)
+
     def test_gasmoxian_ps1_reads_are_chunked_and_completed_without_blocking(self):
         source = (ROOT / "decompile/General/LOAD/LOAD_A22_ReadFile.c").read_text(encoding="utf-8")
         self.assertIn("#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)", source)

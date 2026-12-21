@@ -11,6 +11,7 @@ on:
       - 'config.json'
       - 'rebuild_PS1/**'
       - 'decompile/General/MAIN/**'
+      - 'decompile/General/MEMCARD/**'
       - 'decompile/General/LOAD/**'
       - 'decompile/General/HOWL/**'
       - 'decompile/General/230/**'
