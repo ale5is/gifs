@@ -44,6 +44,38 @@ $sessionState = [ordered]@{
     startedAt = (Get-Date).ToString('o')
 }
 
+function Ensure-GasmoxianPrivateFirewallRule {
+    $ruleName = 'PavoGasmoxian-GServer-Private-UDP'
+    $rule = Get-NetFirewallRule -PolicyStore PersistentStore -Name $ruleName -ErrorAction SilentlyContinue
+    if ($rule) {
+        $application = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule
+        $portFilter = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule
+        $programMatches = $application.Program -and [string]::Equals([IO.Path]::GetFullPath([string]$application.Program), [IO.Path]::GetFullPath($serverExe), [StringComparison]::OrdinalIgnoreCase)
+        $portMatches = $portFilter.Protocol -eq 'UDP' -and [string]$portFilter.LocalPort -eq [string]$Port
+        if ($rule.Enabled -eq 'True' -and $rule.Direction -eq 'Inbound' -and $rule.Action -eq 'Allow' -and
+            $rule.Profile -eq 'Private' -and $programMatches -and $portMatches) {
+            Write-Host 'Regla de firewall privada ya configurada para este GServer y puerto.' -ForegroundColor Green
+            return
+        }
+        throw "Ya existe la regla $ruleName, pero su configuración no coincide; no se modificó por seguridad."
+    }
+
+    Add-Type -AssemblyName System.Windows.Forms
+    $message = "Windows necesita permitir conexiones LAN al servidor CTR Gasmoxian.`r`n`r`nPrograma: $serverExe`r`nProtocolo: UDP`r`nPuerto local: $Port`r`nPerfil: solo Privado`r`n`r`nSe creará una regla persistente limitada a este ejecutable y puerto. No habilita redes públicas ni cambia el router.`r`n`r`n¿Querés instalarla ahora? Windows solicitará permisos de administrador."
+    $answer = [System.Windows.Forms.MessageBox]::Show($message, 'Permitir CTR Gasmoxian en red privada', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
+    if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) {
+        Write-Warning 'No se instaló la regla de firewall. Windows puede volver a mostrar su aviso al iniciar GServer.'
+        return
+    }
+
+    $helper = Join-Path $root 'Install-GasmoxianFirewallRule.ps1'
+    if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { throw 'Falta Install-GasmoxianFirewallRule.ps1.' }
+    $arguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "{0}" -ProgramPath "{1}" -Port {2}' -f $helper, $serverExe, $Port
+    $installer = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $arguments -Verb RunAs -Wait -PassThru
+    if ($installer.ExitCode -ne 0) { throw "No se pudo instalar la regla de firewall (código $($installer.ExitCode)). GServer no se inició." }
+    Write-Host 'Regla persistente instalada: GServer, UDP, perfil Privado.' -ForegroundColor Green
+}
+
 function Save-SessionState {
     if (Test-Path -LiteralPath $stopFile) {
         throw 'Se solicitó detener la sesión durante el arranque.'
@@ -105,6 +137,7 @@ New-Item -ItemType Directory -Path $hostDirectory -Force | Out-Null
 Set-Content -LiteralPath $hostFile -Value @('127.0.0.1', [string]$Port) -Encoding Ascii
 
 try {
+    Ensure-GasmoxianPrivateFirewallRule
     Save-SessionState
     Write-Host "Iniciando servidor Gasmoxian local en UDP $Port ..." -ForegroundColor Cyan
     $serverProcess = Start-Process -FilePath $serverExe -ArgumentList @('-p', [string]$Port) -WorkingDirectory $root -PassThru

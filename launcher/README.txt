@@ -36,6 +36,10 @@ passes validation.
 PLAY configures DuckStation for CTR only, starts GServer, opens DuckStation with
 fastboot, waits for its shared-memory mapping and then starts GClient. GClient
 keeps its own PS1 boot/version gate. Select PRIVATE SERVER in the Gasmoxian menu.
+On first PLAY, the host offers an optional persistent Windows Firewall rule scoped
+to GServer.exe, the configured UDP port and the Private network profile only. It
+requires explicit confirmation and Windows UAC; declining leaves firewall settings
+unchanged and may allow Windows to show its normal app prompt.
 When GClient exits, the host closes DuckStation so an orphaned black window is
 not left behind.
 

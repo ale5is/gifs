@@ -52,6 +52,7 @@ jobs:
           & .\launcher\tests\test_duckstation_config.ps1
           & .\launcher\tests\test_mkpsxiso_toolchain.ps1
           & .\launcher\tests\test_local_host_order.ps1
+          & .\launcher\tests\test_gasmoxian_firewall_rule.ps1
           & .\launcher\tests\test_ps1_cd_read_callback.ps1
           & .\launcher\tests\test_gclient_early_attach.ps1
           & .\launcher\tests\test_ps1_intro_skip.ps1
@@ -134,6 +135,7 @@ jobs:
           Copy-Item (Join-Path $env:RUNNER_TEMP 'gasmoxian-build\GServer.exe') $package
           Copy-Item (Join-Path $env:RUNNER_TEMP 'gasmoxian-build\GClient.exe') $package
           Copy-Item 'mods/Windows/Gasmoxian/Network_PC/Start-LocalHost.ps1' $package
+          Copy-Item 'mods/Windows/Gasmoxian/Network_PC/Install-GasmoxianFirewallRule.ps1' $package
           Copy-Item 'mods/Windows/Gasmoxian/Network_PC/Stop-LocalHost.ps1' $package
           Copy-Item 'mods/Windows/Gasmoxian/Network_PC/Start-LocalHost.bat' $package
           Copy-Item 'mods/Windows/Gasmoxian/Network_PC/Stop-LocalHost.bat' $package
