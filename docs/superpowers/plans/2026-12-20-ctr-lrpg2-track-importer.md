@@ -192,7 +192,7 @@ Do not attach to, stop, or reconfigure any pre-existing process. If a session is
 
 Use the personalized image and test race IDs 0–17 in DuckStation's Gasmoxian track selector. Test ID 18 separately through the game's battle setup. Capture real screenshots and logs for selector text, level load, and gameplay; inspect screenshots for expected content and cross-check process/log evidence. Static parsing or a non-black frame is not a pass.
 
-- [ ] **Step 3: Record each result and update only supported mappings**
+- [x] **Step 3: Record each result and update only supported mappings**
 
 Promote only runtime-proven mappings. Keep slot 145 classified as battle content and never advertise it as a race. Mark failed mappings `rejected`; keep untested entries `inferred`.
 
@@ -201,6 +201,8 @@ Promote only runtime-proven mappings. Keep slot 145 classified as battle content
 Compare the original BIN hash and protected BIGFILE entry hashes against the recorded baseline.
 
 - [ ] **Step 5: Commit only the mapping report and metadata**
+
+Runtime result: no per-track selector or gameplay was reached. The 19-slot report therefore keeps every mapping `inferred`; see `docs/superpowers/reports/2026-12-20-ctr-lrpg2-runtime-slot-proof.md` and `docs/superpowers/reports/2026-12-21-ctr-lrpg2-duckstation-boot-diagnostic.md`. The newly confirmed PS1 queue-release race is handled as a separate prerequisite in `docs/superpowers/plans/2026-12-21-ctr-ps1-async-queue-release.md`; it does not change LRPG2 mapping metadata.
 
 Stage the report and profile only. Do not commit screenshots containing proprietary game assets or any ROM/patch/extracted asset.
 
