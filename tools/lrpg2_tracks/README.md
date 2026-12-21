@@ -40,7 +40,9 @@ Required inputs:
   mode-aware registry generated from both manifests. `source_profiles.json`
   pins the `GASMODSC.BIN` SHA-256 produced by the mode-aware CI build; the
   builder refuses target images carrying an older module.
-- XDelta3, dumpsxiso, CTR-tools `bigtool`, and mkpsxiso executables.
+- XDelta3, CTR-tools `bigtool`, and mkpsxiso executables. Disc extraction can
+  use either `dumpsxiso.exe` or the launcher's bundled Python plus its
+  `pydumpsxiso` extension.
 
 First verify and extract the source pairs:
 
@@ -54,7 +56,7 @@ python tools/lrpg2_tracks/import_tracks.py extract `
   --patch "<NEWUPDATE.xdelta>" `
   --work-dir "<new-empty-work-directory>" `
   --xdelta "<xdelta3.exe>" `
-  --dumpsxiso "<dumpsxiso.exe>" `
+  --python "<launcher-python.exe>" `
   --bigtool "<bigtool.exe>"
 ```
 
@@ -67,7 +69,7 @@ python tools/lrpg2_tracks/import_tracks.py build `
   --target-bin "<personalized-gasmoxian.bin>" `
   --output-dir "<new-output-directory>" `
   --xdelta "<xdelta3.exe>" `
-  --dumpsxiso "<dumpsxiso.exe>" `
+  --python "<launcher-python.exe>" `
   --bigtool "<bigtool.exe>" `
   --mkpsxiso "<mkpsxiso.exe>"
 ```

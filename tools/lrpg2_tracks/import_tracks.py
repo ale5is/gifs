@@ -32,9 +32,33 @@ EXPECTED_TIM_LAYOUT = (
 @dataclass(frozen=True)
 class ToolPaths:
     xdelta: Path
-    dumpsxiso: Path
+    dumpsxiso: Path | None
     bigtool: Path
     mkpsxiso: Path | None = None
+    python: Path | None = None
+
+
+def _run_dumpsxiso(image_path: Path, disc_root: Path, xml_path: Path, work_dir: Path, tools: ToolPaths) -> None:
+    """Extract a PS1 image with dumpsxiso.exe or the launcher's pydumpsxiso module."""
+    if tools.dumpsxiso is not None:
+        command = [str(tools.dumpsxiso), "-x", str(disc_root), "-s", str(xml_path), str(image_path)]
+    elif tools.python is not None:
+        command = [
+            str(tools.python),
+            "-c",
+            "import sys, pydumpsxiso; pydumpsxiso.run(sys.argv[1], sys.argv[2], sys.argv[3])",
+            str(image_path),
+            str(disc_root),
+            str(xml_path),
+        ]
+    else:
+        raise ValueError("disc extraction requires --dumpsxiso or --python with pydumpsxiso available")
+    subprocess.run(command, cwd=work_dir, check=True, capture_output=True, text=True)
+
+
+def _require_dumpsxiso_backend(tools: ToolPaths) -> None:
+    if tools.dumpsxiso is None and tools.python is None:
+        raise ValueError("disc extraction requires --dumpsxiso or --python with pydumpsxiso available")
 
 
 @dataclass(frozen=True)
@@ -273,6 +297,8 @@ def validate_lev_bytes(data: bytes) -> dict:
     if first_word & 0x80000000:
         raise ValueError("LEV uses an external pointer map; embedded maps are required")
     level_data_size = first_word & 0x7FFFFFFF
+    if level_data_size % 4:
+        raise ValueError("LEV pointer-map offset must be four-byte aligned")
     if level_data_size < 0x6C + (8 * 12):
         raise ValueError("LEV level-data section is too small for DriverSpawn records")
     pointer_map_offset = 4 + level_data_size
@@ -285,13 +311,24 @@ def validate_lev_bytes(data: bytes) -> dict:
     if pointer_map_end > len(data):
         raise ValueError("LEV pointer map extends beyond EOF")
     pointer_count = pointer_map_bytes // 4
+    pointer_slots: set[int] = set()
+    spawn_start = 0x6C
+    spawn_end_in_level = spawn_start + (8 * 12)
     for index in range(pointer_count):
-        pointer = struct.unpack_from("<I", data, pointer_map_offset + 4 + (index * 4))[0]
-        if pointer % 4 or pointer > level_data_size - 4:
-            raise ValueError(f"LEV pointer offset {pointer:#x} is unaligned or outside level data")
+        slot = struct.unpack_from("<I", data, pointer_map_offset + 4 + (index * 4))[0]
+        if slot % 4 or slot > level_data_size - 4:
+            raise ValueError(f"LEV pointer slot {slot:#x} is unaligned or outside level data")
+        if slot in pointer_slots:
+            raise ValueError(f"LEV pointer map contains duplicate slot {slot:#x}")
+        pointer_slots.add(slot)
+        if slot < spawn_end_in_level and slot + 4 > spawn_start:
+            raise ValueError(f"LEV pointer slot {slot:#x} overlaps DriverSpawn records")
+        target = struct.unpack_from("<I", data, 4 + slot)[0]
+        if target >= level_data_size:
+            raise ValueError(f"LEV pointer target {target:#x} is outside level data")
 
-    spawn_offset = 4 + 0x6C
-    spawn_end = spawn_offset + (8 * 12)
+    spawn_offset = 4 + spawn_start
+    spawn_end = 4 + spawn_end_in_level
     if spawn_end > 4 + level_data_size:
         raise ValueError("LEV DriverSpawn records extend beyond level data")
     spawn_positions = tuple(
@@ -339,11 +376,19 @@ def validate_vrm_bytes(data: bytes, expected_layout: list[dict] | None = None) -
         raise ValueError("VRM is too small to contain its two TIM pages")
     if len(data) < 8 or struct.unpack_from("<I", data, 0)[0] != 0x20:
         raise ValueError("VRM header size marker is invalid")
-    if struct.unpack_from("<I", data, 4)[0] != 0x00030014:
-        raise ValueError("VRM header format marker is invalid")
+    first_size_marker = struct.unpack_from("<I", data, 4)[0]
+    if first_size_marker != 0x00030014:
+        raise ValueError("VRM TIM1 length marker is invalid")
     first_page, first_end = _parse_tim_page(data, 8)
+    if first_size_marker != first_end - 8:
+        raise ValueError("VRM TIM1 length marker does not match its page size")
+    if first_end + 4 > len(data) or struct.unpack_from("<I", data, first_end)[0] != 0x00040014:
+        raise ValueError("VRM TIM2 length marker is invalid")
+    second_size_marker = struct.unpack_from("<I", data, first_end)[0]
     second_offset = first_end + 4
     second_page, second_end = _parse_tim_page(data, second_offset)
+    if second_size_marker != second_end - second_offset:
+        raise ValueError("VRM TIM2 length marker does not match its page size")
     pages = [first_page, second_page]
     layout = [{"width": page["width"], "height": page["height"], "bpp": page["bpp"]} for page in pages]
     if layout != list(EXPECTED_TIM_LAYOUT):
@@ -351,8 +396,8 @@ def validate_vrm_bytes(data: bytes, expected_layout: list[dict] | None = None) -
     if first_page["x"] != 512 or first_page["y"] != 0 or second_page["x"] != 512 or second_page["y"] != 256:
         raise ValueError("VRM TIM pages are not at the audited VRAM coordinates")
     trailing_bytes = len(data) - second_end
-    if trailing_bytes != 4:
-        raise ValueError(f"VRM must end with four trailing bytes, got {trailing_bytes}")
+    if trailing_bytes != 4 or struct.unpack_from("<I", data, second_end)[0] != 0:
+        raise ValueError("VRM must end with a zero terminator and EOF")
     if expected_layout is not None and layout != expected_layout:
         raise ValueError("VRM TIM layout does not match manifest parser metadata")
     return {"tim_count": 2, "tim_layout": layout, "trailing_bytes": trailing_bytes, "pages": pages}
@@ -639,6 +684,7 @@ def build_image(
         raise ValueError("mkpsxiso executable is required to build the output BIN/CUE")
     if not Path(tools.mkpsxiso).is_file():
         raise FileNotFoundError(f"mkpsxiso executable does not exist: {tools.mkpsxiso}")
+    _require_dumpsxiso_backend(tools)
 
     profile = load_profile() if profile is None else profile
     manifest = load_manifest() if manifest is None else validate_manifest(manifest, require_complete=False)
@@ -671,6 +717,7 @@ def build_image(
             tools,
             profile,
             manifest,
+            keep_patched_disc=False,
         )
         # The validated package pairs are the only source-side payloads needed
         # after extraction. Drop the large, reproducible intermediate images.
@@ -683,13 +730,7 @@ def build_image(
         target_work.mkdir()
         target_disc = target_work / "disc"
         target_xml = target_work / "disc.xml"
-        subprocess.run(
-            [str(tools.dumpsxiso), "-x", str(target_disc), "-s", str(target_xml), str(target_bin)],
-            cwd=target_work,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+        _run_dumpsxiso(target_bin, target_disc, target_xml, target_work, tools)
         if not target_xml.is_file() or not (target_disc / "SCUS_944.26").is_file():
             raise ValueError("target image is not a complete NTSC-U SCUS-94426 disc")
         target_module_hash = verify_gasmoxian_module(target_disc, profile["target"])
@@ -757,13 +798,7 @@ def build_image(
         verify_work.mkdir()
         verify_disc = verify_work / "disc"
         verify_xml = verify_work / "disc.xml"
-        subprocess.run(
-            [str(tools.dumpsxiso), "-x", str(verify_disc), "-s", str(verify_xml), str(output_bin)],
-            cwd=verify_work,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+        _run_dumpsxiso(output_bin, verify_disc, verify_xml, verify_work, tools)
         verify_bigfile = _find_bigfile(verify_disc)
         verify_bigtool = verify_work / "bigtool"
         verify_bigtool.mkdir()
@@ -865,7 +900,9 @@ def extract_source(
     tools: ToolPaths,
     profile: dict | None = None,
     manifest: dict | None = None,
+    keep_patched_disc: bool = True,
 ) -> ExtractedSource:
+    _require_dumpsxiso_backend(tools)
     work_dir = Path(work_dir)
     if work_dir.exists() and any(work_dir.iterdir()):
         raise FileExistsError(f"work directory must be new or empty; refusing non-empty directory: {work_dir}")
@@ -902,14 +939,10 @@ def extract_source(
 
     disc_root = work_dir / "source-disc"
     disc_xml = work_dir / "source-disc.xml"
-    subprocess.run(
-        [str(tools.dumpsxiso), "-x", str(disc_root), "-s", str(disc_xml), str(patched_disc_path)],
-        cwd=work_dir,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    _run_dumpsxiso(patched_disc_path, disc_root, disc_xml, work_dir, tools)
     source_bigfile = _find_bigfile(disc_root)
+    if not keep_patched_disc:
+        patched_disc_path.unlink(missing_ok=True)
 
     bigfile_root = work_dir / "source-bigtool"
     bigfile_root.mkdir()
@@ -966,7 +999,8 @@ def main(argv: list[str] | None = None) -> int:
     extract_parser.add_argument("--patch", required=True, type=Path)
     extract_parser.add_argument("--work-dir", required=True, type=Path)
     extract_parser.add_argument("--xdelta", required=True, type=Path)
-    extract_parser.add_argument("--dumpsxiso", required=True, type=Path)
+    extract_parser.add_argument("--dumpsxiso", type=Path)
+    extract_parser.add_argument("--python", type=Path, help="Python executable with the pydumpsxiso extension available")
     extract_parser.add_argument("--bigtool", required=True, type=Path)
     extract_parser.add_argument("--profile-id", default="ctr-ntsc-u-newupdate")
 
@@ -976,7 +1010,8 @@ def main(argv: list[str] | None = None) -> int:
     build_parser.add_argument("--target-bin", required=True, type=Path)
     build_parser.add_argument("--output-dir", required=True, type=Path)
     build_parser.add_argument("--xdelta", required=True, type=Path)
-    build_parser.add_argument("--dumpsxiso", required=True, type=Path)
+    build_parser.add_argument("--dumpsxiso", type=Path)
+    build_parser.add_argument("--python", type=Path, help="Python executable with the pydumpsxiso extension available")
     build_parser.add_argument("--bigtool", required=True, type=Path)
     build_parser.add_argument("--mkpsxiso", required=True, type=Path)
     build_parser.add_argument("--profile-id", default="ctr-ntsc-u-newupdate")
@@ -990,7 +1025,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         manifest = load_manifest()
         if args.command == "extract":
-            tools = ToolPaths(args.xdelta, args.dumpsxiso, args.bigtool)
+            tools = ToolPaths(args.xdelta, args.dumpsxiso, args.bigtool, python=args.python)
             result = extract_source(args.source_bin, args.patch, args.work_dir, tools, profile, manifest)
             summary = {
                 "patched_disc_sha256": sha256_file(result.patched_disc_path),
@@ -1001,7 +1036,7 @@ def main(argv: list[str] | None = None) -> int:
             }
             print(json.dumps(summary, indent=2))
             return 0
-        tools = ToolPaths(args.xdelta, args.dumpsxiso, args.bigtool, args.mkpsxiso)
+        tools = ToolPaths(args.xdelta, args.dumpsxiso, args.bigtool, args.mkpsxiso, args.python)
         result = build_image(
             args.source_bin,
             args.patch,

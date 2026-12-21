@@ -53,11 +53,13 @@ sys.path.insert(0, str(ROOT))
 
 
 def _make_lev_bytes(trailing=b""):
-    level_data_size = 0x6C + (8 * 12) + 4
+    level_data_size = 0x6C + (8 * 12)
     level_data = bytearray(level_data_size)
+    struct.pack_into("<I", level_data, 0, 0x81)
+    struct.pack_into("<I", level_data, 0x68, 0x85)
     for index in range(8):
         struct.pack_into("<hhh", level_data, 0x6C + (index * 12), index * 10, index * 20, index * 30)
-    pointer_map = struct.pack("<II", 4, 0x6C)
+    pointer_map = struct.pack("<III", 8, 0, 0x68)
     return struct.pack("<I", level_data_size) + bytes(level_data) + pointer_map + trailing
 
 
@@ -70,7 +72,7 @@ def _make_vrm_bytes(first_flags=2, first_width=384):
 
     first = tim_page(first_width, 256, 512, 0, first_flags)
     second = tim_page(512, 256, 512, 256)
-    return struct.pack("<II", 0x20, 0x00030014) + first + (b"\x00" * 4) + second + (b"\x00" * 4)
+    return struct.pack("<II", 0x20, len(first)) + first + struct.pack("<I", len(second)) + second + (b"\x00" * 4)
 
 
 def _fixture_track(lev_bytes=None, vrm_bytes=None):
@@ -189,6 +191,30 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
         importlib.invalidate_caches()
         return importlib.import_module("tools.lrpg2_tracks.import_tracks")
 
+    def test_pydumpsxiso_adapter_uses_launcher_python_without_external_executable(self):
+        importer = self.importer()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            image = root / "input.bin"
+            disc = root / "disc"
+            xml = root / "disc.xml"
+            python = root / "python.exe"
+            tools = importer.ToolPaths(Path("xdelta"), None, Path("bigtool"), python=python)
+            with mock.patch.object(importer.subprocess, "run") as run_mock:
+                importer._run_dumpsxiso(image, disc, xml, root, tools)
+            args = run_mock.call_args.args[0]
+            self.assertEqual(args[0], str(python))
+            self.assertEqual(args[1], "-c")
+            self.assertIn("pydumpsxiso.run(sys.argv[1], sys.argv[2], sys.argv[3])", args[2])
+            self.assertEqual(args[3:], [str(image), str(disc), str(xml)])
+            self.assertEqual(run_mock.call_args.kwargs["cwd"], root)
+
+    def test_dumpsxiso_adapter_requires_one_extraction_backend(self):
+        importer = self.importer()
+        tools = importer.ToolPaths(Path("xdelta"), None, Path("bigtool"))
+        with self.assertRaisesRegex(ValueError, "requires --dumpsxiso or --python"):
+            importer._run_dumpsxiso(Path("input.bin"), Path("disc"), Path("disc.xml"), Path.cwd(), tools)
+
     def test_safe_relative_path_accepts_manifest_paths_and_rejects_unsafe_paths(self):
         importer = self.importer()
         self.assertEqual(importer.safe_relative_path("levels/tracks/test/1P/data.lev").as_posix(), "levels/tracks/test/1P/data.lev")
@@ -225,7 +251,7 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
     def test_lev_validator_accepts_embedded_pointer_map_and_trailing_data(self):
         importer = self.importer()
         result = importer.validate_lev_bytes(_make_lev_bytes(b"TRAILING-DATA"))
-        self.assertEqual(result["pointer_map_entries"], 1)
+        self.assertEqual(result["pointer_map_entries"], 2)
         self.assertEqual(result["spawn_points"], 8)
         self.assertEqual(result["trailing_bytes"], len(b"TRAILING-DATA"))
 
@@ -246,14 +272,49 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "divisible by four"):
             importer.validate_lev_bytes(bytes(data))
 
-    def test_lev_validator_rejects_out_of_range_pointer_and_duplicate_spawns(self):
+    def test_lev_validator_rejects_misaligned_pointer_map_offset(self):
         importer = self.importer()
-        bad_pointer = bytearray(_make_lev_bytes())
-        level_data_size = struct.unpack_from("<I", bad_pointer, 0)[0]
+        data = bytearray(_make_lev_bytes())
+        struct.pack_into("<I", data, 0, struct.unpack_from("<I", data, 0)[0] + 1)
+        with self.assertRaisesRegex(ValueError, "pointer-map offset.*aligned"):
+            importer.validate_lev_bytes(bytes(data))
+
+    def test_lev_validator_rejects_duplicate_pointer_slots(self):
+        importer = self.importer()
+        data = bytearray(_make_lev_bytes())
+        level_data_size = struct.unpack_from("<I", data, 0)[0]
         pointer_map_offset = 4 + level_data_size
-        struct.pack_into("<I", bad_pointer, pointer_map_offset + 4, level_data_size)
-        with self.assertRaisesRegex(ValueError, "pointer offset"):
-            importer.validate_lev_bytes(bytes(bad_pointer))
+        struct.pack_into("<I", data, pointer_map_offset + 8, 0)
+        with self.assertRaisesRegex(ValueError, "duplicate slot"):
+            importer.validate_lev_bytes(bytes(data))
+
+    def test_lev_validator_accepts_zero_and_rejects_out_of_range_pointer_values(self):
+        importer = self.importer()
+        zero_target = bytearray(_make_lev_bytes())
+        struct.pack_into("<I", zero_target, 4, 0)
+        importer.validate_lev_bytes(bytes(zero_target))
+
+        out_of_range_target = bytearray(_make_lev_bytes())
+        level_data_size = struct.unpack_from("<I", out_of_range_target, 0)[0]
+        struct.pack_into("<I", out_of_range_target, 4, level_data_size)
+        with self.assertRaisesRegex(ValueError, "target.*outside"):
+            importer.validate_lev_bytes(bytes(out_of_range_target))
+
+    def test_lev_validator_allows_unaligned_pointer_targets(self):
+        importer = self.importer()
+        data = bytearray(_make_lev_bytes())
+        struct.pack_into("<I", data, 4, 0x81)
+        result = importer.validate_lev_bytes(bytes(data))
+        self.assertEqual(result["pointer_map_entries"], 2)
+
+    def test_lev_validator_rejects_pointer_slot_overlapping_driver_spawn(self):
+        importer = self.importer()
+        data = bytearray(_make_lev_bytes())
+        level_data_size = struct.unpack_from("<I", data, 0)[0]
+        pointer_map_offset = 4 + level_data_size
+        struct.pack_into("<I", data, pointer_map_offset + 8, 0x6C)
+        with self.assertRaisesRegex(ValueError, "overlaps DriverSpawn"):
+            importer.validate_lev_bytes(bytes(data))
 
         duplicate_spawn = bytearray(_make_lev_bytes())
         first = duplicate_spawn[4 + 0x6C:4 + 0x6C + 6]
@@ -275,12 +336,40 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
         importer = self.importer()
         with self.assertRaisesRegex(ValueError, "16bpp"):
             importer.validate_vrm_bytes(_make_vrm_bytes(first_flags=1))
-        with self.assertRaisesRegex(ValueError, "TIM layout mismatch"):
-            importer.validate_vrm_bytes(_make_vrm_bytes(first_width=400))
+        wrong_expected_layout = [
+            {"width": 400, "height": 256, "bpp": 16},
+            {"width": 512, "height": 256, "bpp": 16},
+        ]
+        with self.assertRaisesRegex(ValueError, "manifest parser metadata"):
+            importer.validate_vrm_bytes(_make_vrm_bytes(), expected_layout=wrong_expected_layout)
         bad_block = bytearray(_make_vrm_bytes())
         struct.pack_into("<I", bad_block, 16, 1)
         with self.assertRaisesRegex(ValueError, "TIM block size"):
             importer.validate_vrm_bytes(bytes(bad_block))
+
+    def test_vrm_validator_rejects_invalid_tim1_and_tim2_length_markers(self):
+        importer = self.importer()
+        bad_tim1_marker = bytearray(_make_vrm_bytes())
+        struct.pack_into("<I", bad_tim1_marker, 4, 0x00030015)
+        with self.assertRaisesRegex(ValueError, "TIM1 length marker"):
+            importer.validate_vrm_bytes(bytes(bad_tim1_marker))
+
+        bad_tim2_marker = bytearray(_make_vrm_bytes())
+        first_end = 8 + struct.unpack_from("<I", bad_tim2_marker, 4)[0]
+        struct.pack_into("<I", bad_tim2_marker, first_end, 0x00040015)
+        with self.assertRaisesRegex(ValueError, "TIM2 length marker"):
+            importer.validate_vrm_bytes(bytes(bad_tim2_marker))
+
+    def test_vrm_validator_requires_zero_terminator_and_exact_eof(self):
+        importer = self.importer()
+        bad_terminator = bytearray(_make_vrm_bytes())
+        struct.pack_into("<I", bad_terminator, len(bad_terminator) - 4, 1)
+        with self.assertRaisesRegex(ValueError, "zero terminator and EOF"):
+            importer.validate_vrm_bytes(bytes(bad_terminator))
+
+        with_trailing_data = _make_vrm_bytes() + b"extra"
+        with self.assertRaisesRegex(ValueError, "zero terminator and EOF"):
+            importer.validate_vrm_bytes(with_trailing_data)
 
     def test_validate_track_pair_checks_size_hash_and_structure(self):
         importer = self.importer()
@@ -341,6 +430,15 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
             self.assertEqual(len(result.bigfile_entries), 2)
             self.assertTrue((result.assets_root / track["lev"]["package_path"]).is_file())
             self.assertTrue((result.assets_root / track["vrm"]["package_path"]).is_file())
+            self.assertTrue(result.patched_disc_path.is_file())
+
+            compact_work = root / "compact-work"
+            compact_tools = importer.ToolPaths(Path("fake-xdelta"), Path("fake-dumpsxiso"), Path("fake-bigtool"))
+            with mock.patch.object(importer.subprocess, "run", side_effect=_fake_extract_tool_runner(track, lev_bytes, vrm_bytes, patched_bytes)):
+                compact_result = importer.extract_source(
+                    source_bin, patch, compact_work, compact_tools, profile, manifest, keep_patched_disc=False
+                )
+            self.assertFalse(compact_result.patched_disc_path.exists())
 
     def test_extract_source_rejects_wrong_source_path_and_entry_count(self):
         importer = self.importer()
@@ -505,8 +603,13 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
     def test_source_profile_pins_the_mode_aware_module(self):
         importer = self.importer()
         module_hash = importer.load_profile()["target"]["gasmoxian_module_sha256"]
-        self.assertIsInstance(module_hash, str)
-        self.assertRegex(module_hash, r"^[A-Fa-f0-9]{64}$")
+        self.assertEqual(module_hash, "2219acfc9735e0212f21febf20e1f1bb777aa892ffcc48d93cea3f0399d48470")
+
+    def test_ci_build_info_checks_the_pinned_gasmoxian_module_hash(self):
+        workflow = (ROOT / ".github" / "workflows" / "build-gasmoxian-local-host.yml").read_text(encoding="utf-8")
+        self.assertIn("gasmoxian_module_sha256 = $module.sha256.ToLowerInvariant()", workflow)
+        self.assertIn("$targetProfiles[0].target.gasmoxian_module_sha256", workflow)
+        self.assertIn("$module.sha256.ToLowerInvariant()", workflow)
 
     def test_build_refuses_to_use_a_target_until_mode_aware_module_hash_is_pinned(self):
         importer = self.importer()
