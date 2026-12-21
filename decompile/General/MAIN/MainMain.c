@@ -721,6 +721,7 @@ void StateZero()
 		GASMOXIAN_BOOT_DIAG(0xB0070002);
 		void octr_entryHook();
 		octr_entryHook();
+			GASMOXIAN_MAIN_DIAG(0xB0070010);
 	}
 	else
 	{
@@ -795,6 +796,9 @@ void StateZero()
 	DECOMP_GAMEPAD_Init(gGS);
 	VSync(0);
 	DECOMP_GAMEPAD_GetNumConnected(gGS);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_MAIN_DIAG(0xB0070011);
+#endif
 
 #ifndef REBUILD_PC
 #define BIGPATH rdata.s_PathTo_Bigfile
@@ -804,6 +808,9 @@ void StateZero()
 
 	// Get CD Position fo BIGFILE
 	sdata->ptrBigfile1 = DECOMP_LOAD_ReadDirectory(BIGPATH);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_MAIN_DIAG(0xB0070012);
+#endif
 
 	// Defrag to save heap space,
 	// required because MEMPACK_Init moves heap
@@ -824,9 +831,15 @@ void StateZero()
 	// English=1
 	// PAL SCES02105 calls it multiple times
 	DECOMP_LOAD_LangFile(sdata->ptrBigfile1, 1);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_MAIN_DIAG(0xB0070013);
+#endif
 
 	
 	DECOMP_GAMEPROG_NewGame_OnBoot();
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_MAIN_DIAG(0xB0070014);
+#endif
 	gGT->overlayIndex_null_notUsed = 0;
 	#endif
 
@@ -845,6 +858,9 @@ void StateZero()
 	InitGeom();
 	SetGeomOffset(0x100, 0x78);	// width/2, height/2
 	SetGeomScreen(0x140);		// "distance" to screen, alters FOV
+	#ifdef USE_GASMOXIAN
+	GASMOXIAN_MAIN_DIAG(0xB0070015);
+	#endif
 
 #ifndef REBUILD_PS1
 	RenderBucket_InitDepthGTE();
@@ -861,6 +877,9 @@ void StateZero()
 	PutDispEnv(&gGT->db[1].dispEnv);
 	PutDrawEnv(&gGT->db[1].drawEnv);
 	DrawSync(0);
+	#ifdef USE_GASMOXIAN
+	GASMOXIAN_MAIN_DIAG(0xB0070016);
+	#endif
 
 	#if !defined(FastBoot) && !defined(USE_GASMOXIAN)
 	#ifndef REBUILD_PC
@@ -872,6 +891,9 @@ void StateZero()
 
 	// \SOUNDS\KART.HWL;1
 	DECOMP_howl_InitGlobals(data.kartHwlPath);
+	#ifdef USE_GASMOXIAN
+	GASMOXIAN_MAIN_DIAG(0xB0070017);
+	#endif
 
 	VSyncCallback(DECOMP_MainDrawCb_Vsync);
 
@@ -895,6 +917,9 @@ void StateZero()
 	#endif
 
 	DECOMP_DecalGlobal_Clear(gGT);
+	#ifdef USE_GASMOXIAN
+	GASMOXIAN_MAIN_DIAG(0xB0070018);
+	#endif
 
 	// This loads UI textures (shared.vrm)
 	// This includes traffic lights, font, and more
@@ -903,6 +928,9 @@ void StateZero()
 	// sdata->ptrBigfile1 is the Pointer to "cd position of bigfile"
 	// Add a bookmark before loading (param_3 is 0 in the call)
 	DECOMP_LOAD_VramFile(sdata->ptrBigfile1, 0x102, 0, &vramSize, 0xffffffff);
+	#ifdef USE_GASMOXIAN
+	GASMOXIAN_MAIN_DIAG(0xB0070019);
+	#endif
 
 	sdata->mainGameState = 3;
 

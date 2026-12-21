@@ -1932,17 +1932,17 @@ int main(int argc, char* argv[])
 	{
 		unsigned int bootMarker = bootDiag[0];
 		unsigned int moduleBytes = bootDiag[1];
-		unsigned int mainState = bootDiag[2];
+		unsigned int bootPhase = bootDiag[2];
 		unsigned int driverState = bootDiag[3];
 		if ((bootMarker != lastBootDiag[0]) || (moduleBytes != lastBootDiag[1]) ||
-			(mainState != lastBootDiag[2]) || (driverState != lastBootDiag[3]))
+			(bootPhase != lastBootDiag[2]) || (driverState != lastBootDiag[3]))
 		{
-			printf("\nPS1 boot marker=0x%08X, moduleBytes=%u, mainState=0x%08X, driver=0x%08X\n",
-				bootMarker, moduleBytes, mainState, driverState);
+			printf("\nPS1 boot marker=0x%08X, moduleBytes=%u, bootPhase=0x%08X, driver=0x%08X\n",
+				bootMarker, moduleBytes, bootPhase, driverState);
 			fflush(stdout);
 			lastBootDiag[0] = bootMarker;
 			lastBootDiag[1] = moduleBytes;
-			lastBootDiag[2] = mainState;
+			lastBootDiag[2] = bootPhase;
 			lastBootDiag[3] = driverState;
 		}
 
@@ -2016,7 +2016,7 @@ void FrameStall()
 			{
 				volatile unsigned int* bootDiag = (volatile unsigned int*)(pBuf + 0xC3F0);
 				printf(
-					"Client: waiting for PS1 module; boot=0x%08X size=%u mainState=0x%08X version=%u state=%u\n",
+					"Client: waiting for PS1 module; boot=0x%08X size=%u bootPhase=0x%08X version=%u state=%u\n",
 					bootDiag[0], bootDiag[1], bootDiag[2], octr->ver_psx, octr->CurrState
 				);
 				fflush(stdout);

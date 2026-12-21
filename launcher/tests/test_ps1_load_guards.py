@@ -340,6 +340,28 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("((u_int)sdata->XA_State & 0xFF) << 16", loader)
         self.assertIn("((u_int)(u_char)sdata->queueLength & 0xFF) << 8", loader)
 
+    def test_gasmoxian_statezero_reports_each_boot_phase_to_gclient(self):
+        main = (ROOT / "decompile/General/MAIN/MainMain.c").read_text(encoding="utf-8")
+        client = (ROOT / "mods/Windows/Gasmoxian/Network_PC/GClient/GASMOX_CLIENT.cpp").read_text(encoding="utf-8")
+        state_zero = main.split("void StateZero()", 1)[1]
+        markers = (
+            "0xB0070010",  # external module hook completed
+            "0xB0070011",  # memory card and gamepad initialized
+            "0xB0070012",  # BIGFILE directory opened
+            "0xB0070013",  # language data loaded
+            "0xB0070014",  # new-game profile initialized
+            "0xB0070015",  # GTE and projection initialized
+            "0xB0070016",  # display environments installed
+            "0xB0070017",  # HOWL globals initialized
+            "0xB0070018",  # shared VRAM cleared
+            "0xB0070019",  # shared VRM loaded
+        )
+        positions = [state_zero.index(marker) for marker in markers]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("GASMOXIAN_MAIN_DIAG(0x10000001)", main)
+        self.assertIn("bootPhase=0x%08X", client)
+        self.assertNotIn("mainState=0x%08X", client)
+
     def test_gasmoxian_ps1_reads_are_chunked_and_completed_without_blocking(self):
         source = (ROOT / "decompile/General/LOAD/LOAD_A22_ReadFile.c").read_text(encoding="utf-8")
         self.assertIn("#if defined(REBUILD_PS1) && defined(USE_GASMOXIAN)", source)
