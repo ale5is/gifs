@@ -603,7 +603,7 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
     def test_source_profile_pins_the_mode_aware_module(self):
         importer = self.importer()
         module_hash = importer.load_profile()["target"]["gasmoxian_module_sha256"]
-        self.assertEqual(module_hash, "2219acfc9735e0212f21febf20e1f1bb777aa892ffcc48d93cea3f0399d48470")
+        self.assertEqual(module_hash, "ff3bd1b454a1b731d1dde2e301187e619fa71671530b7251ea13f4b8c3b1ce2c")
 
     def test_ci_build_info_checks_the_pinned_gasmoxian_module_hash(self):
         workflow = (ROOT / ".github" / "workflows" / "build-gasmoxian-local-host.yml").read_text(encoding="utf-8")
