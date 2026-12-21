@@ -611,6 +611,10 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
         self.assertIn("$targetProfiles[0].target.gasmoxian_module_sha256", workflow)
         self.assertIn("$module.sha256.ToLowerInvariant()", workflow)
 
+    def test_ps1_ci_build_pins_date_and_time_macros_for_reproducibility(self):
+        workflow = (ROOT / ".github" / "workflows" / "build-gasmoxian-local-host.yml").read_text(encoding="utf-8")
+        self.assertIn("export SOURCE_DATE_EPOCH=1797811200", workflow)
+
     def test_build_refuses_to_use_a_target_until_mode_aware_module_hash_is_pinned(self):
         importer = self.importer()
         with tempfile.TemporaryDirectory() as temporary:

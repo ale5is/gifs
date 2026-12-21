@@ -193,6 +193,9 @@ jobs:
           FORMAT: elf32-tradlittlemips
         run: |
           set -euo pipefail
+          # Gasmoxian menu code embeds __DATE__ and __TIME__; pin them so
+          # repeated builds of the same source produce identical PS1 sections.
+          export SOURCE_DATE_EPOCH=1797811200
           mkdir -p ../mods/Levels/PS1_TrackROM/src/tracks
           # Track binaries are not redistributed in the repository. Empty placeholders
           # satisfy the compile-list parser; binary inputs are skipped during C/ASM compilation.
