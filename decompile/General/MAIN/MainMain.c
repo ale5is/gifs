@@ -740,11 +740,17 @@ void StateZero()
 #endif
 
 	SetDispMask(1);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_MAIN_DIAG(0xB007001A);
+#endif
 
 	SetDefDrawEnv(&gGT->db[0].drawEnv, 0, 0, 0x200, 0xd8);
 	SetDefDrawEnv(&gGT->db[1].drawEnv, 0, 0x128, 0x200, 0xd8);
 	SetDefDispEnv(&gGT->db[0].dispEnv, 0, 0x128, 0x200, 0xd8);
 	SetDefDispEnv(&gGT->db[1].dispEnv, 0, 0, 0x200, 0xd8);
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_MAIN_DIAG(0xB007001B);
+#endif
 
 	gGT->db[0].dispEnv.screen.x = 0;
 	gGT->db[0].dispEnv.screen.y = 0xc;
@@ -765,6 +771,9 @@ void StateZero()
 	gGT->db[1].drawEnv.r0 = 0;
 	gGT->db[1].drawEnv.g0 = 0;
 	gGT->db[1].drawEnv.b0 = 0;
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_MAIN_DIAG(0xB007001C);
+#endif
 
 	// default number of lives in battle
 	// this is left over from prototypes, useless in retail
@@ -785,11 +794,17 @@ void StateZero()
 	gGT->trafficLightsTimer = 0xfffffc40;
 
 	DECOMP_Timer_Init();
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_MAIN_DIAG(0xB007001D);
+#endif
 
 	// set callback and save callback
 	EnterCriticalSection();
 	sdata->MainDrawCb_DrawSyncPtr = DrawSyncCallback(&DECOMP_MainDrawCb_DrawSync);
 	ExitCriticalSection();
+#ifdef USE_GASMOXIAN
+	GASMOXIAN_MAIN_DIAG(0xB007001E);
+#endif
 
 	DECOMP_MEMCARD_InitCard();
 	VSync(0);

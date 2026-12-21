@@ -346,6 +346,11 @@ class Ps1LoadGuardTests(unittest.TestCase):
         state_zero = main.split("void StateZero()", 1)[1]
         markers = (
             "0xB0070010",  # external module hook completed
+            "0xB007001A",  # display mask enabled
+            "0xB007001B",  # draw and display environments configured
+            "0xB007001C",  # screen rectangles and draw backgrounds configured
+            "0xB007001D",  # gameplay defaults and timer initialized
+            "0xB007001E",  # draw-sync callback installed
             "0xB0070011",  # memory card and gamepad initialized
             "0xB0070012",  # BIGFILE directory opened
             "0xB0070013",  # language data loaded
