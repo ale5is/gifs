@@ -351,6 +351,9 @@ class Ps1LoadGuardTests(unittest.TestCase):
             "0xB007001C",  # screen rectangles and draw backgrounds configured
             "0xB007001D",  # gameplay defaults and timer initialized
             "0xB007001E",  # draw-sync callback installed
+            "0xB0070020",  # memory card initialization returned
+            "0xB0070021",  # gamepad initialization returned
+            "0xB0070022",  # connected gamepad count queried
             "0xB0070011",  # memory card and gamepad initialized
             "0xB0070012",  # BIGFILE directory opened
             "0xB0070013",  # language data loaded
