@@ -31,13 +31,37 @@ void DECOMP_MEMCARD_InitCard(void)
     GASMOXIAN_MEMCARD_DIAG(0xB0070032);
     #endif
     EnableEvent(sdata->SwCARD_EvSpIOE);
+    #ifdef USE_GASMOXIAN
+    GASMOXIAN_MEMCARD_DIAG(0xB0070039);
+    #endif
     EnableEvent(sdata->SwCARD_EvSpERROR);
+    #ifdef USE_GASMOXIAN
+    GASMOXIAN_MEMCARD_DIAG(0xB007003A);
+    #endif
     EnableEvent(sdata->SwCARD_EvSpTIMOUT);
+    #ifdef USE_GASMOXIAN
+    GASMOXIAN_MEMCARD_DIAG(0xB007003B);
+    #endif
     EnableEvent(sdata->SwCARD_EvSpNEW);
+    #ifdef USE_GASMOXIAN
+    GASMOXIAN_MEMCARD_DIAG(0xB007003C);
+    #endif
     EnableEvent(sdata->HwCARD_EvSpIOE);
+    #ifdef USE_GASMOXIAN
+    GASMOXIAN_MEMCARD_DIAG(0xB007003D);
+    #endif
     EnableEvent(sdata->HwCARD_EvSpERROR);
+    #ifdef USE_GASMOXIAN
+    GASMOXIAN_MEMCARD_DIAG(0xB007003E);
+    #endif
     EnableEvent(sdata->HwCARD_EvSpTIMOUT);
+    #ifdef USE_GASMOXIAN
+    GASMOXIAN_MEMCARD_DIAG(0xB007003F);
+    #endif
     EnableEvent(sdata->HwCARD_EvSpNEW);
+    #ifdef USE_GASMOXIAN
+    GASMOXIAN_MEMCARD_DIAG(0xB0070040);
+    #endif
     #ifdef USE_GASMOXIAN
     GASMOXIAN_MEMCARD_DIAG(0xB0070033);
     #endif
