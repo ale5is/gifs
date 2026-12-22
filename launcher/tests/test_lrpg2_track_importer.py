@@ -720,6 +720,17 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
                 )
             self.assertFalse(output.exists())
 
+    def test_resolve_build_work_root_keeps_staging_short_and_on_output_volume(self):
+        importer = self.importer()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / "a" / "very" / "long" / "launcher" / "build" / "lrpg2-output"
+            short_work = root / "lrpg2-work"
+            resolved = importer.resolve_build_work_root(output, short_work)
+            self.assertEqual(resolved, short_work.resolve())
+            self.assertTrue(resolved.is_dir())
+            self.assertLess(len(str(resolved)), len(str(output.parent)))
+
     def test_build_image_refuses_existing_output_directory_before_running_tools(self):
         importer = self.importer()
         with tempfile.TemporaryDirectory() as temporary:

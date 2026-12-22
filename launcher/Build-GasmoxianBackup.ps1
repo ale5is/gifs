@@ -883,19 +883,35 @@ try {
     }
     $intermediateOutputHash = (Get-FileHash -LiteralPath $builtBin -Algorithm SHA256).Hash.ToUpperInvariant()
     Write-Log 'Importando los 19 pares LRPG2 sobre la imagen Gasmoxian+LGP ya verificada…'
-    $lrpg2ImportExit = Invoke-PythonLogged -PythonExe $pythonExe -Arguments @(
-        $lrpg2Importer,
-        'build',
-        '--source-bin', $binPath,
-        '--patch', $lrpg2PatchPath,
-        '--target-bin', $builtBin,
-        '--output-dir', $lrpg2OutputDirectory,
-        '--xdelta', $officialPatch.Xdelta,
-        '--python', $pythonExe,
-        '--source-bigtool', $sourceBigtoolPath,
-        '--bigtool', $bigtoolPath,
-        '--mkpsxiso', $mkpsxisoExe
-    )
+    $outputDrive = [IO.Path]::GetPathRoot($lrpg2OutputDirectory)
+    $workBase = [string]$env:TEMP
+    if ([IO.Path]::GetPathRoot($workBase) -ne $outputDrive) { $workBase = [string]$env:LOCALAPPDATA }
+    if ([IO.Path]::GetPathRoot($workBase) -ne $outputDrive) {
+        throw 'No existe una carpeta temporal corta en el mismo volumen que el output LRPG2.'
+    }
+    $lrpg2WorkRoot = Join-Path $workBase ('lrpg2-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $lrpg2WorkRoot | Out-Null
+    try {
+        $lrpg2ImportExit = Invoke-PythonLogged -PythonExe $pythonExe -Arguments @(
+            $lrpg2Importer,
+            'build',
+            '--source-bin', $binPath,
+            '--patch', $lrpg2PatchPath,
+            '--target-bin', $builtBin,
+            '--output-dir', $lrpg2OutputDirectory,
+            '--work-root', $lrpg2WorkRoot,
+            '--xdelta', $officialPatch.Xdelta,
+            '--python', $pythonExe,
+            '--source-bigtool', $sourceBigtoolPath,
+            '--bigtool', $bigtoolPath,
+            '--mkpsxiso', $mkpsxisoExe
+        )
+    }
+    finally {
+        if (Test-Path -LiteralPath $lrpg2WorkRoot) {
+            Remove-Item -LiteralPath $lrpg2WorkRoot -Recurse -Force
+        }
+    }
     if ($lrpg2ImportExit -ne 0) { throw "La segunda etapa LRPG2 falló (código $lrpg2ImportExit); no se publicará la imagen LGP-only." }
 
     $lrpg2ImportReportPath = Join-Path $lrpg2OutputDirectory 'import-report.json'

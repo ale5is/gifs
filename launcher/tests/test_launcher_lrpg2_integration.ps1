@@ -72,6 +72,10 @@ foreach ($required in @(
     '$sourceBigtoolFrameworkPath',
     '$sourceBigtoolFrameworkHash',
     '$lrpg2ImportReport.source_bigtool_framework_sha256',
+    '--work-root',
+    '$lrpg2WorkRoot',
+    '$lrpg2WorkRoot = Join-Path $workBase',
+    "[guid]::NewGuid().ToString('N')",
     '$targetBigtoolHash = (Get-FileHash -LiteralPath $bigtoolPath',
     '$lrpg2ImportReport.source_bigtool_sha256',
     '$lrpg2ImportReport.target_bigtool_sha256',
@@ -112,6 +116,10 @@ if ($cleanupIndex -lt 0 -or $cleanupIndex -gt $importIndex -or
     -not $builder.Contains("(Join-Path `$buildDirectory 'ctr-u')") -or
     -not $builder.Contains('$rebuiltDiscDirectory')) {
     throw 'The builder must release verified extraction trees and the official-patch intermediate before LRPG2 creates its own work trees.'
+}
+if (-not $builder.Contains('Remove-Item -LiteralPath $lrpg2WorkRoot -Recurse -Force') -or
+    -not $builder.Contains('[IO.Path]::GetPathRoot($lrpg2OutputDirectory)')) {
+    throw 'The builder must stage LRPG2 under a short, same-volume temporary root to avoid MAX_PATH failures.'
 }
 
 foreach ($required in @(

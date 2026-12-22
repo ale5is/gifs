@@ -592,6 +592,17 @@ def verify_source_bigtool_bundle(source_bigtool: Path, source_profile: dict) -> 
     return actual_executable or "", actual_framework
 
 
+def resolve_build_work_root(output_dir: Path, work_root: Path | None) -> Path:
+    """Choose a short staging root on the same filesystem as the published output."""
+    output_dir = Path(output_dir).resolve()
+    output_dir.parent.mkdir(parents=True, exist_ok=True)
+    root = output_dir.parent if work_root is None else Path(work_root).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    if os.stat(root).st_dev != os.stat(output_dir.parent).st_dev:
+        raise ValueError("LRPG2 work root must be on the same filesystem as the output directory")
+    return root
+
+
 def replace_track_slots(
     target_root: Path,
     manifest: dict,
@@ -703,6 +714,7 @@ def build_image(
     tools: ToolPaths,
     profile: dict | None = None,
     manifest: dict | None = None,
+    work_root: Path | None = None,
 ) -> dict:
     """Build and independently verify a new Gasmoxian BIN/CUE with in-place track replacements."""
     source_bin = Path(source_bin).resolve()
@@ -754,8 +766,8 @@ def build_image(
     target_hash_before = sha256_file(target_bin)
     verify_source(source_bin, patch_path, profile)
 
-    output_dir.parent.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=f".{output_dir.name}.staging-", dir=output_dir.parent))
+    staging_root = resolve_build_work_root(output_dir, work_root)
+    staging = Path(tempfile.mkdtemp(prefix="lrpg2-", dir=staging_root))
     published = False
     try:
         work_root = staging / "work"
@@ -1072,6 +1084,7 @@ def main(argv: list[str] | None = None) -> int:
     build_parser.add_argument("--bigtool", required=True, type=Path)
     build_parser.add_argument("--source-bigtool", type=Path, help="legacy CTR-tools bigtool used only to extract the LRPG2 source BIGFILE")
     build_parser.add_argument("--mkpsxiso", required=True, type=Path)
+    build_parser.add_argument("--work-root", type=Path, help="short temporary staging directory on the same volume as --output-dir")
     build_parser.add_argument("--profile-id", default="ctr-ntsc-u-newupdate")
 
     args = parser.parse_args(argv)
@@ -1111,6 +1124,7 @@ def main(argv: list[str] | None = None) -> int:
             tools,
             profile,
             manifest,
+            args.work_root,
         )
         print(json.dumps(result, indent=2))
         return 0

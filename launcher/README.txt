@@ -47,6 +47,9 @@ the launcher places and verifies that dependency beside the executable before
 the importer runs. After the base BIGFILE comparison, the launcher removes the
 temporary extracted disc trees and official-patch intermediate, retaining only
 the verified Gasmoxian+LGP BIN needed by the LRPG2 stage.
+LRPG2 staging uses a short temporary directory on the same volume as the
+output, avoiding Windows MAX_PATH failures in the legacy BIGFILE extractor;
+that directory is removed after the import attempt.
 
 PLAY configures DuckStation for CTR only, starts GServer, opens DuckStation with
 fastboot, waits for its shared-memory mapping and then starts GClient. GClient

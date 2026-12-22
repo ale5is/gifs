@@ -73,3 +73,20 @@ The saved return address and code at `0x80077520..0x80077568` show a call to `Re
 ## Run226 import verification (separate from runtime)
 
 The updated direct importer completed after supplying the pinned legacy `CTRFramework.dll` beside `bigtool-source.exe`. Output BIN SHA-256 `F4866BBCB5A61A8CC991E7F14C6D5EE474B17D2D88F4B623D097A5EB3450B63E`, size 617,992,704 bytes; CUE SHA-256 `ABB57FD9AF38E514B5BEAF000FE28F0138DFA9A1B417B2CF1D7F448AE7AFB1B5`. It verified 612 entries, 38 replacements, 574 unchanged non-target entries, and protected LGP entries 608–611. All 19 mappings remain inferred and the report says `not-tested-in-DuckStation`; this is not a runtime pass.
+
+## Run226 runtime capture on the direct-import image
+
+The run226 direct-import image (`F4866BBCB5A61A8CC991E7F14C6D5EE474B17D2D88F4B623D097A5EB3450B63E`) was tested in a fresh copied DuckStation profile. It reached the same stage-7 queue state and then stopped at `PC=0x80000080` with `EPC=0x80000094`, `Cause=0x3000042C`, `BadVAddr=0`, `Status=0x40000400`. This is `ExcCode=11` / `CE=3`, branch-delay clear. While the CPU was still paused, both cached and uncached reads at EPC returned `0xCCCCCCCC`. The handler-side registers again included `RA=0x80077568`, `SP=0x8008BF88`, `GP=0x8008CF6C`, `FP=0x801FFFF0`. Queue length was 2; current slot 539 was `LT_VRAM` (`0x38038` bytes, destination `0x801E9248`); callback pointer was `0x800210D0`.
+
+This differs from run225's EPC (`0x80000114`) but repeats the COP3/CE3 failure in the low-RAM vector region. It is not yet clear whether the original fault is in the exception-vector stub, the saved interrupt context, or the return-frame preparation. The selector and a successful track load were not reached.
+
+## Run227 path-length failure and direct importer pass
+
+The full run227 builder passed base BIGFILE verification and removed the extracted disc intermediates, but the importer failed because the legacy extractor did not create `source-bigtool\bigfile.txt` under its deeply nested staging path. Running the same importer against the same source/target files and tools with a short work root succeeded. This isolates the second integration blocker to the legacy tool's Windows path handling rather than the source DLL or BIGFILE contents.
+
+- Run227 target input SHA-256: `68FDE851236C5849FBE2FBAE7613645EE164DEF62FA5267053F8D85286C7D092`.
+- Short-work-root output BIN SHA-256: `969509AA354DF8AE896CEE8811BC4E29187DED4765143849114D5B443BD39C78`.
+- 612 entries / 38 replacements / 574 unchanged non-target entries; target module SHA-256 `627D26B7665A3AAF140E77A08251031063A41AE4938AB333F2202F31AF874A38`.
+- Report remains `not-tested-in-DuckStation`; this output has not yet been run in the emulator.
+
+The importer now stages with `--work-root` on the same filesystem as its final output. The launcher supplies a unique short `%TEMP%` directory and removes it after the attempt. Local tests pass (115 Python tests plus PowerShell contract/parse, Python compile, registry and diff checks); CI #228 and a full builder run remain pending.

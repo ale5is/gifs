@@ -92,6 +92,9 @@ by index and hash, checks all 38 replacement hashes, and checks the four
 protected LGP entries. It also verifies that the input BINs and patch did not
 change. The output directory contains only the BIN, CUE, and `import-report.json`;
 copyrighted track assets and temporary disc files are not included.
+Use `--work-root` for a short temporary directory on the same filesystem as
+`--output-dir`; this keeps the legacy Windows bigtool's intermediate paths
+below MAX_PATH. The launcher creates and removes a unique work root per build.
 
 ## Mapping status
 

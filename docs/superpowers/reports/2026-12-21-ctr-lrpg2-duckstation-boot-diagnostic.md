@@ -126,6 +126,28 @@ The run226 launcher build first reached the importer but exposed a missing .NET 
 - All 19 track payload mappings remain `inferred`; report status remains `not-tested-in-DuckStation`.
 
 The builder source now pins/copies/verifies the legacy framework DLL and releases the verified base extraction trees and official-patch intermediate before the importer creates its own source/target trees. Local tests pass; the updated full launcher package still needs CI and a full build run.
+
+## Run226 direct-import image: fresh runtime exception capture
+
+The `F4866BBCB5A61A8CC991E7F14C6D5EE474B17D2D88F4B623D097A5EB3450B63E` direct-import image was launched in the copied trace profile. It reached the same stage-7 pending-load state and reproduced a non-interrupt exception at the vector:
+
+- `PC=0x80000080`, `EPC=0x80000094`, `Cause=0x3000042C`, `BadVAddr=0`, `Status=0x40000400`.
+- `ExcCode=11`, `CE=3`, branch-delay clear; both cached and uncached reads at EPC while paused returned `0xCCCCCCCC`.
+- `RA=0x80077568`, `SP=0x8008BF88`, `GP=0x8008CF6C`, `FP=0x801FFFF0`.
+- `Loading.stage=7`, `mainGameState=3`, queue length 2, current slot 539 (`LT_VRAM`, size `0x38038`, destination `0x801E9248`), callback pointer `0x800210D0`.
+
+This is a second independent image with the same COP3/CE3 exception signature, although its EPC differs from run225 (`0x80000114`). The two EPCs are both in the low-RAM exception-vector region. That strengthens the suspicion of an exception/return-context failure, but does not prove whether the vector stub, saved context, or the code that prepares the return frame is at fault. No track selector or successful track load was observed.
+
+## Run227 long-path regression and short-work-root verification
+
+The run227 full builder got through base BIGFILE verification and cleanup, then the legacy source extractor did not create `source-bigtool\bigfile.txt`; the Python import failed with `FileNotFoundError`. The same importer, source/target tools, DLL, BIN and patch succeeded when staging under a short same-volume work root. This is a Windows legacy-tool path-length issue: the importer previously staged under the deeply nested `gameRoot\build\.lrpg2-output.staging-*` path.
+
+- Run227 target input SHA-256: `68FDE851236C5849FBE2FBAE7613645EE164DEF62FA5267053F8D85286C7D092`.
+- Short-work-root output BIN SHA-256: `969509AA354DF8AE896CEE8811BC4E29187DED4765143849114D5B443BD39C78`.
+- 612 entries, 38 replacements, 574 unchanged non-target entries; module SHA-256 remains `627D26B7665A3Aaf140E77A08251031063A41AE4938AB333F2202F31AF874A38`.
+- `runtime_status` remains `not-tested-in-DuckStation` for this output.
+
+The importer now accepts `--work-root`, checks that it shares the output filesystem, and stages there. The launcher selects a unique short folder under `%TEMP%` (or `%LOCALAPPDATA%` on a different drive), passes it to the importer, and removes it afterward. Local validation now passes 115 Python tests, PowerShell launcher contract/parse checks, Python compilation, registry check, and `git diff --check`. The full run228 package build is the next verification.
 ## 2026-12-21 address correction
 
 The runtime image is NTSC-U USA Retail. The correct symbol map for `sdata` is `symbols/syms926.txt`; the earlier use of JpnRetail addresses from `syms1111.txt` produced a misleading queue sample. The correct USA queue fields are at `0x8008D0A0` (`queueReady`), `0x8008D0A2` (`queueLength`), and `0x8008D0A4` (`load_inProgress`). The corrected stage-7 state is `queueReady=0`, `queueLength=2`, `load_inProgress=1`, with current VRAM subfile 539 and queued subfiles 540/541. See `2026-12-21-ctr-lrpg2-cd-read-diagnostic.md` for the complete corrected snapshot and `CdReadSync` observations.
