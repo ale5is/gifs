@@ -240,6 +240,7 @@ Correct sector-wise extraction gives:
 - `SCUS_944.26`: 521,448 bytes, SHA-256 `7D06A9D3824098FF76569DEB52A4B1290FDEAEA924ED0CF0E1A4D5702563D4A9`.
 - `GASMODSC.BIN`: 576,812 bytes, SHA-256 `627D26B7665A3AAF140E77A08251031063A41AE4938AB333F2202F31AF874A38`, matching the run231 PS1-sections artifact.
 - At `0x80059D84`, the actual executable words are `00441023 A4E2002A 94E2003A 00031D03 00431023 A4E2003A 3C028009 8C42D2AC`; the first instruction is not the reported `lw t4,0(a1)`.
+The run231 symbol map places this address inside `VehEmitter_DriverMain` (symbol start `0x80059A18`); the artifact's `mainc` section LMA is `0x800779D4` and the `GASMODSC` module base is `0x80700000`, so neither compiled section overlaps the reported PC.
 - The reported four-instruction loop pattern (with the omitted instruction slot between the first `lw` and `xor`) was not found in the extracted `SCUS_944.26`, `GASMODSC.BIN`, or `BIGFILE.BIG`.
 
 Therefore the GPUSTAT observation remains a trace claim, but its reported PC/instruction mapping cannot currently be reconciled with the exact static run231 image. Possibilities include a runtime overwrite/overlay at `0x80059D84`, a trace from a different loaded image, or an address/instruction transcription/parsing error. The isolated profile's `GameList.Paths` setting identifies a search path, not definitive proof of the disc actually loaded. The raw 8.8 GB trace was removed with the temporary profile, so this distinction cannot be settled offline from the retained evidence.
