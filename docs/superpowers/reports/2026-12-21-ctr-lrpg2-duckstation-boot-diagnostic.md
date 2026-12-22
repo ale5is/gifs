@@ -191,3 +191,18 @@ The sampled GPUSTAT value has bit 19 (480-line mode) set, bit 22 (vertical inter
 This narrows the runtime blocker: after the expected BIOS syscall path, execution reaches a GPUSTAT bit-31 wait while the sampled status remains `0x14CE220A`. It does **not** yet prove why the field bit fails to change. The display-disabled state may be relevant, but a causal conclusion requires tracing the GP1(08h) display-mode writes and checking GPUSTAT/field transitions against DuckStation's GPU timing. The game did not reach the track selector, and no track mapping is promoted from `inferred`.
 
 The native trace grew to 8.8 GB. After extracting the relevant first/last evidence, tracing was stopped, the run231 CPU was paused, and only the run231 DuckStation debugger and its unused run231 GClient test process were closed. The isolated run231 DuckStation temp profile (including the 8.8 GB and 214 MB raw trace logs and copied executable/DLLs) was removed. Earlier run76 and run230 processes were left untouched. The untracked `.run227-screen-20261222.png` and pre-existing README/report edits were preserved.
+
+## Independent ROM-only verification of the first Syscall — 2026-12-22
+
+The local 524,288-byte `ps-30a.bin` was hashed independently of DuckStation/GDB: SHA-256 `11052B6499E466BBF0A709B1F9CB6834A9418E66680387912451E971CF8A1FEF`. This exactly matches the catalogued North-American SCPH-5501/SCPH-7003 v3.0A BIOS (`ps-30a.bin`, 1996-11-18). The ROM contains the version string `System ROM Version 3.0` at offset `0x7FF32` and `11/18/96 A` at `0x7FF49`.
+
+At ROM offset `0xD960` (mapped at `0xBFC0D960`) the bytes are `01 00 04 24 0C 00 00 00 08 00 E0 03 00 00 00 00`, which decode as:
+
+- `0xBFC0D960: addiu a0,zero,1`
+- `0xBFC0D964: syscall`
+- `0xBFC0D968: jr ra`
+- `0xBFC0D96C: nop`
+
+Thus `EPC=0xBFC0D964` with `Cause.ExcCode=8` (`Cause=0x20`) is exactly the instruction present in this known-good BIOS routine. It is not, by itself, evidence of a CPU fault or a corrupt BIOS. The exception vector at `0x80000080` is RAM-installed state, not these ROM bytes. The run231 trace shows a valid installed handler and a return to `0xBFC072C8`; it does not retroactively prove that run230's earlier `0x88888888...0xCCCCCCCC` RAM snapshot was valid. The run230 vector-fill observation remains a separate unresolved boot-state discrepancy.
+
+Independent hash/catalog cross-check: https://mednafen.github.io/documentation/psx.html (North-American `scph5501.bin` SHA-256) and https://biosdb.github.io/The-Bios-Database/m/sony.html (SCPH-5501/5503/7003 v3.0, NTSC-U/C).
