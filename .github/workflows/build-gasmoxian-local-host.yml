@@ -56,6 +56,7 @@ jobs:
           & .\launcher\tests\test_ps1_cd_read_callback.ps1
           & .\launcher\tests\test_gclient_early_attach.ps1
           & .\launcher\tests\test_ps1_intro_skip.ps1
+          & .\launcher\tests\test_launcher_lrpg2_integration.ps1
 
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
@@ -301,6 +302,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not archive the CTR project source.' }
           Expand-Archive -LiteralPath $sourceZip -DestinationPath $project -Force
 
+          # Preserve the legacy bigtool required to read the LRPG2 source BIGFILE.
+          # CTR-tools r14 replaces the normal plugin below, but cannot parse this source format.
+          $lrpg2ProfilePath = Join-Path $project 'tools\lrpg2_tracks\source_profiles.json'
+          $lrpg2ProfileDocument = Get-Content -LiteralPath $lrpg2ProfilePath -Raw | ConvertFrom-Json
+          $lrpg2Profile = @($lrpg2ProfileDocument.profiles | Where-Object { $_.profile_id -eq 'ctr-ntsc-u-newupdate' } | Select-Object -First 1)[0]
+          $sourceBigtool = Join-Path $project 'plugins\ctr-tools\bigtool.exe'
+          if ($null -eq $lrpg2Profile -or -not (Test-Path -LiteralPath $sourceBigtool -PathType Leaf)) { throw 'The tracked legacy LRPG2 source bigtool is missing.' }
+          $sourceBigtoolHash = (Get-FileHash -LiteralPath $sourceBigtool -Algorithm SHA256).Hash.ToUpperInvariant()
+          if ($sourceBigtoolHash -ne ([string]$lrpg2Profile.source.bigtool_sha256).ToUpperInvariant()) { throw "Unexpected legacy LRPG2 source bigtool SHA256: $sourceBigtoolHash" }
+          $sourceBigtoolPackageDir = Join-Path $project 'tools\lrpg2_tracks\bin'
+          New-Item -ItemType Directory -Force -Path $sourceBigtoolPackageDir | Out-Null
+          Copy-Item -LiteralPath $sourceBigtool -Destination (Join-Path $sourceBigtoolPackageDir 'bigtool-source.exe') -Force
+
           # Include the compiled host programs and their local-host scripts.
           $hostZip = Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'host-artifact') -Filter '*.zip' -File | Select-Object -First 1
           if (-not $hostZip) { throw 'The Windows local-host artifact ZIP is missing.' }
@@ -332,6 +346,9 @@ jobs:
           $ctrToolsTarget = Join-Path $project 'plugins\ctr-tools'
           New-Item -ItemType Directory -Force -Path $ctrToolsTarget | Out-Null
           Copy-Item -Path (Join-Path $ctrToolsExtract 'ctr-tools-x64-r14\*') -Destination $ctrToolsTarget -Recurse -Force
+          $targetBigtool = Join-Path $ctrToolsTarget 'bigtool.exe'
+          $targetBigtoolHash = (Get-FileHash -LiteralPath $targetBigtool -Algorithm SHA256).Hash.ToUpperInvariant()
+          if ($targetBigtoolHash -ne ([string]$lrpg2Profile.target.bigtool_sha256).ToUpperInvariant()) { throw "Unexpected CTR-tools r14 target bigtool SHA256: $targetBigtoolHash" }
           Set-Content -LiteralPath (Join-Path $ctrToolsTarget 'launcher-source-sha256.txt') -Value $ctrToolsHash -Encoding ASCII
           Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/CTR-tools/CTR-tools/master/LICENSE' -OutFile (Join-Path $package 'LICENSE-CTR-TOOLS.txt') -UseBasicParsing
 

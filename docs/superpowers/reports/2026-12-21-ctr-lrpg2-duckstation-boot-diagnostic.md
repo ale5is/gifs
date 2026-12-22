@@ -75,3 +75,30 @@ The local source fix now leaves `queueReady=3` while `frameWhenLoadingFinished` 
 PSYQ LibRef 4.7 documents `CdReadSync(1)` as returning sectors remaining, 0 on completion, and -1 on error; the current polling condition matches that contract. The first async read live remaining value and the exact EPC/instruction remain unavailable.
 
 Do not alter the LRPG2 slot mapping, promote any inferred mapping, or claim compatibility until the async read/exception path is traced, the official patch control is understood, and the menu plus individual track loads are visibly verified.
+
+## Run225 rebuild and current runtime status — 2026-12-21
+
+The register snapshot and image hashes above belong to the earlier pre-run225 image. They must not be reused as the state of the new build.
+
+- GitHub Actions run `50927856741` (#225), commit `d4ccc51`, compiled/linked the MIPS PS1 code, built GClient/GServer and published the Windows x64 launcher package.
+- The source fix for the VRAM callback queue gate is included in this package. While `frameWhenLoadingFinished` is nonzero, the callback leaves `queueReady=3`; `LOAD_A37_NextQueuedFile` releases it to `1` after the existing two-frame gate. This is now compiled, but its runtime effect still requires GDB confirmation.
+- Base Gasmoxian+LGP image: 610,127,616 bytes, SHA256 `2F53DA9AD76FB77E81A5061F567E26526CB150CF3E6FE1C9A6EE7A915560B048`. Verification: 606 retail entries unchanged, overlays 230/232 rebuilt, four LGP assets appended at 608-611; original retail BIN hash remained unchanged.
+- Second-stage LRPG2 image: 617,992,704 bytes, SHA256 `8866F0C0002662C322694978688AC4F1410743A3EDF4CF827478158EB931E5A1`. Verification: 612 entries, 38 LRPG2 replacements, 574 non-target entries unchanged, and protected LGP entries 608-611 unchanged.
+- The run225 module is 576,812 bytes, SHA256 `627D26B7665A3AAF140E77A08251031063A41AE4938AB333F2202F31AF874A38`, matching the target module pin in `source_profiles.json`.
+- Local validation: 110/110 Python tests and seven PowerShell contract tests passed.
+- A DuckStation 0.1.13282 process has been opened on `CTR-LRGP2-Gasmoxian-run225.cue` with the SCPH-5501 BIOS, 8 MiB RAM, 4x overclock, shared-memory export and GDB server port 19000. No new GDB snapshot, visible selector, track-load result or completed race has been recorded here yet. The run225 process was left untouched while this report was updated.
+
+The run225 import report still marks all 19 LRPG2 display-name/payload mappings as `inferred`. At the time run225 was built, the launcher constructor still produced only the LGP intermediate image; the second stage was invoked separately. The source integration described below was added after this run and has not yet been built or runtime-tested.
+
+## Launcher integration correction — source changes pending end-to-end test
+
+The default build path now accepts a user-supplied `NEWUPDATE.xdelta`, validates it against `source_profiles.json` before preparing the toolchain, verifies the 21-track `GASMODSC.BIN` hash, and invokes `tools/lrpg2_tracks/import_tracks.py build` after the existing Gasmoxian+LGP base verification. It publishes only the LRPG2 BIN/CUE plus a copied import report; the patch itself is never packaged or redistributed.
+
+The WinForms launcher now has a patch picker and persists its path. `Get-VerifiedBuildResult` rejects old LGP-only `last-build.json` records and validates the import report hash, source/patch/module/output hashes, 612-entry count, 38 replacements, 574 non-target entries, and protected LGP slots 608-611 before PLAY. The builder clears stale `last-build.json` before every attempt so a missing/wrong patch cannot leave an old result playable.
+
+The new PowerShell contract test covers UI forwarding, early patch validation, importer argument wiring, report verification, and the PLAY gate. Remaining validation: run all local suites, test missing/wrong patch fail-closed in an isolated `LOCALAPPDATA`, then execute a full launcher build with the real local patch and compare its final BIN hash with run225. This source change does not alter the already-running run225 DuckStation process or its old launcher package.
+
+The earlier `Cause=0x3000042C` / `PC=0x80000080` observation belongs to the older image and is not evidence that the run225 queue fix failed. Capture fresh registers and queue state from the run225 process before drawing that conclusion.
+## 2026-12-21 address correction
+
+The runtime image is NTSC-U USA Retail. The correct symbol map for `sdata` is `symbols/syms926.txt`; the earlier use of JpnRetail addresses from `syms1111.txt` produced a misleading queue sample. The correct USA queue fields are at `0x8008D0A0` (`queueReady`), `0x8008D0A2` (`queueLength`), and `0x8008D0A4` (`load_inProgress`). The corrected stage-7 state is `queueReady=0`, `queueLength=2`, `load_inProgress=1`, with current VRAM subfile 539 and queued subfiles 540/541. See `2026-12-21-ctr-lrpg2-cd-read-diagnostic.md` for the complete corrected snapshot and `CdReadSync` observations.

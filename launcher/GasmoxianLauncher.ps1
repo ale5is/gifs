@@ -26,7 +26,8 @@ $script:LaunchAfterBuild = $false
 New-Item -ItemType Directory -Path $script:StateRoot -Force | Out-Null
 New-Item -ItemType Directory -Path (Split-Path -Parent $script:LogPath) -Force | Out-Null
 
-$settings = [ordered]@{ OriginalPath = ''; OutputDirectory = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'CTR-Gasmoxian'); DuckStationPath = ''; Nickname = 'Player' }
+$defaultLrpg2Patch = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads\NEWUPDATE.xdelta'
+$settings = [ordered]@{ OriginalPath = ''; Lrpg2PatchPath = $(if (Test-Path -LiteralPath $defaultLrpg2Patch -PathType Leaf) { $defaultLrpg2Patch } else { '' }); OutputDirectory = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'CTR-Gasmoxian'); DuckStationPath = ''; Nickname = 'Player' }
 if (Test-Path -LiteralPath $script:SettingsPath) {
     try {
         $saved = Get-Content -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json
@@ -38,6 +39,7 @@ if (Test-Path -LiteralPath $script:SettingsPath) {
 
 function Save-Settings {
     $settings.OriginalPath = $txtOriginal.Text
+    $settings.Lrpg2PatchPath = $txtLrpg2Patch.Text
     $settings.OutputDirectory = $txtOutput.Text
     $settings.DuckStationPath = $txtDuckStation.Text
     $settings.Nickname = $txtNickname.Text
@@ -53,13 +55,41 @@ function Get-VerifiedBuildResult {
         [string]::IsNullOrWhiteSpace([string]$result.workflowRun) -or $result.ctrToolsVersion -ne 'r14') {
         throw 'El registro de parcheado es antiguo o no contiene procedencia CI verificable.'
     }
+    $lrpg2ProfilesPath = Join-Path $script:ProjectRoot 'tools\lrpg2_tracks\source_profiles.json'
+    if (-not (Test-Path -LiteralPath $lrpg2ProfilesPath -PathType Leaf)) {
+        throw 'El paquete no contiene el perfil de importación LRPG2 requerido para validar PLAY.'
+    }
+    $lrpg2ProfilesDocument = Get-Content -LiteralPath $lrpg2ProfilesPath -Raw | ConvertFrom-Json
+    $lrpg2Profile = @($lrpg2ProfilesDocument.profiles | Where-Object { $_.profile_id -eq 'ctr-ntsc-u-newupdate' } | Select-Object -First 1)[0]
+    if ($lrpg2ProfilesDocument.schema_version -ne 1 -or $null -eq $lrpg2Profile) {
+        throw 'El perfil LRPG2 del paquete no tiene una versión compatible.'
+    }
+    $expectedLrpg2PatchHash = ([string]$lrpg2Profile.source.patch_sha256).ToUpperInvariant()
+    $expectedLrpg2ModuleHash = ([string]$lrpg2Profile.target.gasmoxian_module_sha256).ToUpperInvariant()
+    $expectedLrpg2SourceBigtoolHash = ([string]$lrpg2Profile.source.bigtool_sha256).ToUpperInvariant()
+    $expectedLrpg2TargetBigtoolHash = ([string]$lrpg2Profile.target.bigtool_sha256).ToUpperInvariant()
+    if ($result.lrpg2Imported -ne $true -or
+        $result.lrpg2SourceProfileId -ne [string]$lrpg2Profile.profile_id -or
+        ([string]$result.lrpg2PatchSha256).ToUpperInvariant() -ne $expectedLrpg2PatchHash -or
+        ([string]$result.lrpg2ModuleSha256).ToUpperInvariant() -ne $expectedLrpg2ModuleHash -or
+        ([string]$result.lrpg2SourceBigtoolSha256).ToUpperInvariant() -ne $expectedLrpg2SourceBigtoolHash -or
+        ([string]$result.lrpg2TargetBigtoolSha256).ToUpperInvariant() -ne $expectedLrpg2TargetBigtoolHash -or
+        $result.lrpg2BigfileEntryCount -ne 612 -or
+        $result.lrpg2ReplacedEntriesVerified -ne 38 -or
+        $result.lrpg2UnchangedEntriesVerified -ne 574 -or
+        $result.lrpg2ReplacedRetailEntries -ne 38 -or
+        $result.lrpg2UnchangedNonTargetEntries -ne 574 -or
+        @($result.lrpg2ProtectedEntriesVerified).Count -ne 4 -or
+        (@($result.lrpg2ProtectedEntriesVerified) -join ',') -ne '608,609,610,611') {
+        throw 'El resultado no contiene una importación LRPG2 completa y verificada; no se habilita PLAY para imágenes LGP-only.'
+    }
     if ($result.moduleSize -le 0 -or $result.moduleSize -gt 0xA0000 -or
         $result.moduleFileSize -le 0 -or $result.moduleBssAndPaddingSize -lt 0 -or
         $result.moduleFileOverhangSize -lt 0 -or
         $result.moduleSize -ne ([Math]::Max($result.moduleFileSize, $result.moduleLinkedSize)) -or
         $result.moduleBssAndPaddingSize -ne ([Math]::Max(0, $result.moduleLinkedSize - $result.moduleFileSize)) -or
         $result.moduleFileOverhangSize -ne ([Math]::Max(0, $result.moduleFileSize - $result.moduleLinkedSize)) -or
-        $result.originalBigfileEntriesPreserved -ne 606 -or @($result.rebuiltOverlayEntries).Count -ne 2 -or
+        $result.baseOriginalBigfileEntriesPreserved -ne 606 -or @($result.rebuiltOverlayEntries).Count -ne 2 -or
         $result.rebuiltOverlayEntries[0] -ne 230 -or $result.rebuiltOverlayEntries[1] -ne 232 -or
         $result.appendedBigfileEntries -ne 4) {
         throw 'El registro no demuestra el mapa de memoria y la paridad BIGFILE requeridos.'
@@ -87,13 +117,44 @@ function Get-VerifiedBuildResult {
         $result.memoryLayout.primmem_size -ne '0x0001E000') {
         throw 'El mapa de memoria registrado no coincide con la reserva PS1.'
     }
-    foreach ($path in @([string]$result.outputBin, [string]$result.outputCue, [string]$result.originalPath)) {
+    $expectedReportPath = Join-Path (Split-Path -Parent ([string]$result.outputBin)) 'CTR-Gasmoxian-LRPG2-import-report.json'
+    if ([IO.Path]::GetFullPath([string]$result.lrpg2ImportReportPath) -ne [IO.Path]::GetFullPath($expectedReportPath)) {
+        throw 'El informe LRPG2 debe estar junto a la imagen final y usar el nombre esperado.'
+    }
+    foreach ($path in @([string]$result.outputBin, [string]$result.outputCue, [string]$result.originalPath, [string]$result.lrpg2ImportReportPath)) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Falta un archivo del resultado verificado: $path" }
     }
     $outputHash = (Get-FileHash -LiteralPath $result.outputBin -Algorithm SHA256).Hash.ToUpperInvariant()
+    $outputCueHash = (Get-FileHash -LiteralPath $result.outputCue -Algorithm SHA256).Hash.ToUpperInvariant()
     $originalHash = (Get-FileHash -LiteralPath $result.originalPath -Algorithm SHA256).Hash.ToUpperInvariant()
-    if ($outputHash -ne [string]$result.outputSha256 -or $originalHash -ne [string]$result.originalSha256) {
+    $importReportHash = (Get-FileHash -LiteralPath $result.lrpg2ImportReportPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($outputHash -ne [string]$result.outputSha256 -or
+        $outputCueHash -ne [string]$result.outputCueSha256 -or
+        $originalHash -ne [string]$result.originalSha256 -or
+        $importReportHash -ne [string]$result.lrpg2ImportReportSha256) {
         throw 'El BIN parcheado o el respaldo original cambió desde la última verificación.'
+    }
+    $lrpg2ImportReport = Get-Content -LiteralPath $result.lrpg2ImportReportPath -Raw | ConvertFrom-Json
+    $reportProtectedEntries = @($lrpg2ImportReport.protected_entries_verified | ForEach-Object { [int]$_ })
+    if ($lrpg2ImportReport.schema_version -ne 1 -or
+        $lrpg2ImportReport.source_profile_id -ne [string]$lrpg2Profile.profile_id -or
+        $lrpg2ImportReport.target_profile_id -ne [string]$lrpg2Profile.target.profile_id -or
+        ([string]$lrpg2ImportReport.source_base_sha256).ToUpperInvariant() -ne $originalHash -or
+        ([string]$lrpg2ImportReport.source_patch_sha256).ToUpperInvariant() -ne $expectedLrpg2PatchHash -or
+        ([string]$lrpg2ImportReport.reconstructed_source_sha256).ToUpperInvariant() -ne ([string]$lrpg2Profile.source.patched_disc_sha256).ToUpperInvariant() -or
+        ([string]$lrpg2ImportReport.target_input_sha256).ToUpperInvariant() -ne ([string]$result.lrpg2IntermediateOutputSha256).ToUpperInvariant() -or
+        ([string]$lrpg2ImportReport.target_module_sha256).ToUpperInvariant() -ne $expectedLrpg2ModuleHash -or
+        ([string]$lrpg2ImportReport.source_bigtool_sha256).ToUpperInvariant() -ne $expectedLrpg2SourceBigtoolHash -or
+        ([string]$lrpg2ImportReport.target_bigtool_sha256).ToUpperInvariant() -ne $expectedLrpg2TargetBigtoolHash -or
+        ([string]$lrpg2ImportReport.output_bin_sha256).ToUpperInvariant() -ne $outputHash -or
+        $lrpg2ImportReport.output_bin_size -ne (Get-Item -LiteralPath $result.outputBin).Length -or
+        $lrpg2ImportReport.bigfile_entry_count -ne 612 -or
+        $lrpg2ImportReport.replaced_entry_count -ne 38 -or
+        $lrpg2ImportReport.unchanged_non_target_entries_verified -ne 574 -or
+        $reportProtectedEntries.Count -ne 4 -or ($reportProtectedEntries -join ',') -ne '608,609,610,611' -or
+        @($lrpg2ImportReport.tracks).Count -ne 19 -or
+        [string]$result.lrpg2RuntimeStatus -ne [string]$lrpg2ImportReport.runtime_status) {
+        throw 'import-report.json no coincide con el BIN final, el perfil LRPG2 o la preservación de los recursos LGP.'
     }
     $cueText = Get-Content -LiteralPath $result.outputCue -Raw
     if ($cueText -notmatch [regex]::Escape([IO.Path]::GetFileName($result.outputBin))) {
@@ -224,30 +285,47 @@ $btnOutput.Add_Click({
     if ($dialog.ShowDialog() -eq 'OK') { $txtOutput.Text = $dialog.SelectedPath; Save-Settings }
 })
 
+$lblLrpg2Patch = Add-Label $tabPatch 'Parche NEWUPDATE.xdelta (requerido para las 19 pistas LRPG2)' 22 166
+$txtLrpg2Patch = Add-TextBox $tabPatch 22 193 625 $settings.Lrpg2PatchPath
+$btnLrpg2Patch = Add-Button $tabPatch 'Buscar XDELTA…' 660 190 115
+$btnLrpg2Patch.Add_Click({
+    $dialog = New-Object System.Windows.Forms.OpenFileDialog
+    $dialog.Filter = 'Parche LRPG2 (*.xdelta)|*.xdelta|Todos los archivos (*.*)|*.*'
+    $dialog.Title = 'Seleccioná tu NEWUPDATE.xdelta verificado'
+    $dialog.CheckFileExists = $true
+    if (Test-Path -LiteralPath $txtLrpg2Patch.Text -PathType Leaf) {
+        $dialog.FileName = $txtLrpg2Patch.Text
+    } else {
+        $downloads = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads'
+        if (Test-Path -LiteralPath $downloads -PathType Container) { $dialog.InitialDirectory = $downloads }
+    }
+    if ($dialog.ShowDialog() -eq 'OK') { $txtLrpg2Patch.Text = $dialog.FileName; Save-Settings }
+})
+
 $warning = New-Object System.Windows.Forms.Label
-$warning.Text = 'El original nunca se modifica. Se crea una copia de trabajo y una imagen nueva. Solo se admite CTR NTSC-U (SCUS-94426) en BIN/CUE; no uses una ISO PAL/J.'
-$warning.Location = New-Object System.Drawing.Point(22, 166)
-$warning.Size = New-Object System.Drawing.Size(750, 48)
+$warning.Text = 'El original nunca se modifica. Se exige el NEWUPDATE.xdelta con SHA256 oficial para que las 19 entradas LRPG2 del menú tengan sus recursos correctos. El parche no se distribuye. Solo CTR NTSC-U (SCUS-94426) BIN/CUE.'
+$warning.Location = New-Object System.Drawing.Point(22, 234)
+$warning.Size = New-Object System.Drawing.Size(750, 43)
 $warning.ForeColor = [System.Drawing.Color]::FromArgb(115, 74, 12)
 $warning.BackColor = [System.Drawing.Color]::FromArgb(255, 247, 224)
 $warning.Padding = New-Object System.Windows.Forms.Padding(8)
 $tabPatch.Controls.Add($warning)
 
-$btnBuild = Add-Button $tabPatch 'Preparar dependencias y parchear' 22 229 245
+$btnBuild = Add-Button $tabPatch 'Preparar e integrar 21 pistas' 22 286 245
 $btnBuild.BackColor = [System.Drawing.Color]::FromArgb(32, 105, 165)
 $btnBuild.ForeColor = [System.Drawing.Color]::White
 $btnBuild.FlatAppearance.BorderSize = 0
 
 $lblBuildStatus = New-Object System.Windows.Forms.Label
 $lblBuildStatus.Text = 'Estado: esperando tu respaldo.'
-$lblBuildStatus.Location = New-Object System.Drawing.Point(285, 236)
+$lblBuildStatus.Location = New-Object System.Drawing.Point(285, 293)
 $lblBuildStatus.Size = New-Object System.Drawing.Size(485, 24)
 $tabPatch.Controls.Add($lblBuildStatus)
 
-Add-Label $tabPatch 'Registro de preparación y parcheado' 22 278
+Add-Label $tabPatch 'Registro de preparación y parcheado' 22 330
 $txtLog = New-Object System.Windows.Forms.TextBox
-$txtLog.Location = New-Object System.Drawing.Point(22, 305)
-$txtLog.Size = New-Object System.Drawing.Size(750, 174)
+$txtLog.Location = New-Object System.Drawing.Point(22, 357)
+$txtLog.Size = New-Object System.Drawing.Size(750, 122)
 $txtLog.Multiline = $true
 $txtLog.ReadOnly = $true
 $txtLog.ScrollBars = 'Vertical'
@@ -294,11 +372,12 @@ $btnHostLog.Add_Click({
 $playNote = New-Object System.Windows.Forms.Label
 $playNote.Text = @"
 Flujo PLAY automático:
-1. Verifica el BIN original, el manifiesto CI y las variantes 1P del LGP completo.
-2. Aplica la base oficial, reconstruye el BIGFILE y valida 606 entradas intactas, overlays 230/232 y cuatro assets anexados.
-3. Configura DuckStation para CTR, conserva BIOS/controles y abre el CUE con fastboot.
-4. Inicia GServer, espera el mapa compartido de DuckStation y después abre GClient.
-5. GClient valida su propio estado de boot/versión. En CTR elegí PRIVATE SERVER.
+1. Verifica el BIN original, el manifiesto CI, el LGP completo y el hash de NEWUPDATE.xdelta.
+2. Construye Gasmoxian+LGP y valida 606 entradas intactas, overlays 230/232 y cuatro assets anexados.
+3. Importa los 19 pares LRPG2; valida 38 reemplazos, 574 entradas no objetivo y LGP 608-611.
+4. Publica solo el BIN/CUE final con informe verificable. Sin NEWUPDATE válido, PLAY queda bloqueado.
+5. Configura DuckStation, inicia GServer, abre CTR y después GClient.
+6. GClient valida su estado de boot/versión. En CTR elegí PRIVATE SERVER.
 
 Detener sesión cierra GClient, GServer y DuckStation. Si GClient termina, el emulador se cierra para no dejar una pantalla negra.
 "@
@@ -317,6 +396,10 @@ $btnBuild.Add_Click({
         [System.Windows.Forms.MessageBox]::Show('Seleccioná primero tu respaldo BIN o CUE.', 'Falta el juego', 'OK', 'Warning') | Out-Null
         return
     }
+    if (-not (Test-Path -LiteralPath $txtLrpg2Patch.Text -PathType Leaf)) {
+        [System.Windows.Forms.MessageBox]::Show('Seleccioná NEWUPDATE.xdelta. El módulo del menú contiene 19 pistas LRPG2 y no se permite publicar una imagen sin sus recursos.', 'Falta NEWUPDATE.xdelta', 'OK', 'Warning') | Out-Null
+        return
+    }
     if ([string]::IsNullOrWhiteSpace($txtOutput.Text)) {
         [System.Windows.Forms.MessageBox]::Show('Elegí una carpeta de destino.', 'Falta destino', 'OK', 'Warning') | Out-Null
         return
@@ -325,7 +408,7 @@ $btnBuild.Add_Click({
     Remove-Item -LiteralPath $script:ResultPath -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $script:LogPath -Force -ErrorAction SilentlyContinue
     $helper = Join-Path $script:LauncherDirectory 'Build-GasmoxianBackup.ps1'
-    $argLine = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "{0}" -InputPath "{1}" -OutputDirectory "{2}"' -f $helper, $txtOriginal.Text, $txtOutput.Text
+    $argLine = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "{0}" -InputPath "{1}" -OutputDirectory "{2}" -Lrpg2PatchPath "{3}"' -f $helper, $txtOriginal.Text, $txtOutput.Text, $txtLrpg2Patch.Text
     $script:BuildProcess = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argLine -WorkingDirectory $script:AppRoot -WindowStyle Hidden -PassThru
     $btnBuild.Enabled = $false
     $lblBuildStatus.Text = 'Estado: preparando herramientas y construyendo la imagen…'
@@ -433,8 +516,10 @@ $timer.Add_Tick({
                 Add-UiLog ('Imagen lista: ' + $result.outputBin)
                 Add-UiLog ('SHA256: ' + $result.outputSha256)
                 Add-UiLog ('CI commit/run: ' + $result.projectCommit + ' / ' + $result.workflowRun)
-                Add-UiLog ('GASMODSC: reserva ' + $result.moduleSize + ' bytes (linker ' + $result.moduleLinkedSize + ', BIN ' + $result.moduleFileSize + ', BSS ' + $result.moduleBssAndPaddingSize + ', cola BIN ' + $result.moduleFileOverhangSize + '); BIGFILE: 606 intactos + overlays 230/232 + 4 LGP.')
+                Add-UiLog ('Base LGP: 606 retail intactos + overlays 230/232 + 4 LGP; final LRPG2: 38 reemplazos y 574 entradas no objetivo intactas.')
                 Add-UiLog ('LGP patch SHA256: ' + $result.lgpPatchSha256)
+                Add-UiLog ('NEWUPDATE SHA256: ' + $result.lrpg2PatchSha256)
+                Add-UiLog ('Informe LRPG2: ' + $result.lrpg2ImportReportPath)
                 if ($script:LaunchAfterBuild) {
                     $script:LaunchAfterBuild = $false
                     $tabs.SelectedTab = $tabPlay
@@ -476,6 +561,7 @@ if (Test-Path -LiteralPath $script:ResultPath) {
 }
 
 $txtOriginal.Add_Leave({ Save-Settings })
+$txtLrpg2Patch.Add_Leave({ Save-Settings })
 $txtOutput.Add_Leave({ Save-Settings })
 $txtDuckStation.Add_Leave({ Save-Settings })
 $txtNickname.Add_Leave({ Save-Settings })

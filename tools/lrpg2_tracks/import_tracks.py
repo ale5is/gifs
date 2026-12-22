@@ -36,6 +36,7 @@ class ToolPaths:
     bigtool: Path
     mkpsxiso: Path | None = None
     python: Path | None = None
+    source_bigtool: Path | None = None
 
 
 def _run_dumpsxiso(image_path: Path, disc_root: Path, xml_path: Path, work_dir: Path, tools: ToolPaths) -> None:
@@ -699,6 +700,28 @@ def build_image(
     if manifest.get("target_profile_id") != profile.get("target", {}).get("profile_id"):
         raise ValueError("track manifest target profile does not match the selected target profile")
 
+    source_bigtool = Path(tools.source_bigtool or tools.bigtool)
+    source_bigtool_hash = sha256_file(source_bigtool) if source_bigtool.is_file() else None
+    expected_source_bigtool_hash = profile.get("source", {}).get("bigtool_sha256")
+    if expected_source_bigtool_hash is not None:
+        if not SHA256_RE.fullmatch(str(expected_source_bigtool_hash).lower()):
+            raise ValueError("source profile has an invalid source bigtool SHA-256")
+        if source_bigtool_hash is None or source_bigtool_hash.lower() != str(expected_source_bigtool_hash).lower():
+            raise ValueError(
+                "source BIGFILE requires the pinned legacy CTR-tools bigtool; "
+                f"expected {expected_source_bigtool_hash}, got {source_bigtool_hash or 'missing'}"
+            )
+    target_bigtool_hash = sha256_file(tools.bigtool) if Path(tools.bigtool).is_file() else None
+    expected_target_bigtool_hash = target_profile.get("bigtool_sha256")
+    if expected_target_bigtool_hash is not None:
+        if not SHA256_RE.fullmatch(str(expected_target_bigtool_hash).lower()):
+            raise ValueError("target profile has an invalid target bigtool SHA-256")
+        if target_bigtool_hash is None or target_bigtool_hash.lower() != str(expected_target_bigtool_hash).lower():
+            raise ValueError(
+                "target BIGFILE requires the pinned CTR-tools target bigtool; "
+                f"expected {expected_target_bigtool_hash}, got {target_bigtool_hash or 'missing'}"
+            )
+
     source_hash_before = sha256_file(source_bin)
     patch_hash_before = sha256_file(patch_path)
     target_hash_before = sha256_file(target_bin)
@@ -851,6 +874,8 @@ def build_image(
             "reconstructed_source_sha256": profile["source"]["patched_disc_sha256"],
             "target_input_sha256": target_hash_before,
             "target_module_sha256": target_module_hash,
+            "source_bigtool_sha256": source_bigtool_hash,
+            "target_bigtool_sha256": target_bigtool_hash,
             "output_bin": output_bin.name,
             "output_cue": output_cue.name,
             "output_bin_sha256": sha256_file(output_bin),
@@ -921,6 +946,18 @@ def extract_source(
     if isinstance(profile.get("target"), dict) and manifest.get("target_profile_id") != profile["target"].get("profile_id"):
         raise ValueError("track manifest target profile does not match the selected source profile")
 
+    source_bigtool = Path(tools.source_bigtool or tools.bigtool)
+    expected_source_bigtool_hash = source.get("bigtool_sha256")
+    if expected_source_bigtool_hash is not None:
+        if not SHA256_RE.fullmatch(str(expected_source_bigtool_hash).lower()):
+            raise ValueError("source profile has an invalid source bigtool SHA-256")
+        actual_source_bigtool_hash = sha256_file(source_bigtool)
+        if actual_source_bigtool_hash.lower() != str(expected_source_bigtool_hash).lower():
+            raise ValueError(
+                "source BIGFILE requires the pinned legacy CTR-tools bigtool; "
+                f"expected {expected_source_bigtool_hash}, got {actual_source_bigtool_hash}"
+            )
+
     verify_source(source_bin, patch_path, profile)
     work_dir.mkdir(parents=True, exist_ok=True)
     patched_disc_path = work_dir / "patched-source.bin"
@@ -948,7 +985,7 @@ def extract_source(
     bigfile_root.mkdir()
     shutil.copy2(source_bigfile, bigfile_root / "BIGFILE.BIG")
     subprocess.run(
-        [str(tools.bigtool), "BIGFILE.BIG"],
+        [str(source_bigtool), "BIGFILE.BIG"],
         cwd=bigfile_root,
         check=True,
         capture_output=True,
@@ -1002,6 +1039,7 @@ def main(argv: list[str] | None = None) -> int:
     extract_parser.add_argument("--dumpsxiso", type=Path)
     extract_parser.add_argument("--python", type=Path, help="Python executable with the pydumpsxiso extension available")
     extract_parser.add_argument("--bigtool", required=True, type=Path)
+    extract_parser.add_argument("--source-bigtool", type=Path, help="legacy CTR-tools bigtool used only to extract the LRPG2 source BIGFILE")
     extract_parser.add_argument("--profile-id", default="ctr-ntsc-u-newupdate")
 
     build_parser = subparsers.add_parser("build", help="replace the 19 audited slots in a separate Gasmoxian BIN and verify a new BIN/CUE")
@@ -1013,6 +1051,7 @@ def main(argv: list[str] | None = None) -> int:
     build_parser.add_argument("--dumpsxiso", type=Path)
     build_parser.add_argument("--python", type=Path, help="Python executable with the pydumpsxiso extension available")
     build_parser.add_argument("--bigtool", required=True, type=Path)
+    build_parser.add_argument("--source-bigtool", type=Path, help="legacy CTR-tools bigtool used only to extract the LRPG2 source BIGFILE")
     build_parser.add_argument("--mkpsxiso", required=True, type=Path)
     build_parser.add_argument("--profile-id", default="ctr-ntsc-u-newupdate")
 
@@ -1025,18 +1064,21 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         manifest = load_manifest()
         if args.command == "extract":
-            tools = ToolPaths(args.xdelta, args.dumpsxiso, args.bigtool, python=args.python)
+            tools = ToolPaths(args.xdelta, args.dumpsxiso, args.bigtool, python=args.python, source_bigtool=args.source_bigtool)
             result = extract_source(args.source_bin, args.patch, args.work_dir, tools, profile, manifest)
             summary = {
                 "patched_disc_sha256": sha256_file(result.patched_disc_path),
                 "source_bigfile_entries": len(result.bigfile_entries),
                 "track_pairs": len(manifest["tracks"]),
+                "source_bigtool_sha256": sha256_file(args.source_bigtool or args.bigtool)
+                if Path(args.source_bigtool or args.bigtool).is_file()
+                else None,
                 "assets_root": str(result.assets_root),
                 "work_dir": str(result.work_dir),
             }
             print(json.dumps(summary, indent=2))
             return 0
-        tools = ToolPaths(args.xdelta, args.dumpsxiso, args.bigtool, args.mkpsxiso, args.python)
+        tools = ToolPaths(args.xdelta, args.dumpsxiso, args.bigtool, args.mkpsxiso, args.python, args.source_bigtool)
         result = build_image(
             args.source_bin,
             args.patch,

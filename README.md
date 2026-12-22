@@ -1,14 +1,15 @@
 # CTR Online Custom Tracks (NTSC-U)
 
-Proyecto de integración de pistas custom Hasty Hedges y Wumpa World en CTR NTSC-U para Gasmoxian/OnlineCTR, con servidor local de PC y launcher Windows.
+Proyecto de integración de 19 pistas LRPG2 y dos pistas LGP (Hasty Hedges y Wumpa World) en CTR NTSC-U para Gasmoxian/OnlineCTR, con servidor local de PC y launcher Windows.
 
 ## Objetivo y estado
 
 - Base: Crash Team Racing NTSC-U, serial SCUS-94426.
-- Layout custom: cuatro assets LEV/VRM anexados al BIGFILE, índices 608-611.
-- IDs de pista: 20 y 21, usados por el menú Gasmoxian.
+- Layout LGP: cuatro assets LEV/VRM anexados al BIGFILE, índices 608-611.
+- Layout LRPG2: 38 assets LEV/VRM sustituyen slots retail auditados en índices 0-607.
+- IDs candidatos: LRPG2 0-18 y LGP 20-21; los 19 mappings LRPG2 siguen `inferred` hasta confirmación en DuckStation.
 - No reemplazar el BIN original del usuario.
-- La nueva revisión del loader y del constructor está en desarrollo. Las pruebas estáticas pasan; falta compilar los últimos cambios y probar el arranque/carga de pistas en DuckStation. No declarar resuelta la pantalla negra hasta llegar al selector y completar una carrera.
+- La corrección del loader y la compilación run225 están verificadas. El launcher ahora exige `NEWUPDATE.xdelta` y encadena la importación LRPG2 tras validar la base Gasmoxian+LGP; falta probar esta nueva orquestación y confirmar el arranque/carga de las 21 pistas en DuckStation. No declarar resuelta la pantalla negra hasta llegar al selector y completar una carrera.
 
 ## Launcher Windows
 
@@ -17,11 +18,12 @@ El workflow Build Gasmoxian local host genera el paquete ctr-gasmoxian-launcher-
 1. Descargá el artefacto completo del último workflow exitoso y extraé el ZIP.
 2. Ejecutá CTR-Gasmoxian-Launcher.exe. Start-GasmoxianLauncher.bat es una alternativa si Windows bloquea el EXE.
 3. En Parchear el juego, seleccioná tu BIN NTSC-U propio o el CUE que referencia un único BIN.
-4. Elegí la carpeta de salida y pulsá Preparar y parchear.
-5. El launcher valida el manifiesto CI, los 15 segmentos MIPS, GClient/GServer, CTR-tools r14 y el mapa de memoria. No compila MIPS en el PC del usuario.
-6. Aplica el parche oficial Gasmoxian al BIN limpio, extrae las variantes 1P de Lolo Racing GP, reconstruye la imagen y verifica el BIGFILE.
-7. La salida usa CTR-Gasmoxian-LGP.bin y CTR-Gasmoxian-LGP.cue. Las imágenes timestamped anteriores de este launcher se limpian solo después de validar la nueva.
-8. En Jugar online, escribí tu nickname y pulsá PLAY. El host inicia GServer, abre DuckStation con fastboot, espera el mapa compartido y después inicia GClient. En el menú Gasmoxian de CTR elegí PRIVATE SERVER.
+4. Seleccioná tu `NEWUPDATE.xdelta` propio. Es obligatorio para poblar las 19 entradas LRPG2 del menú; el launcher valida su SHA256 y no distribuye el parche.
+5. Elegí la carpeta de salida y pulsá Preparar e integrar 21 pistas.
+6. El launcher valida el manifiesto CI, los 15 segmentos MIPS, GClient/GServer, CTR-tools r14 y el mapa de memoria. No compila MIPS en el PC del usuario.
+7. Construye Gasmoxian+LGP desde el BIN limpio, verifica la base y luego importa los 19 pares LRPG2. La publicación exige 38 reemplazos, 574 entradas no objetivo intactas y los cuatro recursos LGP 608-611 protegidos.
+8. La salida usa `CTR-Gasmoxian-LRPG2.bin`, `CTR-Gasmoxian-LRPG2.cue` y `CTR-Gasmoxian-LRPG2-import-report.json`. Un resultado LGP-only antiguo no habilita PLAY.
+9. En Jugar online, escribí tu nickname y pulsá PLAY. El host inicia GServer, abre DuckStation con fastboot, espera el mapa compartido y después inicia GClient. En el menú Gasmoxian de CTR elegí PRIVATE SERVER.
 
 DuckStation usa un perfil específico para SCUS-94426 con 8 MiB de RAM, overclock CPU 4× y exportación de memoria compartida. Los cambios son por juego y conservan BIOS, vídeo, audio y controles globales. El perfil parte de la configuración publicada por OnlineCTR.
 

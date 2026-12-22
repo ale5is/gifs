@@ -11,12 +11,14 @@
         "patched_disc_sha256": "B74C0CE0153C69572A410F72753C0F845401FAE01276EE8E0A3843265218DA7B",
         "client_sha256": "03E9E1EE2441EFB782C7F202F11D88BC116F3FFD4C6F3B8AACA54EF85F5332E3",
         "overlay_sha256": "F0FF6E5314428B24741B22E2AD83E825531CF9F52A57283260C44CF911A2C0C8",
+        "bigtool_sha256": "A79EF7E7E27E0B99A0C40FD692E795E8E9A3455A424EEA2C495EA4855F7BB0F3",
         "bigfile_entry_count": 608
       },
       "target": {
         "profile_id": "gasmoxian-lgp-612",
         "bigfile_entry_count": 612,
         "gasmoxian_module_sha256": "627d26b7665a3aaf140e77a08251031063a41ae4938ab333f2202f31af874a38",
+        "bigtool_sha256": "31A3958FBB99E3E5812F16DFBE5549A30882313D1CD00BBE9023F7DB3F56ACF5",
         "protected_entries": [
           {
             "index": 608,

@@ -156,7 +156,7 @@ def _fixture_profile_and_manifest(track, source_bytes, patch_bytes, patched_byte
     return profile, manifest
 
 
-def _fake_extract_tool_runner(track, lev_bytes, vrm_bytes, patched_bytes, entries=None):
+def _fake_extract_tool_runner(track, lev_bytes, vrm_bytes, patched_bytes, entries=None, bigtool_executable="fake-bigtool"):
     entries = entries or [track["bigfile_paths"]["vrm"], track["bigfile_paths"]["lev"]]
 
     def fake_run(args, cwd, check, capture_output, text):
@@ -169,7 +169,7 @@ def _fake_extract_tool_runner(track, lev_bytes, vrm_bytes, patched_bytes, entrie
             disc_root.mkdir(parents=True, exist_ok=True)
             (disc_root / "BIGFILE.BIG").write_bytes(b"fake-bigfile")
             xml_path.write_text("<disc />", encoding="utf-8")
-        elif args[0] == "fake-bigtool":
+        elif args[0] == str(bigtool_executable):
             bigfile_root = Path(cwd)
             files_root = bigfile_root / "bigfile"
             for kind, data in (("vrm", vrm_bytes), ("lev", lev_bytes)):
@@ -440,6 +440,57 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
                 )
             self.assertFalse(compact_result.patched_disc_path.exists())
 
+    def test_extract_source_uses_pinned_legacy_bigtool_separate_from_target_tool(self):
+        importer = self.importer()
+        lev_bytes = _make_lev_bytes()
+        vrm_bytes = _make_vrm_bytes()
+        track = _fixture_track(lev_bytes, vrm_bytes)
+        source_bytes, patch_bytes, patched_bytes = b"retail-source", b"patch-bytes", b"patched-disc"
+        profile, manifest = _fixture_profile_and_manifest(track, source_bytes, patch_bytes, patched_bytes)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source_bin = root / "source.bin"
+            patch = root / "patch.xdelta"
+            source_bigtool = root / "bigtool-source.exe"
+            source_bigtool_bytes = b"pinned-legacy-source-bigtool"
+            source_bin.write_bytes(source_bytes)
+            patch.write_bytes(patch_bytes)
+            source_bigtool.write_bytes(source_bigtool_bytes)
+            profile["source"]["bigtool_sha256"] = hashlib.sha256(source_bigtool_bytes).hexdigest()
+            tools = importer.ToolPaths(
+                Path("fake-xdelta"),
+                Path("fake-dumpsxiso"),
+                Path("fake-target-bigtool"),
+                source_bigtool=source_bigtool,
+            )
+            fake_run = _fake_extract_tool_runner(
+                track, lev_bytes, vrm_bytes, patched_bytes, bigtool_executable=source_bigtool
+            )
+            with mock.patch.object(importer.subprocess, "run", side_effect=fake_run) as run_mock:
+                result = importer.extract_source(source_bin, patch, root / "work", tools, profile, manifest)
+            self.assertEqual(run_mock.call_count, 3)
+            self.assertEqual(run_mock.call_args_list[2].args[0][0], str(source_bigtool))
+            self.assertEqual(len(result.bigfile_entries), 2)
+
+    def test_extract_source_rejects_unpinned_legacy_bigtool(self):
+        importer = self.importer()
+        track = _fixture_track()
+        profile, manifest = _fixture_profile_and_manifest(track, b"retail", b"patch", b"patched")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source_bin = root / "source.bin"
+            patch = root / "patch.xdelta"
+            source_bigtool = root / "bigtool-source.exe"
+            source_bin.write_bytes(b"retail")
+            patch.write_bytes(b"patch")
+            source_bigtool.write_bytes(b"wrong-bigtool")
+            profile["source"]["bigtool_sha256"] = hashlib.sha256(b"expected-bigtool").hexdigest()
+            tools = importer.ToolPaths(
+                Path("fake-xdelta"), Path("fake-dumpsxiso"), Path("fake-target-bigtool"), source_bigtool=source_bigtool
+            )
+            with self.assertRaisesRegex(ValueError, "pinned legacy CTR-tools bigtool"):
+                importer.extract_source(source_bin, patch, root / "work", tools, profile, manifest)
+
     def test_extract_source_rejects_wrong_source_path_and_entry_count(self):
         importer = self.importer()
         lev_bytes = _make_lev_bytes()
@@ -602,8 +653,11 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
 
     def test_source_profile_pins_the_mode_aware_module(self):
         importer = self.importer()
-        module_hash = importer.load_profile()["target"]["gasmoxian_module_sha256"]
+        profile = importer.load_profile()
+        module_hash = profile["target"]["gasmoxian_module_sha256"]
         self.assertEqual(module_hash, "627d26b7665a3aaf140e77a08251031063a41ae4938ab333f2202f31af874a38")
+        self.assertEqual(profile["source"]["bigtool_sha256"], "A79EF7E7E27E0B99A0C40FD692E795E8E9A3455A424EEA2C495EA4855F7BB0F3")
+        self.assertEqual(profile["target"]["bigtool_sha256"], "31A3958FBB99E3E5812F16DFBE5549A30882313D1CD00BBE9023F7DB3F56ACF5")
 
     def test_ci_build_info_checks_the_pinned_gasmoxian_module_hash(self):
         workflow = (ROOT / ".github" / "workflows" / "build-gasmoxian-local-host.yml").read_text(encoding="utf-8")
@@ -661,6 +715,29 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
                     importer.build_image(source, patch, target, output, tools)
             run_mock.assert_not_called()
             self.assertEqual(sentinel.read_text(encoding="utf-8"), "do not replace")
+
+    def test_build_image_rejects_unpinned_target_bigtool_before_running_tools(self):
+        importer = self.importer()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "retail.bin"
+            patch = root / "patch.xdelta"
+            target = root / "gasmoxian.bin"
+            source_bigtool = root / "legacy-bigtool.exe"
+            for path in (source, patch, target, source_bigtool):
+                path.write_bytes(b"fixture")
+            mkpsxiso = root / "mkpsxiso.exe"
+            mkpsxiso.write_bytes(b"fake-mkpsxiso")
+            profile = importer.load_profile()
+            profile["source"]["bigtool_sha256"] = None
+            tools = importer.ToolPaths(
+                Path("xdelta"), Path("dumpsxiso"), root / "missing-target-bigtool.exe",
+                mkpsxiso, python=Path("python.exe"), source_bigtool=source_bigtool
+            )
+            with mock.patch.object(importer.subprocess, "run") as run_mock:
+                with self.assertRaisesRegex(ValueError, "pinned CTR-tools target bigtool"):
+                    importer.build_image(source, patch, target, root / "output", tools, profile=profile)
+            run_mock.assert_not_called()
 
     def test_build_image_rejects_using_the_same_file_as_source_and_target(self):
         importer = self.importer()

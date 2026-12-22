@@ -40,9 +40,13 @@ Required inputs:
   mode-aware registry generated from both manifests. `source_profiles.json`
   pins the `GASMODSC.BIN` SHA-256 produced by the mode-aware CI build; the
   builder refuses target images carrying an older module.
-- XDelta3, CTR-tools `bigtool`, and mkpsxiso executables. Disc extraction can
-  use either `dumpsxiso.exe` or the launcher's bundled Python plus its
-  `pydumpsxiso` extension.
+- XDelta3, two CTR-tools `bigtool` executables, and mkpsxiso. The LRPG2 source
+  BIGFILE requires the pinned legacy tool (`source.bigtool_sha256`); the
+  personalized Gasmoxian target uses the pinned CTR-tools r14 tool
+  (`target.bigtool_sha256`). The launcher package preserves the legacy binary
+  as `tools/lrpg2_tracks/bin/bigtool-source.exe` before installing r14 over the
+  normal plugin path. Disc extraction can use either `dumpsxiso.exe` or the
+  launcher's bundled Python plus its `pydumpsxiso` extension.
 
 First verify and extract the source pairs:
 
@@ -57,6 +61,7 @@ python tools/lrpg2_tracks/import_tracks.py extract `
   --work-dir "<new-empty-work-directory>" `
   --xdelta "<xdelta3.exe>" `
   --python "<launcher-python.exe>" `
+  --source-bigtool "<legacy-bigtool.exe>" `
   --bigtool "<bigtool.exe>"
 ```
 
@@ -70,6 +75,7 @@ python tools/lrpg2_tracks/import_tracks.py build `
   --output-dir "<new-output-directory>" `
   --xdelta "<xdelta3.exe>" `
   --python "<launcher-python.exe>" `
+  --source-bigtool "<legacy-bigtool.exe>" `
   --bigtool "<bigtool.exe>" `
   --mkpsxiso "<mkpsxiso.exe>"
 ```

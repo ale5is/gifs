@@ -6,7 +6,9 @@ CTR Gasmoxian Launcher - Windows x64
    blocks the EXE.
 3. Select your own clean CTR NTSC-U BIN or a CUE that references one BIN.
    Multi-BIN CUE layouts are not supported.
-4. Choose an output folder and run Prepare/Patch.
+4. Select your own `NEWUPDATE.xdelta`. It is required for the 19 LRPG2 entries
+   already present in the Gasmoxian menu; the launcher does not distribute it.
+5. Choose an output folder and run Prepare/Patch.
 
 Before building, the launcher verifies build-info.json schema version 2:
 - CI project commit and workflow run.
@@ -29,9 +31,17 @@ Before publishing the final BIN/CUE, the constructor verifies the rebuilt
 BIGFILE: 608 base entries, 606 retail entries byte-identical, only overlays
 230/232 rebuilt, and four LGP 1P assets appended at 608-611. It also verifies
 the output CUE, the final BIN SHA256 and that the original BIN SHA256 is intact.
-The output names are CTR-Gasmoxian-LGP.bin and CTR-Gasmoxian-LGP.cue. Old
-timestamped images created by this launcher are removed only after a new image
-passes validation.
+
+The launcher then verifies `NEWUPDATE.xdelta` against
+`tools/lrpg2_tracks/source_profiles.json`, reconstructs the patched source disc
+from the same clean retail BIN, and runs the LRPG2 importer against the verified
+Gasmoxian+LGP intermediate image. It requires 612 final BIGFILE entries, all 38
+LRPG2 LEV/VRM replacements, 574 non-target entries unchanged, and the four LGP
+assets at 608-611 unchanged. The final output is
+`CTR-Gasmoxian-LRPG2.bin` / `CTR-Gasmoxian-LRPG2.cue`, accompanied by
+`CTR-Gasmoxian-LRPG2-import-report.json`. A missing or incorrect patch aborts
+the build; an LGP-only intermediate image is never published or accepted by
+PLAY. The original retail BIN and both source patches remain untouched.
 
 PLAY configures DuckStation for CTR only, starts GServer, opens DuckStation with
 fastboot, waits for its shared-memory mapping and then starts GClient. GClient
@@ -47,7 +57,8 @@ Stop Session closes GClient, GServer and DuckStation after validating their
 recorded PIDs and executable paths. ServerOnly can be used to host the server
 without launching DuckStation or GClient.
 
-The launcher does not include the commercial game, BIOS or LGP track assets.
+The launcher does not include the commercial game, BIOS, LGP track assets or
+`NEWUPDATE.xdelta`.
 The first preparation needs Internet access and may take several minutes.
 For disc extraction, the launcher downloads the pymkpsxiso 0.3.0 wheel only as
 the source of the pydumpsxiso extension and its MSVC runtime DLL. It extracts
@@ -58,4 +69,6 @@ Logs are stored under:
 %LOCALAPPDATA%\PavoGasmoxianLauncher\logs\
 
 The runtime build is not considered validated until DuckStation reaches the
-Gasmoxian server selector and both custom tracks load in-game.
+Gasmoxian server selector and all 21 registered tracks (19 LRPG2 and two LGP)
+can be selected and loaded in-game. The import report's `mapping_status` values
+remain `inferred` until those runtime checks are completed.

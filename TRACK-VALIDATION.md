@@ -2,14 +2,14 @@
 
 ## Estado actual
 
-La integración está en una nueva revisión estructural del loader y del constructor de imágenes. Las pruebas estáticas locales pasan, pero la compilación MIPS de estos últimos cambios y el arranque real en DuckStation todavía están pendientes. Las imágenes de pruebas anteriores que mostraron pantalla negra no se consideran válidas para distribución.
+La revisión actual incluye la corrección de liberación de la cola CD asíncrona, compilada por GitHub Actions #225 desde `d4ccc51`. El constructor generó una imagen base Gasmoxian+LGP y la segunda etapa importó los 19 pares LRPG2. Ambas imágenes superan la verificación estructural; la validación de arranque, selector y carga de pistas en DuckStation sigue pendiente. Las imágenes anteriores que mostraron pantalla negra no se consideran válidas para distribución.
 
 No modificar ni sobrescribir el BIN original del usuario. El constructor trabaja sobre una copia y solo publica una nueva imagen después de validar el BIGFILE, el CUE y el hash del original.
 
 ## BIN original y parche oficial Gasmoxian
 
 - BIN original NTSC-U: CTR - Crash Team Racing (USA).bin.
-- Tamaño observado: 606,366,768 bytes.
+- Tamaño observado: 605,698,800 bytes.
 - SHA256 original: F780BF2331476AABFC00772FA758B12DD95EBFBC907968132CBD3CDD4E2C07C0.
 - Parche oficial: https://github.com/kkv0n/Penguin-MODSK/releases/download/Patch/octr_gasmoxian.xdelta
 - SHA256 del parche oficial: D4E9BA448369B9AC6CB179D16E19052C74763D0ECA619599ECBE9529C9485AE8.
@@ -54,6 +54,18 @@ El script mods/Levels/PS1_TrackROM/Download-LgpTracks.ps1:
 8. Copia los cuatro archivos al directorio de trabajo del constructor.
 
 El XDELTA y los assets se guardan localmente en Downloads/CTR-Gasmoxian-Launcher-Windows-x64/cache y tracks/LGP1P. El autor no especifica permisos de redistribución: no subir esos archivos al repositorio ni incluirlos en artefactos públicos.
+
+## Segunda etapa: LRPG2
+
+El parche `NEWUPDATE.xdelta` es una transformación independiente desde el mismo BIN retail limpio; no se aplica en cadena sobre el BIN LGP. `tools/lrpg2_tracks/import_tracks.py build` reconstruye su BIGFILE y sustituye 19 pares LEV/VRM dentro de las posiciones retail 0-607 de una imagen Gasmoxian+LGP ya construida.
+
+- SHA256 de `NEWUPDATE.xdelta`: `917ABDF79AE8EDEAE3DBE26FE85EDC8E3AE60E360D2118E44A9616F0A7140500`.
+- BIN LRPG2 reconstruido desde retail: 647,183,376 bytes, SHA256 `B74C0CE0153C69572A410F72753C0F845401FAE01276EE8E0A3843265218DA7B`.
+- La segunda etapa reemplaza 38 entradas (19 pares), verifica 574 entradas no objetivo y protege los recursos LGP anexados en 608-611.
+- La imagen run225 resultante mide 617,992,704 bytes y tiene SHA256 `8866F0C0002662C322694978688AC4F1410743A3EDF4CF827478158EB931E5A1`.
+- Los 19 nombres y candidatos `game_level_id` continúan con `mapping_status=inferred`; no se deben promover a confirmados sin ver el selector y cargar cada pista.
+
+La orquestación del launcher ya exige `NEWUPDATE.xdelta`, valida su hash contra `source_profiles.json`, ejecuta `import_tracks.py build` después de verificar la base Gasmoxian+LGP y publica únicamente `CTR-Gasmoxian-LRPG2.bin/.cue` junto con `import-report.json`. La prueba completa de este nuevo flujo del launcher todavía está pendiente; el run225 descrito arriba se construyó con el flujo de dos etapas anterior.
 
 ## Layout BIGFILE de la imagen final
 
@@ -108,9 +120,9 @@ El diagnóstico de boot se limpia en cada octr_entryHook. Los marcadores fuera d
 
 ## Launcher, CI y servidor local
 
-El workflow Build Gasmoxian local host genera los segmentos PS1, GClient.exe y GServer.exe. build-info.json contiene schema_version 2, commit, workflow run, tamaño/SHA256 de cada segmento, hashes de los ejecutables y mapa de memoria. El launcher rechaza paquetes antiguos o archivos que no coincidan con ese manifiesto.
+El workflow Build Gasmoxian local host genera los segmentos PS1, GClient.exe y GServer.exe. Actions #225 (`50927856741`, commit `d4ccc51`) compiló/linkó el código MIPS, compiló GClient/GServer y publicó el paquete Windows x64. `build-info.json` contiene schema_version 2, commit, workflow run, tamaño/SHA256 de cada segmento, hashes de los ejecutables y mapa de memoria. El launcher rechaza paquetes antiguos o archivos que no coincidan con ese manifiesto.
 
-El constructor aplica el parche oficial Gasmoxian al BIN limpio, extrae el LGP completo para obtener las variantes 1P, reconstruye la imagen y verifica el BIGFILE antes de publicarla. La salida usa CTR-Gasmoxian-LGP.bin y CTR-Gasmoxian-LGP.cue; después de una publicación correcta elimina las imágenes timestamped anteriores de este launcher. El BIN original permanece intacto.
+El constructor aplica el parche oficial Gasmoxian al BIN limpio, extrae el LGP completo para obtener las variantes 1P, reconstruye la imagen y verifica el BIGFILE antes de publicarla. En run225 la salida base fue `CTR-Gasmoxian-LGP.bin` (610,127,616 bytes, SHA256 `2F53DA9AD76FB77E81A5061F567E26526CB150CF3E6FE1C9A6EE7A915560B048`): 606 entradas retail intactas, overlays 230/232 reconstruidos y cuatro assets LGP anexados. El importador LRPG2 produjo después la imagen de 612 entradas descrita arriba. El BIN original permaneció intacto.
 
 Start-LocalHost.ps1 inicia GServer, abre DuckStation con fastboot, espera el mapa compartido y luego inicia GClient. GClient conserva su propia compuerta de boot/versión. El archivo local-server.pid registra PID y rutas exactas de cliente, servidor y DuckStation. Stop-LocalHost.ps1 valida nombre/ruta antes de detenerlos; la opción CloseDuckStation cierra la sesión completa. Si GClient termina, el host cierra DuckStation para no dejar una ventana negra huérfana.
 
@@ -125,21 +137,19 @@ El test ENet del workflow valida la respuesta SG_ROOMS v3 con 16 salas. Esto no 
 
 ## Verificación y pendientes
 
-Comprobado localmente en esta revisión:
+Comprobado en la revisión run225:
 
-- 53 pruebas Python de loader, BIGFILE, parche base, estructura LEV y launcher pasaron; también pasaron los seis scripts PowerShell de DuckStation, mkpsxiso, orden del host, CD asíncrono, attach temprano de GClient e intro skip.
-- GClient ahora lee el tail de diagnóstico `0x8000C3F0..0x8000C3FC` fuera de `OnlineCTR`: marcador de arranque, tamaño del módulo, estado principal y estado de inicialización de drivers. Esto permite distinguir fallo de lectura CD, hook no alcanzado y bloqueo posterior sin escribir en la estructura de red.
-- Los cinco scripts PowerShell modificados pasaron el parser de PowerShell.
-- xdelta3 3.0.11.1 aplicó el parche completo LGP y produjo exactamente el tamaño y SHA256 esperados.
-- Los cuatro assets LGP 1P en src/tracks coinciden con el manifiesto y los hashes fijados.
-- El BIN original conserva el SHA256 esperado.
+- 110/110 pruebas Python y los siete contratos PowerShell locales pasaron.
+- Actions #225 compiló/linkó el código MIPS y compiló GClient/GServer; el paquete Windows x64 pasó su validación de manifiesto.
+- El constructor verificó las 606 entradas retail, los overlays 230/232 y los cuatro recursos LGP 608-611; el importador LRPG2 verificó 38 reemplazos y 574 entradas no objetivo sin alterar 608-611.
+- El módulo `GASMODSC.BIN` del paquete tiene 576,812 bytes y SHA256 `627D26B7665A3AAF140E77A08251031063A41AE4938AB333F2202F31AF874A38`; coincide con el pin `gasmoxian_module_sha256` del perfil LRPG2.
+- El BIN original conserva el SHA256 `F780BF2331476AABFC00772FA758B12DD95EBFBC907968132CBD3CDD4E2C07C0`.
 
 Pendiente:
 
-1. Confirmar el workflow Actions #128: compilación/link MIPS, cliente/servidor Windows, prueba ENet y validación del manifiesto schema 2. El #127 compiló MIPS y GServer/GClient, pero el empaquetado detectó aritmética PowerShell con direcciones hexadecimales de 32 bits; ahora se convierten a Int64 antes de comparar.
-2. Descargar el nuevo paquete CI y construir una imagen nueva desde el BIN original.
-3. Confirmar que la comparación BIGFILE da 606 entradas intactas, overlays 230/232 reconstruidos y cuatro assets anexados.
-4. Probar en DuckStation que el loader llega al selector Gasmoxian, inicia GClient y permite cargar Hasty Hedges y Wumpa World.
-6. Probar al menos dos clientes contra el servidor local y completar una carrera.
+1. Registrar el resultado completo de la sesión DuckStation run225 actualmente abierta con la imagen LRPG2. No reutilizar los valores GDB de imágenes anteriores: el BIN y el módulo de run225 tienen hashes distintos.
+2. Confirmar visualmente el selector Gasmoxian y cargar individualmente Hasty Hedges, Wumpa World y las 19 pistas LRPG2; sus asignaciones siguen inferidas.
+3. Ejecutar el constructor integrado con el BIN y `NEWUPDATE.xdelta` reales; verificar que publica el mismo hash LRPG2 run225 y que falta/parche incorrecto no deja `last-build.json` ni habilita PLAY.
+4. Iniciar GClient/GServer con el perfil oficial y probar al menos dos clientes hasta completar una carrera.
 
-Hasta completar los pasos runtime, no declarar corregida la pantalla negra ni distribuir la imagen como validada.
+Hasta completar los pasos runtime y la prueba end-to-end del nuevo launcher, no declarar resuelta la pantalla negra ni distribuir la imagen como validada.

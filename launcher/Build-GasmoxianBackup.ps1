@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$InputPath,
-    [Parameter(Mandatory = $true)][string]$OutputDirectory
+    [Parameter(Mandatory = $true)][string]$OutputDirectory,
+    [string]$Lrpg2PatchPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,6 +15,7 @@ $LogPath = Join-Path $StateRoot 'logs\patch.log'
 $ResultPath = Join-Path $StateRoot 'last-build.json'
 New-Item -ItemType Directory -Path (Split-Path -Parent $LogPath) -Force | Out-Null
 Set-Content -LiteralPath $LogPath -Value '' -Encoding UTF8
+Remove-Item -LiteralPath $ResultPath -Force -ErrorAction SilentlyContinue
 
 function Write-Log([string]$Message) {
     $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $Message"
@@ -29,6 +31,32 @@ function Write-Log([string]$Message) {
             Start-Sleep -Milliseconds 100
         } finally {
             if ($null -ne $stream) { $stream.Dispose() }
+        }
+    }
+}
+
+function Assert-NoOutputInputCollision([string]$DestinationDirectory, [string[]]$ProtectedPaths) {
+    if ([string]::IsNullOrWhiteSpace($DestinationDirectory)) {
+        throw 'La carpeta de destino no puede estar vacía.'
+    }
+    $destinationRoot = [IO.Path]::GetFullPath($DestinationDirectory)
+    $destinationNames = @(
+        'CTR-Gasmoxian-LRPG2.bin',
+        'CTR-Gasmoxian-LRPG2.cue',
+        'CTR-Gasmoxian-LRPG2-import-report.json',
+        '.CTR-Gasmoxian-LRPG2.bin.new',
+        '.CTR-Gasmoxian-LRPG2.cue.new',
+        '.CTR-Gasmoxian-LRPG2-import-report.json.new'
+    )
+    $protectedFullPaths = @($ProtectedPaths | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object {
+        [IO.Path]::GetFullPath($_)
+    })
+    foreach ($name in $destinationNames) {
+        $destinationPath = [IO.Path]::GetFullPath((Join-Path $destinationRoot $name))
+        foreach ($protectedPath in $protectedFullPaths) {
+            if ([string]::Equals($destinationPath, $protectedPath, [StringComparison]::OrdinalIgnoreCase)) {
+                throw "El destino de publicación '$destinationPath' coincide con una entrada protegida '$protectedPath'. Elegí otra carpeta de salida."
+            }
         }
     }
 }
@@ -360,6 +388,9 @@ function Copy-ProjectSource([string]$Source, [string]$Destination) {
     if ($LASTEXITCODE -ge 8) { throw "No se pudo preparar la copia de trabajo (robocopy $LASTEXITCODE)." }
 }
 
+$publishStageDirectory = $null
+$publishedPaths = @()
+
 try {
     Write-Log '=== CTR Gasmoxian: inicio del parcheado ==='
     $resolvedInput = (Resolve-Path -LiteralPath $InputPath).Path
@@ -402,6 +433,63 @@ try {
     if (Test-Path -LiteralPath (Join-Path $script:AppRoot 'Project\config.json')) { $projectSource = Join-Path $script:AppRoot 'Project' }
     elseif (Test-Path -LiteralPath (Join-Path $script:AppRoot 'config.json')) { $projectSource = $script:AppRoot }
     else { throw 'No se encontró el proyecto CTR dentro del paquete del launcher.' }
+
+    if ([string]::IsNullOrWhiteSpace($Lrpg2PatchPath)) {
+        throw 'NEWUPDATE.xdelta es obligatorio: el módulo CI expone 19 pistas LRPG2 y no se publicará una imagen sin sus recursos verificados.'
+    }
+    $lrpg2PatchPath = [IO.Path]::GetFullPath($Lrpg2PatchPath)
+    if (-not (Test-Path -LiteralPath $lrpg2PatchPath -PathType Leaf)) {
+        throw 'Falta NEWUPDATE.xdelta. El módulo CI expone 19 pistas LRPG2 y no se publicará una imagen sin sus recursos verificados.'
+    }
+    Assert-NoOutputInputCollision -DestinationDirectory $OutputDirectory -ProtectedPaths @($binPath, $cuePath, $lrpg2PatchPath)
+    $lrpg2ProfilesPath = Join-Path $projectSource 'tools\lrpg2_tracks\source_profiles.json'
+    if (-not (Test-Path -LiteralPath $lrpg2ProfilesPath -PathType Leaf)) {
+        throw 'El paquete no contiene tools\lrpg2_tracks\source_profiles.json; descargá el launcher completo más reciente.'
+    }
+    $lrpg2ProfilesDocument = Get-Content -LiteralPath $lrpg2ProfilesPath -Raw | ConvertFrom-Json
+    if ($lrpg2ProfilesDocument.schema_version -ne 1) { throw 'El perfil de importación LRPG2 tiene una versión de esquema no compatible.' }
+    $lrpg2Profile = @($lrpg2ProfilesDocument.profiles | Where-Object { $_.profile_id -eq 'ctr-ntsc-u-newupdate' } | Select-Object -First 1)[0]
+    if ($null -eq $lrpg2Profile -or $lrpg2Profile.game_id -ne 'SCUS-94426' -or
+        $lrpg2Profile.source.bigfile_entry_count -ne 608 -or
+        $lrpg2Profile.target.profile_id -ne 'gasmoxian-lgp-612' -or
+        $lrpg2Profile.target.bigfile_entry_count -ne 612) {
+        throw 'El perfil LRPG2 no corresponde al BIN NTSC-U y al BIGFILE Gasmoxian+LGP de 612 entradas.'
+    }
+    $expectedLrpg2SourceHash = ([string]$lrpg2Profile.source.base_disc_sha256).ToUpperInvariant()
+    $expectedLrpg2PatchHash = ([string]$lrpg2Profile.source.patch_sha256).ToUpperInvariant()
+    $expectedLrpg2ModuleHash = ([string]$lrpg2Profile.target.gasmoxian_module_sha256).ToUpperInvariant()
+    $expectedLrpg2SourceBigtoolHash = ([string]$lrpg2Profile.source.bigtool_sha256).ToUpperInvariant()
+    $expectedLrpg2TargetBigtoolHash = ([string]$lrpg2Profile.target.bigtool_sha256).ToUpperInvariant()
+    if ($expectedLrpg2SourceHash -notmatch '^[0-9A-F]{64}$' -or
+        $expectedLrpg2PatchHash -notmatch '^[0-9A-F]{64}$' -or
+        $expectedLrpg2ModuleHash -notmatch '^[0-9A-F]{64}$' -or
+        $expectedLrpg2SourceBigtoolHash -notmatch '^[0-9A-F]{64}$' -or
+        $expectedLrpg2TargetBigtoolHash -notmatch '^[0-9A-F]{64}$') {
+        throw 'El perfil LRPG2 no contiene hashes SHA256 completos para el BIN, los parches, GASMODSC.BIN y ambos bigtool.'
+    }
+    $sourceBigtoolPackagePath = Join-Path $projectSource 'tools\lrpg2_tracks\bin\bigtool-source.exe'
+    if (-not (Test-Path -LiteralPath $sourceBigtoolPackagePath -PathType Leaf)) {
+        $sourceBigtoolPackagePath = Join-Path $projectSource 'plugins\ctr-tools\bigtool.exe'
+    }
+    if (-not (Test-Path -LiteralPath $sourceBigtoolPackagePath -PathType Leaf)) {
+        throw 'El paquete no contiene el bigtool legacy requerido para leer el BIGFILE LRPG2.'
+    }
+    $sourceBigtoolPackageHash = (Get-FileHash -LiteralPath $sourceBigtoolPackagePath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($sourceBigtoolPackageHash -ne $expectedLrpg2SourceBigtoolHash) {
+        throw "El bigtool legacy del paquete no coincide con el SHA256 LRPG2 fijado (actual=$sourceBigtoolPackageHash)."
+    }
+    if ($originalHash -ne $expectedLrpg2SourceHash) {
+        throw 'El BIN original no coincide con el perfil fuente requerido por NEWUPDATE.xdelta.'
+    }
+    $lrpg2PatchHash = (Get-FileHash -LiteralPath $lrpg2PatchPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($lrpg2PatchHash -ne $expectedLrpg2PatchHash) {
+        throw "NEWUPDATE.xdelta no coincide con el SHA256 fijado en source_profiles.json (actual=$lrpg2PatchHash). No se publicó ninguna imagen."
+    }
+    $protectedLrpg2Indices = @($lrpg2Profile.target.protected_entries | ForEach-Object { [int]$_.index })
+    if ($protectedLrpg2Indices.Count -ne 4 -or ($protectedLrpg2Indices -join ',') -ne '608,609,610,611') {
+        throw 'El perfil LRPG2 no protege exactamente los cuatro recursos LGP anexados en 608-611.'
+    }
+    Write-Log "NEWUPDATE.xdelta verificado por SHA256: $lrpg2PatchHash. La publicación exige los 19 pares LRPG2."
 
     $appRoot = $script:AppRoot
     $toolchainRoot = Ensure-Toolchain $appRoot
@@ -484,6 +572,10 @@ try {
     }
     $modulePath = Join-Path $sectionsDestination 'GASMODSC.bin'
     $moduleFileSize = (Get-Item -LiteralPath $modulePath).Length
+    $moduleHash = (Get-FileHash -LiteralPath $modulePath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($moduleHash -ne $expectedLrpg2ModuleHash) {
+        throw "GASMODSC.BIN ($moduleHash) no coincide con el módulo de 21 pistas fijado por source_profiles.json."
+    }
     $moduleMemory = $buildInfo.module_memory
     $moduleBaseAddress = [Convert]::ToInt64('80700000', 16)
     $moduleReservedEndAddress = [Convert]::ToInt64('807A0000', 16)
@@ -528,11 +620,25 @@ try {
     }
     Write-Log 'Servidor y cliente Gasmoxian Windows x64 verificados.'
 
+    $sourceBigtoolPath = Join-Path $gameRoot 'tools\lrpg2_tracks\bin\bigtool-source.exe'
+    if (-not (Test-Path -LiteralPath $sourceBigtoolPath -PathType Leaf)) {
+        New-Item -ItemType Directory -Path (Split-Path -Parent $sourceBigtoolPath) -Force | Out-Null
+        Copy-Item -LiteralPath $sourceBigtoolPackagePath -Destination $sourceBigtoolPath
+    }
+    $sourceBigtoolHash = (Get-FileHash -LiteralPath $sourceBigtoolPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($sourceBigtoolHash -ne $expectedLrpg2SourceBigtoolHash) {
+        throw 'El bigtool legacy preservado en el workspace cambió antes de importar LRPG2.'
+    }
+
     Ensure-CtrTools $gameRoot
     $officialPatch = Ensure-GasmoxianXdelta $appRoot
     $tracksScript = Join-Path $gameRoot 'mods\Levels\PS1_TrackROM\Download-LgpTracks.ps1'
     $tracksOutput = Join-Path $gameRoot 'mods\Levels\PS1_TrackROM\src\tracks'
     $bigtoolPath = Join-Path $gameRoot 'plugins\ctr-tools\bigtool.exe'
+    $targetBigtoolHash = (Get-FileHash -LiteralPath $bigtoolPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($targetBigtoolHash -ne $expectedLrpg2TargetBigtoolHash) {
+        throw "El bigtool r14 de destino no coincide con source_profiles.json (actual=$targetBigtoolHash)."
+    }
     Write-Log 'Extrayendo las variantes 1P del parche Lolo Racing GP completo…'
     try {
         & $tracksScript -OriginalBinPath $binPath -OutputDirectory $tracksOutput -CacheDirectory $script:CacheRoot -Xdelta3Path $officialPatch.Xdelta -PythonExe $pythonExe -BigtoolPath $bigtoolPath 2>&1 | ForEach-Object { Write-Log ([string]$_) }
@@ -731,26 +837,120 @@ try {
         throw 'El manifiesto LGP no corresponde al parche completo verificado.'
     }
 
+    $lrpg2Importer = Join-Path $gameRoot 'tools\lrpg2_tracks\import_tracks.py'
+    if (-not (Test-Path -LiteralPath $lrpg2Importer -PathType Leaf)) {
+        throw 'El paquete no contiene tools\lrpg2_tracks\import_tracks.py; no se puede completar el registro de 21 pistas.'
+    }
+    $lrpg2OutputDirectory = Join-Path $buildDirectory 'lrpg2-output'
+    if (Test-Path -LiteralPath $lrpg2OutputDirectory) {
+        Remove-Item -LiteralPath $lrpg2OutputDirectory -Recurse -Force
+    }
+    $intermediateOutputHash = (Get-FileHash -LiteralPath $builtBin -Algorithm SHA256).Hash.ToUpperInvariant()
+    Write-Log 'Importando los 19 pares LRPG2 sobre la imagen Gasmoxian+LGP ya verificada…'
+    $lrpg2ImportExit = Invoke-PythonLogged -PythonExe $pythonExe -Arguments @(
+        $lrpg2Importer,
+        'build',
+        '--source-bin', $binPath,
+        '--patch', $lrpg2PatchPath,
+        '--target-bin', $builtBin,
+        '--output-dir', $lrpg2OutputDirectory,
+        '--xdelta', $officialPatch.Xdelta,
+        '--python', $pythonExe,
+        '--source-bigtool', $sourceBigtoolPath,
+        '--bigtool', $bigtoolPath,
+        '--mkpsxiso', $mkpsxisoExe
+    )
+    if ($lrpg2ImportExit -ne 0) { throw "La segunda etapa LRPG2 falló (código $lrpg2ImportExit); no se publicará la imagen LGP-only." }
+
+    $lrpg2ImportReportPath = Join-Path $lrpg2OutputDirectory 'import-report.json'
+    if (-not (Test-Path -LiteralPath $lrpg2ImportReportPath -PathType Leaf)) {
+        throw 'El importador LRPG2 terminó sin producir import-report.json.'
+    }
+    $lrpg2ImportReport = Get-Content -LiteralPath $lrpg2ImportReportPath -Raw | ConvertFrom-Json
+    $lrpg2OutputBinName = [string]$lrpg2ImportReport.output_bin
+    $lrpg2OutputCueName = [string]$lrpg2ImportReport.output_cue
+    if ([IO.Path]::GetFileName($lrpg2OutputBinName) -ne $lrpg2OutputBinName -or
+        [IO.Path]::GetFileName($lrpg2OutputCueName) -ne $lrpg2OutputCueName) {
+        throw 'El informe LRPG2 contiene nombres de salida no seguros.'
+    }
+    $lrpg2BuiltBin = Join-Path $lrpg2OutputDirectory $lrpg2OutputBinName
+    $lrpg2BuiltCue = Join-Path $lrpg2OutputDirectory $lrpg2OutputCueName
+    if (-not (Test-Path -LiteralPath $lrpg2BuiltBin -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $lrpg2BuiltCue -PathType Leaf)) {
+        throw 'El importador LRPG2 no produjo el BIN/CUE declarado por su informe.'
+    }
+    $lrpg2BuiltBinInfo = Get-Item -LiteralPath $lrpg2BuiltBin
+    $lrpg2BuiltBinHash = (Get-FileHash -LiteralPath $lrpg2BuiltBin -Algorithm SHA256).Hash.ToUpperInvariant()
+    $lrpg2BuiltCueHash = (Get-FileHash -LiteralPath $lrpg2BuiltCue -Algorithm SHA256).Hash.ToUpperInvariant()
+    $verifiedProtectedEntries = @($lrpg2ImportReport.protected_entries_verified | ForEach-Object { [int]$_ })
+    if ($lrpg2ImportReport.schema_version -ne 1 -or
+        $lrpg2ImportReport.source_profile_id -ne $lrpg2Profile.profile_id -or
+        $lrpg2ImportReport.target_profile_id -ne $lrpg2Profile.target.profile_id -or
+        ([string]$lrpg2ImportReport.source_base_sha256).ToUpperInvariant() -ne $originalHash -or
+        ([string]$lrpg2ImportReport.source_patch_sha256).ToUpperInvariant() -ne $lrpg2PatchHash -or
+        ([string]$lrpg2ImportReport.reconstructed_source_sha256).ToUpperInvariant() -ne ([string]$lrpg2Profile.source.patched_disc_sha256).ToUpperInvariant() -or
+        ([string]$lrpg2ImportReport.target_input_sha256).ToUpperInvariant() -ne $intermediateOutputHash -or
+        ([string]$lrpg2ImportReport.target_module_sha256).ToUpperInvariant() -ne $moduleHash -or
+        ([string]$lrpg2ImportReport.source_bigtool_sha256).ToUpperInvariant() -ne $sourceBigtoolHash -or
+        ([string]$lrpg2ImportReport.target_bigtool_sha256).ToUpperInvariant() -ne $targetBigtoolHash -or
+        $lrpg2ImportReport.bigfile_entry_count -ne 612 -or
+        $lrpg2ImportReport.replaced_entry_count -ne 38 -or
+        $lrpg2ImportReport.unchanged_non_target_entries_verified -ne 574 -or
+        $verifiedProtectedEntries.Count -ne 4 -or ($verifiedProtectedEntries -join ',') -ne '608,609,610,611' -or
+        @($lrpg2ImportReport.tracks).Count -ne 19 -or
+        $lrpg2BuiltBinInfo.Length -ne [long]$lrpg2ImportReport.output_bin_size -or
+        $lrpg2BuiltBinHash -ne ([string]$lrpg2ImportReport.output_bin_sha256).ToUpperInvariant() -or
+        $lrpg2BuiltCueHash -ne ([string]$lrpg2ImportReport.output_cue_sha256).ToUpperInvariant()) {
+        throw 'El informe LRPG2 no demuestra los hashes, 38 reemplazos, 574 entradas intactas y cuatro recursos LGP protegidos.'
+    }
+    Write-Log "LRPG2 verificado: $($lrpg2ImportReport.bigfile_entry_count) entradas; 38 reemplazos; 574 entradas no objetivo intactas; LGP 608-611 protegido."
+
     New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
-    $destinationBin = Join-Path $OutputDirectory 'CTR-Gasmoxian-LGP.bin'
-    $destinationCue = Join-Path $OutputDirectory 'CTR-Gasmoxian-LGP.cue'
-    $stagedDestinationBin = Join-Path $OutputDirectory '.CTR-Gasmoxian-LGP.bin.new'
-    $stagedDestinationCue = Join-Path $OutputDirectory '.CTR-Gasmoxian-LGP.cue.new'
-    Remove-Item -LiteralPath $stagedDestinationBin, $stagedDestinationCue -Force -ErrorAction SilentlyContinue
-    Copy-Item -LiteralPath $builtBin -Destination $stagedDestinationBin
-    $cueText = Get-Content -LiteralPath $builtCue -Raw
-    $cueText = [regex]::Replace($cueText, [regex]::Escape([IO.Path]::GetFileName($builtBin)), [IO.Path]::GetFileName($destinationBin), [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    $destinationBin = Join-Path $OutputDirectory 'CTR-Gasmoxian-LRPG2.bin'
+    $destinationCue = Join-Path $OutputDirectory 'CTR-Gasmoxian-LRPG2.cue'
+    $destinationReport = Join-Path $OutputDirectory 'CTR-Gasmoxian-LRPG2-import-report.json'
+    foreach ($destinationPath in @($destinationBin, $destinationCue, $destinationReport)) {
+        if (Test-Path -LiteralPath $destinationPath) {
+            throw "Ya existe un archivo de salida '$destinationPath'. Elegí una carpeta vacía o conservá esa versión y usá otra carpeta."
+        }
+    }
+    $publishStageDirectory = Join-Path $OutputDirectory ('.ctr-lrpg2-publish-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $publishStageDirectory | Out-Null
+    $stagedDestinationBin = Join-Path $publishStageDirectory 'CTR-Gasmoxian-LRPG2.bin'
+    $stagedDestinationCue = Join-Path $publishStageDirectory 'CTR-Gasmoxian-LRPG2.cue'
+    $stagedDestinationReport = Join-Path $publishStageDirectory 'CTR-Gasmoxian-LRPG2-import-report.json'
+    Copy-Item -LiteralPath $lrpg2BuiltBin -Destination $stagedDestinationBin
+    $cueText = Get-Content -LiteralPath $lrpg2BuiltCue -Raw
+    $cueText = [regex]::Replace($cueText, [regex]::Escape([IO.Path]::GetFileName($lrpg2BuiltBin)), [IO.Path]::GetFileName($destinationBin), [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if ($cueText -notmatch [regex]::Escape([IO.Path]::GetFileName($destinationBin)) -or
+        $cueText -match [regex]::Escape([IO.Path]::GetFileName($lrpg2BuiltBin))) {
+        throw 'El CUE final no referencia el BIN LRPG2 publicado.'
+    }
     Set-Content -LiteralPath $stagedDestinationCue -Value $cueText -Encoding ASCII
+    Copy-Item -LiteralPath $lrpg2ImportReportPath -Destination $stagedDestinationReport
 
     $outputHash = (Get-FileHash -LiteralPath $stagedDestinationBin -Algorithm SHA256).Hash.ToUpperInvariant()
+    $outputCueHash = (Get-FileHash -LiteralPath $stagedDestinationCue -Algorithm SHA256).Hash.ToUpperInvariant()
+    $reportHash = (Get-FileHash -LiteralPath $stagedDestinationReport -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($outputHash -ne $lrpg2BuiltBinHash) {
+        throw 'El BIN preparado para publicar no coincide con el informe LRPG2.'
+    }
+    Move-Item -LiteralPath $stagedDestinationBin -Destination $destinationBin
+    $publishedPaths += $destinationBin
+    Move-Item -LiteralPath $stagedDestinationCue -Destination $destinationCue
+    $publishedPaths += $destinationCue
+    Move-Item -LiteralPath $stagedDestinationReport -Destination $destinationReport
+    $publishedPaths += $destinationReport
+    $publishedBinHash = (Get-FileHash -LiteralPath $destinationBin -Algorithm SHA256).Hash.ToUpperInvariant()
+    $publishedCueHash = (Get-FileHash -LiteralPath $destinationCue -Algorithm SHA256).Hash.ToUpperInvariant()
+    $publishedReportHash = (Get-FileHash -LiteralPath $destinationReport -Algorithm SHA256).Hash.ToUpperInvariant()
     $originalHashAfter = (Get-FileHash -LiteralPath $binPath -Algorithm SHA256).Hash.ToUpperInvariant()
-    if ($originalHashAfter -ne $originalHash) { throw 'El hash del respaldo original cambió inesperadamente; detené el proceso y conservá ambos archivos.' }
-    Move-Item -LiteralPath $stagedDestinationBin -Destination $destinationBin -Force
-    Move-Item -LiteralPath $stagedDestinationCue -Destination $destinationCue -Force
-    Get-ChildItem -LiteralPath $OutputDirectory -File -Filter 'CTR-Gasmoxian-LGP-*.bin' | Remove-Item -Force
-    Get-ChildItem -LiteralPath $OutputDirectory -File -Filter 'CTR-Gasmoxian-LGP-*.cue' | Remove-Item -Force
+    if ($publishedBinHash -ne $lrpg2BuiltBinHash -or $publishedCueHash -ne $outputCueHash -or
+        $publishedReportHash -ne $reportHash -or $originalHashAfter -ne $originalHash) {
+        throw 'La publicación final no coincide con los hashes verificados o el respaldo original cambió inesperadamente.'
+    }
     $result = [ordered]@{
-        version = 'CTR NTSC-U / Gasmoxian v3 / LGP Hasty Hedges + Wumpa World'
+        version = 'CTR NTSC-U / Gasmoxian v3 / 19 LRPG2 + LGP Hasty Hedges + Wumpa World'
         builtAt = (Get-Date).ToString('o')
         projectCommit = $buildInfo.project_commit
         workflowRun = $buildInfo.workflow_run
@@ -760,6 +960,22 @@ try {
         outputBin = $destinationBin
         outputCue = $destinationCue
         outputSha256 = $outputHash
+        outputCueSha256 = $outputCueHash
+        lrpg2Imported = $true
+        lrpg2SourceProfileId = [string]$lrpg2Profile.profile_id
+        lrpg2PatchPath = $lrpg2PatchPath
+        lrpg2PatchSha256 = $lrpg2PatchHash
+        lrpg2ModuleSha256 = $moduleHash
+        lrpg2SourceBigtoolSha256 = $sourceBigtoolHash
+        lrpg2TargetBigtoolSha256 = $targetBigtoolHash
+        lrpg2IntermediateOutputSha256 = $intermediateOutputHash
+        lrpg2ImportReportPath = $destinationReport
+        lrpg2ImportReportSha256 = $reportHash
+        lrpg2BigfileEntryCount = [int]$lrpg2ImportReport.bigfile_entry_count
+        lrpg2ReplacedEntriesVerified = [int]$lrpg2ImportReport.replaced_entry_count
+        lrpg2UnchangedEntriesVerified = [int]$lrpg2ImportReport.unchanged_non_target_entries_verified
+        lrpg2ProtectedEntriesVerified = $verifiedProtectedEntries
+        lrpg2RuntimeStatus = [string]$lrpg2ImportReport.runtime_status
         moduleSize = $moduleSize
         moduleLinkedSize = $moduleLinkedSize
         moduleFileSize = $moduleFileSize
@@ -772,20 +988,27 @@ try {
         lgpSourcePage = $lgpManifest.sourcePage
         lgpPatchSha256 = $lgpManifest.patchSha256
         lgpTrackAssets = $lgpManifest.trackAssets
-        originalBigfileEntriesPreserved = 606
+        baseOriginalBigfileEntriesPreserved = 606
         rebuiltOverlayEntries = $rebuiltOverlayEntries
         appendedBigfileEntries = 4
+        lrpg2ReplacedRetailEntries = 38
+        lrpg2UnchangedNonTargetEntries = 574
         originalPreserved = $true
     }
     $result | ConvertTo-Json | Set-Content -LiteralPath $ResultPath -Encoding UTF8
-    Write-Log '=== PARCHEADO TERMINADO CORRECTAMENTE ==='
+    Remove-Item -LiteralPath $publishStageDirectory -Recurse -Force -ErrorAction SilentlyContinue
+    $publishStageDirectory = $null
+    Write-Log '=== PARCHEADO LRPG2 + LGP TERMINADO CORRECTAMENTE ==='
     Write-Log "Imagen: $destinationBin"
     Write-Log "SHA256: $outputHash"
     Write-Log 'El archivo original conserva el mismo SHA256.'
     exit 0
 } catch {
-    foreach ($temporaryPath in @($stagedDestinationBin, $stagedDestinationCue)) {
-        if ($temporaryPath) { Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue }
+    foreach ($publishedPath in $publishedPaths) {
+        if ($publishedPath) { Remove-Item -LiteralPath $publishedPath -Force -ErrorAction SilentlyContinue }
+    }
+    if ($publishStageDirectory -and (Test-Path -LiteralPath $publishStageDirectory)) {
+        Remove-Item -LiteralPath $publishStageDirectory -Recurse -Force -ErrorAction SilentlyContinue
     }
     Write-Log "ERROR: $($_.Exception.Message)"
     Write-Log 'El respaldo original no se modifica; no se publica ninguna imagen incompleta.'
