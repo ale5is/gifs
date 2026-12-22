@@ -24,6 +24,7 @@ on:
       - 'mods/Levels/PS1_TrackROM/**'
       - 'tools/gasmoxian_tracks/**'
       - 'tools/lrpg2_tracks/**'
+      - 'tools/diagnostics/**'
       - 'launcher/**'
       - 'plugins/plugin.py'
 
@@ -43,6 +44,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Compile bounded runtime diagnostic scripts
+        shell: pwsh
+        run: python -m py_compile tools/diagnostics/capture_bios_gpustat_wait.py
 
       - name: Validate track registry and source contracts
         shell: pwsh

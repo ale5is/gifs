@@ -231,6 +231,33 @@ The run231 trace also showed an A0-vector dispatch with `R9=0x72` immediately be
 
 References: https://psx.wiki/system/bios/a-functions/ (A(72h) `_96_remove`); https://psx-spx.consoledev.net/dev/ps1/kernelbios/cdrom-functions/ (A(72h) and `_96_remove` behavior).
 
+## DuckStation 0.1.13282 GPU timing source audit — 2026-12-22
+
+The exact local emulator binary used for the run230/231 investigations is now pinned, rather than relying on the UI label alone:
+
+- Product/File version: `0.1.13282`.
+- Embedded `gasmoxian-duckstation-version.txt`: `9630c98`.
+- Executable SHA-256: `3872C1B8BA0BE8E010B5380A8AFD1AD1E34340386EB0BF827D01E5E30A6379D9` (11,887,104 bytes).
+- The corresponding upstream source can be inspected at `https://github.com/stenzek/duckstation/tree/9630c98`.
+
+The source confirms that the BIOS wait should be driven by CRTC timing, not by display presentation:
+
+- `GPU::ReadRegister(4)` checks `IsCRTCScanlinePending()` and calls `SynchronizeCRTC()` before returning `GPUSTAT.bits` (`src/core/gpu.cpp:1128-1145`).
+- `GPU::CRTCTickEvent` advances `current_tick_in_scanline` and `current_scanline` from elapsed system ticks, updates VBlank transitions, and updates bit 31 (`src/core/gpu.cpp:1982-2121`). In interleaved 480i, bit 31 is computed from the active display field/VRAM row parity; while VBlank it is forced to the display-start row parity (`src/core/gpu.cpp:2106-2118`).
+- `GPU::SetCRTCVBlank` updates the VBlank IRQ and switches the display field; it does not gate or stop the CRTC (`src/core/gpu.cpp:1934-1968`).
+- GP1(03h) `SetDisplayDisable` synchronizes the CRTC and changes only `GPUSTAT.display_disable` (`src/core/gpu.cpp:2380-2393`). `IsDisplayDisabled()` controls whether the display is presented (`src/core/gpu.cpp:1789`); it is not a condition that disables `CRTCTickEvent` or the scanline counter.
+- `GPUSTATReg::InInterleaved480iMode()` is exactly bits 19 and 22 together (`src/core/gpu_types.h:200-204`). The run231 sample `0x14CE220A` has both set, so this code path applies.
+
+Consequently, **display-disable by itself is not a supported explanation for a permanently zero bit 31 in this DuckStation build**. The source does not show display-disable freezing CRTC time. A more specific source-level candidate is `GP1(07h)` programming equal vertical start/end lines (`Y1 == Y2`): in `CRTCTickEvent`, both `reached_start` and `reached_end` then become true together, but the strict `start_line < end_line` / `end_line < start_line` checks prevent the `SetCRTCVBlank(false)` transition. Since reset begins in VBlank, this can leave `in_vblank=true` indefinitely. Both Y values zero also map to the same `wrap_line`. In 480i, GPUSTAT bit 31 then remains equal to the display-start Y parity throughout VBlank; for even Y it remains zero. This is a concrete emulator-code path that matches the observed status, but **the run231 `GP1(07h)` value and CRTC `in_vblank` state were not preserved**, so it is not yet attributed to this run. Command mapping matters: GP1(06h) sets the horizontal display range; GP1(07h) sets the vertical display range.
+
+The ROM branch correction adds one required item to that capture: recover `t0` at `0xBFC41D58` and trace its caller/stack source. The current CPU trace confirms the nonzero branch was taken, but does not establish why the caller requested the wait.
+
+A fresh decisive capture must record, from the same process and boot: GP1(00h) reset writes; GP1(05h) display start address (including Y); GP1(06h) horizontal display range; GP1(07h) vertical display range; GP1(08h) mode writes; GP1(03h) display-disable writes; then at the BIOS polling loop, `t0`, GPUSTAT, CRTC scanline/field/VBlank state, and whether the CRTC timing event continues to advance. The GPU debugger's Timing pane exposes current scanline, field, interlace and display output; use it while the CPU is paused at the loop. DuckStation's CPU-overclock code scales CRTC line timing and preserves beam position when the clock changes; there is no current evidence that 4x alone freezes bit 31, so a 1x A/B is secondary to obtaining GP1(05h/07h) and VBlank state.
+
+The bounded GDB helper is now available at `tools/diagnostics/capture_bios_gpustat_wait.py`; usage and safety requirements are in `tools/diagnostics/README.md`. It sets temporary breakpoints at the relocated BIOS branch/loop, records `t0` and the first CPU-side GPUSTAT samples, avoids extra MMIO reads before the BIOS sample, removes its breakpoints, and leaves the CPU paused. It does not enable the multi-gigabyte native CPU trace.
+
+This audit is static source evidence only. No DuckStation process was attached to, resumed, or stopped; no emulator profile or user settings were changed.
+
 ## Run231 GPUSTAT/VSync cross-check — 2026-12-22
 
 The exact run231 final BIN SHA-256 is `5D30A97B228258FF21B3C6AC4C24C6ABD0518818C34D983A1F9147D83F38E5B4`, matching the build report. The ISO is MODE2/2352: file data must be extracted as 2048 user bytes per sector while skipping the 304-byte raw-sector overhead. An initial contiguous raw-sector read was invalid and its apparent hash mismatch was discarded.
@@ -264,7 +291,7 @@ BFC41D94  beq  t6, zero, 0xBFC41D84
 BFC41D98  nop
 ```
 
-The preceding BIOS instructions load the GPUSTAT pointer from kernel global `0x80079CBC`, set mask `0x80000000`, take the initial sample in `v1`, and test bit 19 before entering the loop. This matches the trace's reported `a1=0x1F801814`, `v0=0x80000000`, and `v1=0x14CE220A`; that sample has bit 19=1 (480-line mode), bit 22=1 (interlace), bit 23=1 (display disabled), and bit 31=0. In 480-line interlace, GPUSTAT bit 31 changes each field and is zero during VBlank; the BIOS helper waits for it to change. The PSX-SPX GPU reference documents this behavior at https://psx-spx.consoledev.net/graphicsprocessingunitgpu/ and https://psx-spx.consoledev.net/psx-spx.pdf#page=30.
+The preceding BIOS instructions load the GPUSTAT pointer from kernel global `0x80079CBC`, take the initial sample into `v1`, and later set mask `0x80000000`. Important correction from the ROM words at offsets `0x41D4C..0x41D7C`: the `and v0,v1,0x00080000` at `0xBFC41D54` computes bit 19, but the following branch at `0xBFC41D58` tests **`t0`**, not `v0`. The loop is therefore conditional on the caller-supplied `t0` being nonzero; the trace proves that branch was taken but did not record `t0`, so its source/value still needs to be recovered. If the branch is taken, the code samples GPUSTAT, compares bit 31 against the initial sample, and enters the polling loop only if that bit has not changed. The trace's reported `a1=0x1F801814`, `v0=0x80000000`, and `v1=0x14CE220A` match the loop. That sample has bit 19=1 (480-line mode), bit 22=1 (interlace), bit 23=1 (display disabled), and bit 31=0. In 480-line interlace, GPUSTAT bit 31 changes each field and is zero during VBlank; the BIOS helper waits for it to change. The previous sentence claiming bit 19 itself gates entry was incorrect and is superseded. The PSX-SPX GPU reference documents this behavior at https://psx-spx.consoledev.net/graphicsprocessingunitgpu/ and https://psx-spx.consoledev.net/psx-spx.pdf#page=30.
 
 The PC mapping is explained by BIOS shell relocation, not an accidental game overwrite: the BIOS ROM map identifies `0xBFC18000` as intro/boot-menu code/data decompressed and relocated to RAM; `LoadRunShell` copies `0x67FF0` bytes from `0xBFC18000` to `0x80030000`, flushes cache, and jumps to `0x80030000`. Therefore `0x80030000 + (0xBFC41D84 - 0xBFC18000) = 0x80059D84` exactly. The trace PC is the relocated BIOS shell routine. Source: https://github.com/emu-russia/psxrev/blob/master/wiki_eng/bios.md; BIOS ROM map: https://psx.wiki/system/bios/.
 
