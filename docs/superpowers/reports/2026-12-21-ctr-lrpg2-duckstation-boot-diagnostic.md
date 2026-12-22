@@ -174,3 +174,20 @@ Using only the launcher artifact `17509162175` from successful CI run #231, the 
 - Source clean retail BIN remained 605,698,800 bytes with SHA-256 `F780BF2331476AABFC00772FA758B12DD95EBFBC907968132CBD3CDD4E2C07C0`; `NEWUPDATE.xdelta` remained 37,662,906 bytes with SHA-256 `917ABDF79AE8EDEAE3DBE26FE85EDC8E3AE60E360D2118E44A9616F0A7140500`.
 
 The report retains `runtime_status=not-tested-in-DuckStation`; all 19 mappings remain `inferred`. This completes the run231 build/CUE/integrity gate, not runtime compatibility. No PS1 compilation was performed locally, no original BIN/patch was modified, and no DuckStation process was launched by the image-build worker.
+
+## Run231 BIOS syscall and GPUSTAT wait-loop trace — 2026-12-22
+
+A fresh isolated DuckStation 0.1.13282 profile had `GameList.Paths` set to `C:\lrpg2-r231-20261222-a7f34c9d\output\CTR-Gasmoxian-LRPG2`, so this debugger session was configured for the run231 rebuilt image. CPU tracing was enabled before continuing execution. The first BIOS trace ends at `BFC0D960` (`addiu a0,zero,1`) followed by `BFC0D964: syscall`; the CPU trace records `Cause=0x20`, `EPC=0xBFC0D964`, and the exception vector at `0x80000080`. The vector jumps to the installed handler at `0x00000C80`, which saves the exception context and dispatches the syscall. The trace returns through `BFC0D968: jr ra` to `BFC072C8`. Therefore this initial Syscall exception is an intentional BIOS syscall path, not evidence of a fatal vector fault.
+
+The later sustained wait is not a CD-ROM poll. `include/psn00bsdk/include/hwregs_c.h` defines `GPU_GP1` as `IOBASE | 0x1814` (`0x1F801814`) and `CD_STAT` as `IOBASE | 0x1800` (`0x1F801800`). The CPU trace's first `0x80059D84` occurrence is at byte offset `1,601,230,762` in `cpu_log.txt`. The surrounding instructions load `a1=0x1F801814`, set the mask `v0=0x80000000`, sample GPUSTAT into `v1=0x14CE220A`, then repeatedly execute:
+
+- `0x80059D84: lw t4,0(a1)`
+- `0x80059D8C: xor t5,v1,t4`
+- `0x80059D90: and t6,t5,v0`
+- `0x80059D94: beq t6,zero,0x80059D84`
+
+The sampled GPUSTAT value has bit 19 (480-line mode) set, bit 22 (vertical interlace) set, bit 23 (display disabled) set, and bit 31 clear. The trace repeats the same bit-31 polling loop through its 8,818,790,343-byte end; it does not show a changing field bit. GPUSTAT bit 31 is the even/odd field indicator; PSX-SPX documents that it changes per frame in 480-line mode and per scanline in 240-line mode, and is zero during VBlank. This is consistent with a GPU field/VSync wait, not a CD read wait. A similar BIOS loop is documented in the emulator field notes at https://emudocs.layle.dev/PSX/BIOS/; the register mapping and bit definitions are also documented at https://psx-spx.consoledev.net/psx-spx.pdf#page=30.
+
+This narrows the runtime blocker: after the expected BIOS syscall path, execution reaches a GPUSTAT bit-31 wait while the sampled status remains `0x14CE220A`. It does **not** yet prove why the field bit fails to change. The display-disabled state may be relevant, but a causal conclusion requires tracing the GP1(08h) display-mode writes and checking GPUSTAT/field transitions against DuckStation's GPU timing. The game did not reach the track selector, and no track mapping is promoted from `inferred`.
+
+The native trace grew to 8.8 GB. After extracting the relevant first/last evidence, tracing was stopped, the run231 CPU was paused, and only the run231 DuckStation debugger and its unused run231 GClient test process were closed. The isolated run231 DuckStation temp profile (including the 8.8 GB and 214 MB raw trace logs and copied executable/DLLs) was removed. Earlier run76 and run230 processes were left untouched. The untracked `.run227-screen-20261222.png` and pre-existing README/report edits were preserved.
