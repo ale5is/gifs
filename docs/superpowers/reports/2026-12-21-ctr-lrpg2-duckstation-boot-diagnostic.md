@@ -230,3 +230,18 @@ Current conclusion: the `SYS(01h)` exception is normal; the run230 `0x88888888..
 The run231 trace also showed an A0-vector dispatch with `R9=0x72` immediately before the BIOS wrapper at `BFC072B8` executes `SYS(01h)`. The BIOS function table maps `A(72h)` to `_96_remove()` (removal of the ISO-9660 CD-ROM filesystem driver); it is a distinct possible source of the internal critical-section syscall. The project has one explicit `_96_remove(); _96_init();` sequence in `MainKillGame_LaunchSpyro2()` before `LoadExec()` (`decompile/General/MAIN/MainKillGame_LaunchSpyro2.c:26-29`), but that path is only used when launching Spyro 2 and is not proven to be active in the CTR run. Therefore the EPC and `a0=1` identify `SYS(01h)` but do not uniquely identify `MainMain.c:802` as its caller. Keep both call paths distinct until the caller/RA chain is proven.
 
 References: https://psx.wiki/system/bios/a-functions/ (A(72h) `_96_remove`); https://psx-spx.consoledev.net/dev/ps1/kernelbios/cdrom-functions/ (A(72h) and `_96_remove` behavior).
+
+## Run231 GPUSTAT PC-to-image cross-check — 2026-12-22
+
+The earlier trace summary attributes a GPUSTAT polling loop to `PC=0x80059D84`. I cross-checked that address against the exact run231 final BIN, whose SHA-256 is `5D30A97B228258FF21B3C6AC4C24C6ABD0518818C34D983A1F9147D83F38E5B4` (matching the build report). The ISO is MODE2/2352: file data must be extracted as 2048 user bytes per sector while skipping the 304-byte raw-sector overhead. An initial contiguous raw-sector read was invalid and its apparent hash mismatch was discarded.
+
+Correct sector-wise extraction gives:
+
+- `SCUS_944.26`: 521,448 bytes, SHA-256 `7D06A9D3824098FF76569DEB52A4B1290FDEAEA924ED0CF0E1A4D5702563D4A9`.
+- `GASMODSC.BIN`: 576,812 bytes, SHA-256 `627D26B7665A3AAF140E77A08251031063A41AE4938AB333F2202F31AF874A38`, matching the run231 PS1-sections artifact.
+- At `0x80059D84`, the actual executable words are `00441023 A4E2002A 94E2003A 00031D03 00431023 A4E2003A 3C028009 8C42D2AC`; the first instruction is not the reported `lw t4,0(a1)`.
+- The reported four-instruction loop pattern (with the omitted instruction slot between the first `lw` and `xor`) was not found in the extracted `SCUS_944.26`, `GASMODSC.BIN`, or `BIGFILE.BIG`.
+
+Therefore the GPUSTAT observation remains a trace claim, but its reported PC/instruction mapping cannot currently be reconciled with the exact static run231 image. Possibilities include a runtime overwrite/overlay at `0x80059D84`, a trace from a different loaded image, or an address/instruction transcription/parsing error. The isolated profile's `GameList.Paths` setting identifies a search path, not definitive proof of the disc actually loaded. The raw 8.8 GB trace was removed with the temporary profile, so this distinction cannot be settled offline from the retained evidence.
+
+Do not change the A21 VRAM queue gate, CD-read logic, or GPU display-mode code based on the unverified loop attribution. A decisive follow-up requires a bounded fresh trace with the exact loaded CUE path and BIN hash recorded, plus the raw instruction word/bytes at the first visit to `0x80059D84` and any writes to that address. Preserve the trace and stop it promptly; do not use the previous deleted log as evidence. The BIOS `SYS(01h)` finding remains independently verified and is unaffected by this address discrepancy.
