@@ -97,6 +97,42 @@ function Publish-Lrpg2OutputDirectory([string]$StagedDirectory, [string]$OutputD
     return $destinationDirectory
 }
 
+function Update-Lrpg2PublishedImportReport(
+    [string]$ReportPath,
+    [string]$StagedBinPath,
+    [string]$StagedCuePath,
+    [string]$FinalBinName,
+    [string]$FinalCueName,
+    [string]$VerifiedBinHash
+) {
+    foreach ($path in @($ReportPath, $StagedBinPath, $StagedCuePath)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "No existe un archivo requerido para actualizar el informe LRPG2: $path"
+        }
+    }
+    if ([IO.Path]::GetFileName($FinalBinName) -ne $FinalBinName -or
+        [IO.Path]::GetFileName($FinalCueName) -ne $FinalCueName) {
+        throw 'Los nombres finales del BIN/CUE LRPG2 deben ser nombres de archivo simples.'
+    }
+
+    $report = Get-Content -LiteralPath $ReportPath -Raw | ConvertFrom-Json
+    $actualBinHash = (Get-FileHash -LiteralPath $StagedBinPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($actualBinHash -ne $VerifiedBinHash.ToUpperInvariant() -or
+        $actualBinHash -ne ([string]$report.output_bin_sha256).ToUpperInvariant()) {
+        throw 'El BIN preparado no conserva el hash ya verificado por el informe del importador.'
+    }
+
+    # The importer validates its original output names/hash before publication.
+    # Once the builder renames both files, make the copied report describe those
+    # exact staged artifacts; the CUE hash must be measured after its BIN line
+    # has been rewritten, not copied from the importer's pre-rename report.
+    $report.output_bin = $FinalBinName
+    $report.output_cue = $FinalCueName
+    $report.output_cue_sha256 = (Get-FileHash -LiteralPath $StagedCuePath -Algorithm SHA256).Hash.ToUpperInvariant()
+    $report | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $ReportPath -Encoding UTF8
+    return $report
+}
+
 function Invoke-PythonLogged([string]$PythonExe, [string[]]$Arguments) {
     # Some probes intentionally return nonzero (for example, checking whether
     # pydumpsxiso is installed before downloading its wheel). With
@@ -1014,6 +1050,14 @@ try {
     }
     Set-Content -LiteralPath $stagedDestinationCue -Value $cueText -Encoding ASCII
     Copy-Item -LiteralPath $lrpg2ImportReportPath -Destination $stagedDestinationReport
+
+    $lrpg2ImportReport = Update-Lrpg2PublishedImportReport `
+        -ReportPath $stagedDestinationReport `
+        -StagedBinPath $stagedDestinationBin `
+        -StagedCuePath $stagedDestinationCue `
+        -FinalBinName ([IO.Path]::GetFileName($stagedDestinationBin)) `
+        -FinalCueName ([IO.Path]::GetFileName($stagedDestinationCue)) `
+        -VerifiedBinHash $lrpg2BuiltBinHash
 
     $outputHash = (Get-FileHash -LiteralPath $stagedDestinationBin -Algorithm SHA256).Hash.ToUpperInvariant()
     $outputCueHash = (Get-FileHash -LiteralPath $stagedDestinationCue -Algorithm SHA256).Hash.ToUpperInvariant()

@@ -101,6 +101,24 @@ foreach ($required in @(
 )) {
     if (-not $builder.Contains($required)) { throw "The builder is missing LRPG2 integration contract: $required" }
 }
+foreach ($required in @(
+    'function Update-Lrpg2PublishedImportReport',
+    '$report.output_bin = $FinalBinName',
+    '$report.output_cue = $FinalCueName',
+    '$report.output_cue_sha256 = (Get-FileHash -LiteralPath $StagedCuePath',
+    '$lrpg2ImportReport = Update-Lrpg2PublishedImportReport',
+    '$reportHash = (Get-FileHash -LiteralPath $stagedDestinationReport'
+)) {
+    if (-not $builder.Contains($required)) { throw "The builder is missing final-name import-report transformation: $required" }
+}
+$importerCueHashCheckIndex = $builder.IndexOf('$lrpg2BuiltCueHash -ne ([string]$lrpg2ImportReport.output_cue_sha256).ToUpperInvariant()')
+$reportTransformIndex = $builder.IndexOf('$lrpg2ImportReport = Update-Lrpg2PublishedImportReport')
+$reportHashIndex = $builder.IndexOf('$reportHash = (Get-FileHash -LiteralPath $stagedDestinationReport')
+$resultMetadataIndex = $builder.IndexOf('lrpg2RuntimeStatus = [string]$lrpg2ImportReport.runtime_status')
+if ($importerCueHashCheckIndex -lt 0 -or $reportTransformIndex -le $importerCueHashCheckIndex -or
+    $reportHashIndex -le $reportTransformIndex -or $resultMetadataIndex -le $reportHashIndex) {
+    throw 'The importer pre-publication hash check must remain first; the staged report must then be transformed, hashed, and used for result metadata.'
+}
 if ($builder -notmatch 'Remove-Item -LiteralPath \$ResultPath -Force -ErrorAction SilentlyContinue') {
     throw 'A failed direct build must invalidate stale last-build.json metadata.'
 }
@@ -137,9 +155,9 @@ if (-not $builder.Contains('Remove-Item -LiteralPath $lrpg2WorkRoot -Recurse -Fo
 $publicationFunctions = @($builderAst.FindAll({
     param($node)
     $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-        $node.Name -in @('Assert-NoOutputInputCollision', 'Publish-Lrpg2OutputDirectory')
+        $node.Name -in @('Assert-NoOutputInputCollision', 'Publish-Lrpg2OutputDirectory', 'Update-Lrpg2PublishedImportReport')
 }, $true))
-if ($publicationFunctions.Count -ne 2) { throw 'Both publication safety helpers must be defined exactly once.' }
+if ($publicationFunctions.Count -ne 3) { throw 'The publication safety and report transformation helpers must be defined exactly once.' }
 foreach ($functionAst in $publicationFunctions) { . ([scriptblock]::Create($functionAst.Extent.Text)) }
 
 $temporaryRoot = Join-Path ([IO.Path]::GetTempPath()) ('ctr-lrpg2-publication-test-' + [guid]::NewGuid().ToString('N'))
@@ -161,6 +179,52 @@ try {
     $safeSource = Join-Path $temporaryRoot 'retail-original.bin'
     $safePatch = Join-Path $temporaryRoot 'NEWUPDATE.xdelta'
     Assert-NoOutputInputCollision -DestinationDirectory $temporaryRoot -ProtectedPaths @($safeSource, $safePatch)
+
+    # Exercise the real report transformer using a pre-publication importer
+    # report and a CUE whose BIN reference has already been renamed.
+    $reportFixtureDirectory = Join-Path $temporaryRoot 'report-transform'
+    New-Item -ItemType Directory -Path $reportFixtureDirectory | Out-Null
+    $fixtureBin = Join-Path $reportFixtureDirectory 'CTR-Gasmoxian-LRPG2.bin'
+    $fixtureCue = Join-Path $reportFixtureDirectory 'CTR-Gasmoxian-LRPG2.cue'
+    $fixtureReportPath = Join-Path $reportFixtureDirectory 'import-report.json'
+    [IO.File]::WriteAllBytes($fixtureBin, [byte[]](1, 2, 3, 4, 5))
+    $fixtureCueText = 'FILE "CTR-LRGP2-Gasmoxian.bin" BINARY' + "`r`n  TRACK 01 MODE2/2352`r`n"
+    [IO.File]::WriteAllText($fixtureCue, $fixtureCueText, [Text.Encoding]::ASCII)
+    $fixtureBinHash = (Get-FileHash -LiteralPath $fixtureBin -Algorithm SHA256).Hash.ToUpperInvariant()
+    $fixtureCueHash = (Get-FileHash -LiteralPath $fixtureCue -Algorithm SHA256).Hash.ToUpperInvariant()
+    $importerReport = [ordered]@{
+        schema_version = 1
+        output_bin = 'CTR-LRGP2-Gasmoxian.bin'
+        output_cue = 'CTR-LRGP2-Gasmoxian.cue'
+        output_bin_size = 5
+        output_bin_sha256 = $fixtureBinHash
+        output_cue_sha256 = ('A' * 64)
+        runtime_status = 'inferred'
+    }
+    $importerReport | ConvertTo-Json | Set-Content -LiteralPath $fixtureReportPath -Encoding UTF8
+    $renamedCueText = [regex]::Replace($fixtureCueText, 'CTR-LRGP2-Gasmoxian\.bin', 'CTR-Gasmoxian-LRPG2.bin')
+    [IO.File]::WriteAllText($fixtureCue, $renamedCueText, [Text.Encoding]::ASCII)
+    $updatedReport = Update-Lrpg2PublishedImportReport -ReportPath $fixtureReportPath `
+        -StagedBinPath $fixtureBin -StagedCuePath $fixtureCue `
+        -FinalBinName 'CTR-Gasmoxian-LRPG2.bin' -FinalCueName 'CTR-Gasmoxian-LRPG2.cue' `
+        -VerifiedBinHash $fixtureBinHash
+    $reloadedReport = Get-Content -LiteralPath $fixtureReportPath -Raw | ConvertFrom-Json
+    $actualFinalCueHash = (Get-FileHash -LiteralPath $fixtureCue -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($updatedReport.output_bin -ne 'CTR-Gasmoxian-LRPG2.bin' -or
+        $updatedReport.output_cue -ne 'CTR-Gasmoxian-LRPG2.cue' -or
+        $reloadedReport.output_bin -ne 'CTR-Gasmoxian-LRPG2.bin' -or
+        $reloadedReport.output_cue -ne 'CTR-Gasmoxian-LRPG2.cue' -or
+        $reloadedReport.output_bin_sha256 -ne $fixtureBinHash -or
+        $reloadedReport.output_cue_sha256 -ne $actualFinalCueHash -or
+        $reloadedReport.output_cue_sha256 -eq $fixtureCueHash -or
+        $reloadedReport.runtime_status -ne 'inferred') {
+        throw 'The transformed report must contain final BIN/CUE names, preserve the verified BIN hash and compute the post-rename CUE hash.'
+    }
+    $reportFileHashAfterUpdate = (Get-FileHash -LiteralPath $fixtureReportPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($reportFileHashAfterUpdate -notmatch '^[0-9A-F]{64}$' -or
+        (Get-Content -LiteralPath $fixtureReportPath -Raw | ConvertFrom-Json).output_cue_sha256 -ne $actualFinalCueHash) {
+        throw 'The report hash must be taken from the serialized report after its final CUE hash has been written.'
+    }
 
     $stage = Join-Path $temporaryRoot ('.ctr-lrpg2-publish-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $stage | Out-Null
