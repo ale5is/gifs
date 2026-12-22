@@ -2,11 +2,15 @@
 
 ## Context
 
-The LRPG2 image is structurally valid but DuckStation does not reach the Gasmoxian selector. Live GDB from the rebuilt image shows StateZero complete (`B0070019`, `OnlineCTR.IsBootedPS1=1`) and the main loader waiting at stage 7 with a VRAM read in progress for BIGFILE entry 539, while the LEV and RAW entries 540–541 are queued.
+The LRPG2 image is structurally valid but DuckStation does not reach the Gasmoxian selector. Live GDB from the rebuilt image shows the entry hook returned (`OnlineCTR.IsBootedPS1=1`, `B0070010`) and the initial shared VRM loaded (`B0070019`); the main loader was waiting at stage 7 with a VRAM read in progress for BIGFILE entry 539, while the LEV and RAW entries 540–541 are queued.
 
 Static comparison found that `LOAD_A21_ReadFileASyncCallback` releases `queueReady=1` immediately after the internal VRAM callback. `LOAD_A19_VramFileCallback` sets `frameWhenLoadingFinished`, while `LOAD_A37_NextQueuedFile` expects to retain the current queue slot until the frame delta is greater than two, then invoke the queued callback, clear the marker, perform MEMPACK cleanup, and release the queue. Releasing early allows the next queued slot to overwrite `data.currSlot` before that gate.
 
 This is a separate PS1 loader prerequisite, not an LRPG2 asset mapping change. Worker-1 confirmed the race and that it predates LRPG2. Worker-2 independently reviewed the callback semantics and found the proposed state transition correct.
+
+Do not confuse this stage7 risk with the earlier trace at `0x80059D84`: that PC maps exactly to the BIOS shell relocation (`0xBFC41D84` copied from `0xBFC18000` to `0x80030000`) and is overwritten by the game executable on load.
+
+Separate runtime risk: stage7 loading keeps the checkered-flag render bit `renderFlags & 0x1000` active, and `RenderVSYNC` calls `VSync(0)` while it is set. The static `VSync` routine waits for GPUSTAT bit 31. This can block the main render path before the frame-based queue-release gate; keep it separate from the A21 queue-release fix and do not conflate the two without a fresh trace.
 
 ## Scope
 

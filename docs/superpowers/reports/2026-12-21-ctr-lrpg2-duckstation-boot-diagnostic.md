@@ -57,7 +57,7 @@ These checks prove package integrity, not runtime compatibility.
 
 ### Live GDB state from the new 612-entry image
 
-- `OnlineCTR.IsBootedPS1=1`; `GASMOXIAN_MAIN_DIAG=0xB0070019`: StateZero completed and the external module entry hook ran.
+- `OnlineCTR.IsBootedPS1=1` is set by `octr_entryHook` (`hooks.c:50`); `GASMOXIAN_MAIN_DIAG=0xB0070010` is written after that hook returns (`MainMain.c:724`); `GASMOXIAN_MAIN_DIAG=0xB0070019` is a later marker after the initial synchronous `shared.vrm` load (`MainMain.c:952-954`), not a StateZero marker.
 - `mainGameState=3`, `Loading.stage=7`, `gGT->levelID=0x26` (38).
 - `load_inProgress=1`, `queueReady=0`, `queueLength=2`.
 - `data.currSlot`: `LT_VRAM`, BIGFILE entry 539, size `0x38038` (113 sectors), destination `0x801E9248`; `ReadFileAsyncCallbackFuncPtr=0x800210D0`.
@@ -231,18 +231,55 @@ The run231 trace also showed an A0-vector dispatch with `R9=0x72` immediately be
 
 References: https://psx.wiki/system/bios/a-functions/ (A(72h) `_96_remove`); https://psx-spx.consoledev.net/dev/ps1/kernelbios/cdrom-functions/ (A(72h) and `_96_remove` behavior).
 
-## Run231 GPUSTAT PC-to-image cross-check — 2026-12-22
+## Run231 GPUSTAT/VSync cross-check — 2026-12-22
 
-The earlier trace summary attributes a GPUSTAT polling loop to `PC=0x80059D84`. I cross-checked that address against the exact run231 final BIN, whose SHA-256 is `5D30A97B228258FF21B3C6AC4C24C6ABD0518818C34D983A1F9147D83F38E5B4` (matching the build report). The ISO is MODE2/2352: file data must be extracted as 2048 user bytes per sector while skipping the 304-byte raw-sector overhead. An initial contiguous raw-sector read was invalid and its apparent hash mismatch was discarded.
+The exact run231 final BIN SHA-256 is `5D30A97B228258FF21B3C6AC4C24C6ABD0518818C34D983A1F9147D83F38E5B4`, matching the build report. The ISO is MODE2/2352: file data must be extracted as 2048 user bytes per sector while skipping the 304-byte raw-sector overhead. An initial contiguous raw-sector read was invalid and its apparent hash mismatch was discarded.
 
 Correct sector-wise extraction gives:
 
 - `SCUS_944.26`: 521,448 bytes, SHA-256 `7D06A9D3824098FF76569DEB52A4B1290FDEAEA924ED0CF0E1A4D5702563D4A9`.
 - `GASMODSC.BIN`: 576,812 bytes, SHA-256 `627D26B7665A3AAF140E77A08251031063A41AE4938AB333F2202F31AF874A38`, matching the run231 PS1-sections artifact.
-- At `0x80059D84`, the actual executable words are `00441023 A4E2002A 94E2003A 00031D03 00431023 A4E2003A 3C028009 8C42D2AC`; the first instruction is not the reported `lw t4,0(a1)`.
-The run231 symbol map places this address inside `VehEmitter_DriverMain` (symbol start `0x80059A18`); the artifact's `mainc` section LMA is `0x800779D4` and the `GASMODSC` module base is `0x80700000`, so neither compiled section overlaps the reported PC.
-- The reported four-instruction loop pattern (with the omitted instruction slot between the first `lw` and `xor`) was not found in the extracted `SCUS_944.26`, `GASMODSC.BIN`, or `BIGFILE.BIG`.
+- At `0x80059D84`, the actual executable words are `00441023 A4E2002A 94E2003A 00031D03 00431023 A4E2003A 3C028009 8C42D2AC`. The symbol map places this PC inside `VehEmitter_DriverMain` (start `0x80059A18`), not in a GPU wait routine. The artifact's `mainc` section LMA is `0x800779D4` and the `GASMODSC` module base is `0x80700000`, so neither compiled section overlaps this PC.
+- The lone `lw t4,0(a1)` instruction in `SCUS_944.26` is at `0x80057BC8`, inside `Vector_BakeMatrixTable` (start `0x80057884`); it is followed by GTE/COP2 operations, not the reported GPUSTAT loop.
 
-Therefore the GPUSTAT observation remains a trace claim, but its reported PC/instruction mapping cannot currently be reconciled with the exact static run231 image. Possibilities include a runtime overwrite/overlay at `0x80059D84`, a trace from a different loaded image, or an address/instruction transcription/parsing error. The isolated profile's `GameList.Paths` setting identifies a search path, not definitive proof of the disc actually loaded. The raw 8.8 GB trace was removed with the temporary profile, so this distinction cannot be settled offline from the retained evidence.
+**The actual static GPUSTAT field-toggle loop is in `VSync`, at `0x8007545C`.** The function starts at `0x80075350`; its global pointer word at `0x8008AED8` resolves to GPUSTAT `0x1F801814`. It samples the initial value into `s0` at `0x80075370`, loads mask `0x80000000` into `a0` at `0x80075458`, then executes:
 
-Do not change the A21 VRAM queue gate, CD-read logic, or GPU display-mode code based on the unverified loop attribution. A decisive follow-up requires a bounded fresh trace with the exact loaded CUE path and BIN hash recorded, plus the raw instruction word/bytes at the first visit to `0x80059D84` and any writes to that address. Preserve the trace and stop it promptly; do not use the previous deleted log as evidence. The BIOS `SYS(01h)` finding remains independently verified and is unaffected by this address discrepancy.
+```text
+0x8007545C  lw   v0, 0(v1)        ; current GPUSTAT
+0x80075460  nop
+0x80075464  xor  v0, s0, v0       ; compare with initial sample
+0x80075468  and  v0, v0, a0       ; isolate bit 31
+0x8007546C  beq  v0, zero, 0x8007545C
+0x80075470  nop                  ; delay slot
+```
+
+This is a real wait for GPUSTAT bit 31 to toggle in the game `VSync` routine. The exact `t4/t5/t6` sequence attributed to the trace also appears byte-for-byte in the verified SCPH-5501 BIOS ROM (`ps-30a.bin`, SHA-256 `11052B6499E466BBF0A709B1F9CB6834A9418E66680387912451E971CF8A1FEF`) at ROM offset `0x41D84`, mapped to CPU ROM address `0xBFC41D84`:
+
+```text
+BFC41D84  lw   t4, 0(a1)
+BFC41D88  nop
+BFC41D8C  xor  t5, v1, t4
+BFC41D90  and  t6, t5, v0
+BFC41D94  beq  t6, zero, 0xBFC41D84
+BFC41D98  nop
+```
+
+The preceding BIOS instructions load the GPUSTAT pointer from kernel global `0x80079CBC`, set mask `0x80000000`, take the initial sample in `v1`, and test bit 19 before entering the loop. This matches the trace's reported `a1=0x1F801814`, `v0=0x80000000`, and `v1=0x14CE220A`; that sample has bit 19=1 (480-line mode), bit 22=1 (interlace), bit 23=1 (display disabled), and bit 31=0. In 480-line interlace, GPUSTAT bit 31 changes each field and is zero during VBlank; the BIOS helper waits for it to change. The PSX-SPX GPU reference documents this behavior at https://psx-spx.consoledev.net/graphicsprocessingunitgpu/ and https://psx-spx.consoledev.net/psx-spx.pdf#page=30.
+
+The PC mapping is explained by BIOS shell relocation, not an accidental game overwrite: the BIOS ROM map identifies `0xBFC18000` as intro/boot-menu code/data decompressed and relocated to RAM; `LoadRunShell` copies `0x67FF0` bytes from `0xBFC18000` to `0x80030000`, flushes cache, and jumps to `0x80030000`. Therefore `0x80030000 + (0xBFC41D84 - 0xBFC18000) = 0x80059D84` exactly. The trace PC is the relocated BIOS shell routine. Source: https://github.com/emu-russia/psxrev/blob/master/wiki_eng/bios.md; BIOS ROM map: https://psx.wiki/system/bios/.
+
+The run231 `SCUS_944.26` PS-X EXE header is `t_addr=0x80010000`, `t_size=0x7D800`, ending at `0x8008D800`, so the game executable overwrites `0x80059D84` when loaded. A sustained trace at the BIOS shell loop is therefore pre-game; the GDB snapshot at `B0070019` / `Loading.stage=7` is a later post-game state and must not be merged into the same timeline unless the BIOS loop was shown to exit and the trace continued. The raw trace is gone, so we cannot establish whether these were separate boots or one trace that later proceeded after the BIOS shell wait returned.
+
+The sample's bit 23=1 (display disabled) is consistent with the pre-game BIOS shell running before `SetDispMask(1)` in `MainMain.c:742` enables the game display. This further separates the BIOS-shell trace from the post-game GDB snapshot at `B0070019`; the original trace/process identity is no longer available to prove whether they were separate boots. `B0070019` is after the initial synchronous `shared.vrm` load; it is not a StateZero marker.
+
+The BIOS main sequence runs `LoadRunShell` before reading `SYSTEM.CNF` and loading the executable; if the shell never returns from this GPUSTAT wait, CTR is never loaded. This makes the trace a pre-game boot-shell stall, not a CTR asset/CD queue failure.
+
+The BIOS trace PC mapping is now resolved: `0x80059D84` is the BIOS shell routine relocated to RAM, and its register sequence matches the BIOS ROM helper. The game executable contains a second, independent bit-31 wait in its static `VSync` function at `0x8007545C`, reached during the stage7 checkered-flag loading-screen path described below. Do not conflate the pre-game BIOS-shell wait with the post-game stage7 wait. The remaining unknowns are why GPUSTAT bit 31 failed to toggle in the BIOS-shell attempt and whether the later GDB stage7 snapshot is from a separate boot or a later continuation after the shell exited.
+The GDB marker semantics also matter. `OnlineCTR.IsBootedPS1=1` is set in `octr_entryHook` (`hooks.c:50`); `B0070010` is written after the entry hook returns (`MainMain.c:724`); `B0070019` is written after the initial synchronous `shared.vrm` load (`MainMain.c:952-954`). Therefore the run231 snapshot at `B0070019` proves the entry hook and initial shared-VRAM setup returned; it is not a StateZero marker. The snapshot later showing `mainGameState=3` and `Loading.stage=7` means the loader reached stage 7 after those early VSync calls succeeded.
+
+The stage7 async VRAM path is compatible with a later VSync stall: `LOAD_A19_VramFileCallback` performs `LoadImage` and records `frameWhenLoadingFinished`, while `LOAD_A37_NextQueuedFile` waits for the `frameTimer_VsyncCallback` delta to exceed two frames before releasing the current queue slot. If frame/VSync progress stops, the VRAM slot can remain pending and block the following LEV/RAW entries. This is a plausible connection to the reported stage7 queue state, not proof that the runtime was executing `VSync` at the time of the trace.
+
+The stage7 loading-screen path gives this loop a concrete caller. `MainRaceTrack_RequestLoad` starts the checkered-flag transition (`MainRaceTrack_RequestLoad.c:8-14`); `RaceFlag_BeginTransition` sets `renderFlags |= 0x1000` (`RaceFlag_t06_BeginTransition.c:25-26`); `LOAD_A47_LevelFile` preserves that bit and can start the transition (`LOAD_A47_LevelFile.c:15-24`); and `LOAD_A45_TenStages` preserves/starts it during stage loading (`LOAD_A45_TenStages.c:89, 969-980`). `MainFrame_RenderFrame` calls `RenderVSYNC` every frame (`MainFrame_RenderFrame.c:410`), and `RenderVSYNC` calls `VSync(0)` whenever `renderFlags & 0x1000` is set (`MainFrame_RenderFrame.c:1759-1765`). Thus the bit-31 wait is reachable on the stage7 loading-screen render path. `B0070019` proves the earlier synchronous shared-VRM load and its `VSync(2)` returned; it does not rule out a later `VSync(0)` stall after the loading transition begins.
+
+The queue connection is also concrete: `MainDrawCb_Vsync` increments `frameTimer_VsyncCallback` (`MainDrawCb_Vsync.c:7-12`); `LOAD_A19_VramFileCallback` snapshots that timer after `LoadImage` (`LOAD_A19_VramFileCallback.c:35`); and `LOAD_A37_NextQueuedFile` waits for a delta greater than two frames before releasing the current slot (`LOAD_A37_NextQueuedFile.c:127-147`). A blocked main render in `VSync(0)` can therefore leave the stage7 VRAM slot and following LEV/RAW entries pending. This matches the reported state but is not yet proof of the exact runtime PC or of why GPUSTAT bit 31 stopped changing.
+Do not change the A21 VRAM queue gate or CD-read logic based on the BIOS-shell wait: it is a pre-game GPUSTAT field wait. The later stage7 game path has a separate `VSync` wait at `0x8007545C`. A decisive follow-up needs a bounded fresh trace with the exact loaded CUE path and BIN hash, process/session identity, full PC, raw instruction bytes, and sampled GPUSTAT bit-31 values. Preserve the trace and stop it promptly.
