@@ -64,7 +64,46 @@ function Assert-NoOutputInputCollision([string]$DestinationDirectory, [string[]]
     }
 }
 
-function Publish-Lrpg2OutputDirectory([string]$StagedDirectory, [string]$OutputDirectory) {
+function Convert-Lrpg2CueForPublication([string]$CueText, [string]$ImporterBinName, [string]$FinalBinName) {
+    if ([string]::IsNullOrWhiteSpace($CueText) -or
+        [string]::IsNullOrWhiteSpace($ImporterBinName) -or
+        [string]::IsNullOrWhiteSpace($FinalBinName) -or
+        [IO.Path]::GetFileName($ImporterBinName) -ne $ImporterBinName -or
+        [IO.Path]::GetFileName($FinalBinName) -ne $FinalBinName) {
+        throw 'El CUE o los nombres BIN de origen/destino están vacíos o no son nombres de archivo simples.'
+    }
+
+    $fileLines = [regex]::Matches($CueText, '(?im)^\s*FILE\b[^\r\n]*')
+    if ($fileLines.Count -eq 0) { throw 'El CUE no contiene ninguna directiva FILE.' }
+    foreach ($line in $fileLines) {
+        $target = [regex]::Match($line.Value, '(?i)^\s*FILE\s+(?:"(?<quoted>[^"]*)"|(?<bare>\S+))\s+\S+')
+        if (-not $target.Success) { throw 'El CUE contiene una directiva FILE sin destino o sin tipo de archivo.' }
+        $targetName = if ($target.Groups['quoted'].Success) { $target.Groups['quoted'].Value } else { $target.Groups['bare'].Value }
+        if ([string]::IsNullOrWhiteSpace($targetName)) { throw 'El CUE contiene un destino FILE vacío.' }
+    }
+
+    $escapedImporterName = [regex]::Escape($ImporterBinName)
+    $pattern = '(?im)^(?<prefix>\s*FILE\s+)(?:"' + $escapedImporterName + '"|' + $escapedImporterName + ')(?<suffix>\s+.*)$'
+    $rewritten = [regex]::Replace($CueText, $pattern, {
+        param($match)
+        $match.Groups['prefix'].Value + '"' + $FinalBinName + '"' + $match.Groups['suffix'].Value
+    })
+    if ($rewritten -eq $CueText -or
+        $rewritten -notmatch ('(?im)^\s*FILE\s+"' + [regex]::Escape($FinalBinName) + '"\s+\S+') -or
+        $rewritten -match '(?im)^\s*FILE\s*(?:""|$)') {
+        throw 'El CUE final no referencia el BIN publicado o contiene un destino FILE vacío.'
+    }
+    return $rewritten
+}
+
+function Publish-Lrpg2OutputDirectory(
+    [string]$StagedDirectory,
+    [string]$OutputDirectory,
+    [string]$FinalDirectoryName,
+    [string]$FinalBinName,
+    [string]$FinalCueName,
+    [string]$FinalReportName
+) {
     $stagedFullPath = [IO.Path]::GetFullPath($StagedDirectory)
     $outputFullPath = [IO.Path]::GetFullPath($OutputDirectory)
     if (-not (Test-Path -LiteralPath $stagedFullPath -PathType Container)) {
@@ -73,11 +112,7 @@ function Publish-Lrpg2OutputDirectory([string]$StagedDirectory, [string]$OutputD
     if (-not (Test-Path -LiteralPath $outputFullPath -PathType Container)) {
         throw "No existe la carpeta de salida: $outputFullPath"
     }
-    foreach ($requiredName in @(
-        'CTR-Gasmoxian-LRPG2.bin',
-        'CTR-Gasmoxian-LRPG2.cue',
-        'CTR-Gasmoxian-LRPG2-import-report.json'
-    )) {
+    foreach ($requiredName in @($FinalBinName, $FinalCueName, $FinalReportName)) {
         if (-not (Test-Path -LiteralPath (Join-Path $stagedFullPath $requiredName) -PathType Leaf)) {
             throw "El directorio temporal no contiene el archivo requerido '$requiredName'."
         }
@@ -87,7 +122,10 @@ function Publish-Lrpg2OutputDirectory([string]$StagedDirectory, [string]$OutputD
         [IO.Path]::GetPathRoot($stagedFullPath) -ne [IO.Path]::GetPathRoot($outputFullPath)) {
         throw 'El directorio temporal de publicación debe ser hijo directo de la carpeta de salida y estar en el mismo volumen.'
     }
-    $destinationDirectory = Join-Path $outputFullPath 'CTR-Gasmoxian-LRPG2'
+    if ([string]::IsNullOrWhiteSpace($FinalDirectoryName) -or [IO.Path]::GetFileName($FinalDirectoryName) -ne $FinalDirectoryName) {
+        throw 'El nombre del directorio final LRPG2 no es válido.'
+    }
+    $destinationDirectory = Join-Path $outputFullPath $FinalDirectoryName
     if (Test-Path -LiteralPath $destinationDirectory) {
         throw "Ya existe el directorio de salida '$destinationDirectory'. Conservá esa versión y elegí otra carpeta."
     }
@@ -1032,22 +1070,23 @@ try {
     Write-Log "LRPG2 verificado: $($lrpg2ImportReport.bigfile_entry_count) entradas; 38 reemplazos; 574 entradas no objetivo intactas; LGP 608-611 protegido."
 
     New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
-    $destinationDirectory = Join-Path $OutputDirectory 'CTR-Gasmoxian-LRPG2'
+    $finalDirectoryName = 'CTR-Gasmoxian-LRPG2'
+    $finalBinName = 'CTR-Gasmoxian-LRPG2.bin'
+    $finalCueName = 'CTR-Gasmoxian-LRPG2.cue'
+    $finalReportName = 'CTR-Gasmoxian-LRPG2-import-report.json'
+    $destinationDirectory = Join-Path $OutputDirectory $finalDirectoryName
     if (Test-Path -LiteralPath $destinationDirectory) {
         throw "Ya existe el directorio de salida '$destinationDirectory'. Conservá esa versión y elegí otra carpeta."
     }
     $publishStageDirectory = Join-Path $OutputDirectory ('.ctr-lrpg2-publish-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $publishStageDirectory | Out-Null
-    $stagedDestinationBin = Join-Path $publishStageDirectory 'CTR-Gasmoxian-LRPG2.bin'
-    $stagedDestinationCue = Join-Path $publishStageDirectory 'CTR-Gasmoxian-LRPG2.cue'
-    $stagedDestinationReport = Join-Path $publishStageDirectory 'CTR-Gasmoxian-LRPG2-import-report.json'
+    $stagedDestinationBin = Join-Path $publishStageDirectory $finalBinName
+    $stagedDestinationCue = Join-Path $publishStageDirectory $finalCueName
+    $stagedDestinationReport = Join-Path $publishStageDirectory $finalReportName
     Copy-Item -LiteralPath $lrpg2BuiltBin -Destination $stagedDestinationBin
     $cueText = Get-Content -LiteralPath $lrpg2BuiltCue -Raw
-    $cueText = [regex]::Replace($cueText, [regex]::Escape([IO.Path]::GetFileName($lrpg2BuiltBin)), [IO.Path]::GetFileName($destinationBin), [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-    if ($cueText -notmatch [regex]::Escape([IO.Path]::GetFileName($destinationBin)) -or
-        $cueText -match [regex]::Escape([IO.Path]::GetFileName($lrpg2BuiltBin))) {
-        throw 'El CUE final no referencia el BIN LRPG2 publicado.'
-    }
+    $cueText = Convert-Lrpg2CueForPublication -CueText $cueText `
+        -ImporterBinName ([IO.Path]::GetFileName($lrpg2BuiltBin)) -FinalBinName $finalBinName
     Set-Content -LiteralPath $stagedDestinationCue -Value $cueText -Encoding ASCII
     Copy-Item -LiteralPath $lrpg2ImportReportPath -Destination $stagedDestinationReport
 
@@ -1055,8 +1094,8 @@ try {
         -ReportPath $stagedDestinationReport `
         -StagedBinPath $stagedDestinationBin `
         -StagedCuePath $stagedDestinationCue `
-        -FinalBinName ([IO.Path]::GetFileName($stagedDestinationBin)) `
-        -FinalCueName ([IO.Path]::GetFileName($stagedDestinationCue)) `
+        -FinalBinName $finalBinName `
+        -FinalCueName $finalCueName `
         -VerifiedBinHash $lrpg2BuiltBinHash
 
     $outputHash = (Get-FileHash -LiteralPath $stagedDestinationBin -Algorithm SHA256).Hash.ToUpperInvariant()
@@ -1065,11 +1104,13 @@ try {
     if ($outputHash -ne $lrpg2BuiltBinHash) {
         throw 'El BIN preparado para publicar no coincide con el informe LRPG2.'
     }
-    $publishedDirectory = Publish-Lrpg2OutputDirectory -StagedDirectory $publishStageDirectory -OutputDirectory $OutputDirectory
+    $publishedDirectory = Publish-Lrpg2OutputDirectory -StagedDirectory $publishStageDirectory `
+        -OutputDirectory $OutputDirectory -FinalDirectoryName $finalDirectoryName `
+        -FinalBinName $finalBinName -FinalCueName $finalCueName -FinalReportName $finalReportName
     $publishStageDirectory = $null
-    $destinationBin = Join-Path $publishedDirectory 'CTR-Gasmoxian-LRPG2.bin'
-    $destinationCue = Join-Path $publishedDirectory 'CTR-Gasmoxian-LRPG2.cue'
-    $destinationReport = Join-Path $publishedDirectory 'CTR-Gasmoxian-LRPG2-import-report.json'
+    $destinationBin = Join-Path $publishedDirectory $finalBinName
+    $destinationCue = Join-Path $publishedDirectory $finalCueName
+    $destinationReport = Join-Path $publishedDirectory $finalReportName
     $publishedBinHash = (Get-FileHash -LiteralPath $destinationBin -Algorithm SHA256).Hash.ToUpperInvariant()
     $publishedCueHash = (Get-FileHash -LiteralPath $destinationCue -Algorithm SHA256).Hash.ToUpperInvariant()
     $publishedReportHash = (Get-FileHash -LiteralPath $destinationReport -Algorithm SHA256).Hash.ToUpperInvariant()

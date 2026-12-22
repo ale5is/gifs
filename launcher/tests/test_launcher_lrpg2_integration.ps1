@@ -59,7 +59,7 @@ if ($patchHashIndex -lt 0 -or $toolchainIndex -lt 0 -or $patchHashIndex -gt $too
 }
 
 $importIndex = $builder.IndexOf('$lrpg2Importer = Join-Path $gameRoot')
-$publishIndex = $builder.IndexOf('$destinationDirectory = Join-Path $OutputDirectory ''CTR-Gasmoxian-LRPG2''')
+$publishIndex = $builder.IndexOf('$destinationDirectory = Join-Path $OutputDirectory $finalDirectoryName')
 if ($importIndex -lt 0 -or $publishIndex -le $importIndex) {
     throw 'The LRPG2 importer must run and verify before the final BIN/CUE is published.'
 }
@@ -103,6 +103,11 @@ foreach ($required in @(
 }
 foreach ($required in @(
     'function Update-Lrpg2PublishedImportReport',
+    'function Convert-Lrpg2CueForPublication',
+    '$finalBinName = ''CTR-Gasmoxian-LRPG2.bin''',
+    '$finalCueName = ''CTR-Gasmoxian-LRPG2.cue''',
+    '-FinalBinName $finalBinName',
+    'El CUE contiene un destino FILE vacío.',
     '$report.output_bin = $FinalBinName',
     '$report.output_cue = $FinalCueName',
     '$report.output_cue_sha256 = (Get-FileHash -LiteralPath $StagedCuePath',
@@ -118,6 +123,18 @@ $resultMetadataIndex = $builder.IndexOf('lrpg2RuntimeStatus = [string]$lrpg2Impo
 if ($importerCueHashCheckIndex -lt 0 -or $reportTransformIndex -le $importerCueHashCheckIndex -or
     $reportHashIndex -le $reportTransformIndex -or $resultMetadataIndex -le $reportHashIndex) {
     throw 'The importer pre-publication hash check must remain first; the staged report must then be transformed, hashed, and used for result metadata.'
+}
+$cueRewriteIndex = $builder.IndexOf('$cueText = Convert-Lrpg2CueForPublication')
+$finalBinConstantIndex = $builder.IndexOf('$finalBinName = ''CTR-Gasmoxian-LRPG2.bin''')
+$destinationBinAssignmentIndex = $builder.IndexOf('$destinationBin = Join-Path $publishedDirectory $finalBinName')
+if ($cueRewriteIndex -lt 0 -or $finalBinConstantIndex -lt 0 -or
+    $finalBinConstantIndex -gt $cueRewriteIndex -or $destinationBinAssignmentIndex -le $cueRewriteIndex) {
+    throw 'The CUE rewrite must use the final BIN constant before publication, never the later destinationBin variable.'
+}
+$cueRewriteEnd = $builder.IndexOf('Set-Content -LiteralPath $stagedDestinationCue', $cueRewriteIndex)
+$cueRewriteSource = $builder.Substring($cueRewriteIndex, $cueRewriteEnd - $cueRewriteIndex)
+if ($cueRewriteSource.Contains('$destinationBin')) {
+    throw 'The pre-publication CUE rewrite must not reference destinationBin before it is assigned.'
 }
 if ($builder -notmatch 'Remove-Item -LiteralPath \$ResultPath -Force -ErrorAction SilentlyContinue') {
     throw 'A failed direct build must invalidate stale last-build.json metadata.'
@@ -155,9 +172,9 @@ if (-not $builder.Contains('Remove-Item -LiteralPath $lrpg2WorkRoot -Recurse -Fo
 $publicationFunctions = @($builderAst.FindAll({
     param($node)
     $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-        $node.Name -in @('Assert-NoOutputInputCollision', 'Publish-Lrpg2OutputDirectory', 'Update-Lrpg2PublishedImportReport')
+        $node.Name -in @('Assert-NoOutputInputCollision', 'Publish-Lrpg2OutputDirectory', 'Update-Lrpg2PublishedImportReport', 'Convert-Lrpg2CueForPublication')
 }, $true))
-if ($publicationFunctions.Count -ne 3) { throw 'The publication safety and report transformation helpers must be defined exactly once.' }
+if ($publicationFunctions.Count -ne 4) { throw 'The publication safety, CUE rewrite, and report transformation helpers must be defined exactly once.' }
 foreach ($functionAst in $publicationFunctions) { . ([scriptblock]::Create($functionAst.Extent.Text)) }
 
 $temporaryRoot = Join-Path ([IO.Path]::GetTempPath()) ('ctr-lrpg2-publication-test-' + [guid]::NewGuid().ToString('N'))
@@ -188,8 +205,8 @@ try {
     $fixtureCue = Join-Path $reportFixtureDirectory 'CTR-Gasmoxian-LRPG2.cue'
     $fixtureReportPath = Join-Path $reportFixtureDirectory 'import-report.json'
     [IO.File]::WriteAllBytes($fixtureBin, [byte[]](1, 2, 3, 4, 5))
-    $fixtureCueText = 'FILE "CTR-LRGP2-Gasmoxian.bin" BINARY' + "`r`n  TRACK 01 MODE2/2352`r`n"
-    [IO.File]::WriteAllText($fixtureCue, $fixtureCueText, [Text.Encoding]::ASCII)
+    $importerCueText = 'FILE "CTR-LRGP2-Gasmoxian.bin" BINARY' + "`r`n  TRACK 01 MODE2/2352`r`n"
+    [IO.File]::WriteAllText($fixtureCue, $importerCueText, [Text.Encoding]::ASCII)
     $fixtureBinHash = (Get-FileHash -LiteralPath $fixtureBin -Algorithm SHA256).Hash.ToUpperInvariant()
     $fixtureCueHash = (Get-FileHash -LiteralPath $fixtureCue -Algorithm SHA256).Hash.ToUpperInvariant()
     $importerReport = [ordered]@{
@@ -202,8 +219,19 @@ try {
         runtime_status = 'inferred'
     }
     $importerReport | ConvertTo-Json | Set-Content -LiteralPath $fixtureReportPath -Encoding UTF8
-    $renamedCueText = [regex]::Replace($fixtureCueText, 'CTR-LRGP2-Gasmoxian\.bin', 'CTR-Gasmoxian-LRPG2.bin')
+    $renamedCueText = Convert-Lrpg2CueForPublication -CueText $importerCueText `
+        -ImporterBinName 'CTR-LRGP2-Gasmoxian.bin' -FinalBinName 'CTR-Gasmoxian-LRPG2.bin'
     [IO.File]::WriteAllText($fixtureCue, $renamedCueText, [Text.Encoding]::ASCII)
+    if (-not $renamedCueText.Contains('FILE "CTR-Gasmoxian-LRPG2.bin" BINARY') -or
+        $renamedCueText.Contains('FILE ""')) {
+        throw 'The actual builder CUE rewrite must emit the exact quoted final BIN target and no blank FILE target.'
+    }
+    $blankCueRejected = $false
+    try {
+        [void](Convert-Lrpg2CueForPublication -CueText ('FILE "" BINARY' + "`r`n") `
+            -ImporterBinName 'CTR-LRGP2-Gasmoxian.bin' -FinalBinName 'CTR-Gasmoxian-LRPG2.bin')
+    } catch { $blankCueRejected = $true }
+    if (-not $blankCueRejected) { throw 'The actual CUE rewrite helper must reject empty FILE targets.' }
     $updatedReport = Update-Lrpg2PublishedImportReport -ReportPath $fixtureReportPath `
         -StagedBinPath $fixtureBin -StagedCuePath $fixtureCue `
         -FinalBinName 'CTR-Gasmoxian-LRPG2.bin' -FinalCueName 'CTR-Gasmoxian-LRPG2.cue' `
@@ -231,7 +259,9 @@ try {
     foreach ($name in @('CTR-Gasmoxian-LRPG2.bin', 'CTR-Gasmoxian-LRPG2.cue', 'CTR-Gasmoxian-LRPG2-import-report.json')) {
         Set-Content -LiteralPath (Join-Path $stage $name) -Value $name -Encoding ASCII
     }
-    $published = Publish-Lrpg2OutputDirectory -StagedDirectory $stage -OutputDirectory $temporaryRoot
+    $published = Publish-Lrpg2OutputDirectory -StagedDirectory $stage -OutputDirectory $temporaryRoot `
+        -FinalDirectoryName 'CTR-Gasmoxian-LRPG2' -FinalBinName 'CTR-Gasmoxian-LRPG2.bin' `
+        -FinalCueName 'CTR-Gasmoxian-LRPG2.cue' -FinalReportName 'CTR-Gasmoxian-LRPG2-import-report.json'
     if ((Test-Path -LiteralPath $stage) -or -not (Test-Path -LiteralPath $published -PathType Container)) {
         throw 'Atomic publication must rename the staging directory into the final output directory.'
     }
@@ -252,7 +282,9 @@ try {
     New-Item -ItemType Directory -Path $incompleteStage | Out-Null
     $incompleteRejected = $false
     try {
-        Publish-Lrpg2OutputDirectory -StagedDirectory $incompleteStage -OutputDirectory $incompleteOutputRoot | Out-Null
+        Publish-Lrpg2OutputDirectory -StagedDirectory $incompleteStage -OutputDirectory $incompleteOutputRoot `
+            -FinalDirectoryName 'CTR-Gasmoxian-LRPG2' -FinalBinName 'CTR-Gasmoxian-LRPG2.bin' `
+            -FinalCueName 'CTR-Gasmoxian-LRPG2.cue' -FinalReportName 'CTR-Gasmoxian-LRPG2-import-report.json' | Out-Null
     } catch { $incompleteRejected = $true }
     if (-not $incompleteRejected -or (Test-Path -LiteralPath (Join-Path $incompleteOutputRoot 'CTR-Gasmoxian-LRPG2'))) {
         throw 'Publication must reject an incomplete staged set before creating a final directory.'
@@ -261,7 +293,9 @@ try {
     Set-Content -LiteralPath $sentinel -Value 'preserve' -Encoding ASCII
     $existingRejected = $false
     try {
-        Publish-Lrpg2OutputDirectory -StagedDirectory $existingStage -OutputDirectory $temporaryRoot | Out-Null
+        Publish-Lrpg2OutputDirectory -StagedDirectory $existingStage -OutputDirectory $temporaryRoot `
+            -FinalDirectoryName 'CTR-Gasmoxian-LRPG2' -FinalBinName 'CTR-Gasmoxian-LRPG2.bin' `
+            -FinalCueName 'CTR-Gasmoxian-LRPG2.cue' -FinalReportName 'CTR-Gasmoxian-LRPG2-import-report.json' | Out-Null
     } catch { $existingRejected = $true }
     if (-not $existingRejected -or (Get-Content -LiteralPath $sentinel -Raw) -ne "preserve`r`n") {
         throw 'Publication must refuse an existing version directory without overwriting its contents.'
