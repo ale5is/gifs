@@ -20,6 +20,11 @@ foreach ($path in @($builderPath, $launcherPath)) {
     }
 }
 
+$builderTokens = $null
+$builderParseErrors = $null
+$builderAst = [System.Management.Automation.Language.Parser]::ParseFile($builderPath, [ref]$builderTokens, [ref]$builderParseErrors)
+if ($builderParseErrors.Count -gt 0) { throw 'The builder must parse before publication regression tests can run.' }
+
 $builder = Get-Content -LiteralPath $builderPath -Raw
 $launcher = Get-Content -LiteralPath $launcherPath -Raw
 $readme = Get-Content -LiteralPath $readmePath -Raw
@@ -54,7 +59,7 @@ if ($patchHashIndex -lt 0 -or $toolchainIndex -lt 0 -or $patchHashIndex -gt $too
 }
 
 $importIndex = $builder.IndexOf('$lrpg2Importer = Join-Path $gameRoot')
-$publishIndex = $builder.IndexOf('$destinationBin = Join-Path $OutputDirectory ''CTR-Gasmoxian-LRPG2.bin''')
+$publishIndex = $builder.IndexOf('$destinationDirectory = Join-Path $OutputDirectory ''CTR-Gasmoxian-LRPG2''')
 if ($importIndex -lt 0 -or $publishIndex -le $importIndex) {
     throw 'The LRPG2 importer must run and verify before the final BIN/CUE is published.'
 }
@@ -91,7 +96,8 @@ foreach ($required in @(
     'baseOriginalBigfileEntriesPreserved = 606',
     'lrpg2ReplacedRetailEntries = 38',
     'lrpg2UnchangedNonTargetEntries = 574',
-    'outputCueSha256 = $outputCueHash'
+    'outputCueSha256 = $outputCueHash',
+    '$lrpg2BuiltCueHash -ne ([string]$lrpg2ImportReport.output_cue_sha256).ToUpperInvariant()'
 )) {
     if (-not $builder.Contains($required)) { throw "The builder is missing LRPG2 integration contract: $required" }
 }
@@ -99,17 +105,21 @@ if ($builder -notmatch 'Remove-Item -LiteralPath \$ResultPath -Force -ErrorActio
     throw 'A failed direct build must invalidate stale last-build.json metadata.'
 }
 foreach ($required in @(
-    'if (Test-Path -LiteralPath $destinationPath)',
     "'.ctr-lrpg2-publish-' + [guid]::NewGuid().ToString('N')",
-    '$publishedPaths += $destinationBin',
-    '$publishedPaths += $destinationCue',
-    '$publishedPaths += $destinationReport',
-    'Remove-Item -LiteralPath $publishStageDirectory -Recurse -Force'
+    'function Publish-Lrpg2OutputDirectory',
+    '[IO.Directory]::Move($stagedFullPath, $destinationDirectory)',
+    '$publishedDirectory = Publish-Lrpg2OutputDirectory',
+    'Remove-Item -LiteralPath $publishedDirectory -Recurse -Force'
 )) {
-    if (-not $builder.Contains($required)) { throw "The builder is missing safe non-overwriting publication behavior: $required" }
+    if (-not $builder.Contains($required)) { throw "The builder is missing atomic non-overwriting publication behavior: $required" }
 }
-if ($builder -match 'Move-Item -LiteralPath \$stagedDestination(?:Bin|Cue|Report) -Destination \$destination(?:Bin|Cue|Report) -Force') {
-    throw 'The builder must never overwrite an existing published BIN/CUE/report.'
+if ($builder -match 'Move-Item -LiteralPath \$stagedDestination(?:Bin|Cue|Report) -Destination') {
+    throw 'The builder must publish the complete output directory with one same-volume rename, not move its files separately.'
+}
+$collisionCallIndex = $builder.IndexOf('Assert-NoOutputInputCollision -DestinationDirectory $OutputDirectory')
+$toolchainPreparationIndex = $builder.IndexOf('$toolchainRoot = Ensure-Toolchain')
+if ($collisionCallIndex -lt 0 -or $toolchainPreparationIndex -lt 0 -or $collisionCallIndex -gt $toolchainPreparationIndex) {
+    throw 'Source/output collision checks must run before toolchain preparation or publication.'
 }
 $cleanupIndex = $builder.IndexOf('foreach ($temporaryBuildPath in @(')
 if ($cleanupIndex -lt 0 -or $cleanupIndex -gt $importIndex -or
@@ -120,6 +130,80 @@ if ($cleanupIndex -lt 0 -or $cleanupIndex -gt $importIndex -or
 if (-not $builder.Contains('Remove-Item -LiteralPath $lrpg2WorkRoot -Recurse -Force') -or
     -not $builder.Contains('[IO.Path]::GetPathRoot($lrpg2OutputDirectory)')) {
     throw 'The builder must stage LRPG2 under a short, same-volume temporary root to avoid MAX_PATH failures.'
+}
+
+# Execute the actual helper functions against synthetic files. This catches
+# regressions that source-text assertions alone cannot detect.
+$publicationFunctions = @($builderAst.FindAll({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -in @('Assert-NoOutputInputCollision', 'Publish-Lrpg2OutputDirectory')
+}, $true))
+if ($publicationFunctions.Count -ne 2) { throw 'Both publication safety helpers must be defined exactly once.' }
+foreach ($functionAst in $publicationFunctions) { . ([scriptblock]::Create($functionAst.Extent.Text)) }
+
+$temporaryRoot = Join-Path ([IO.Path]::GetTempPath()) ('ctr-lrpg2-publication-test-' + [guid]::NewGuid().ToString('N'))
+try {
+    New-Item -ItemType Directory -Path $temporaryRoot | Out-Null
+    foreach ($collisionName in @(
+        'CTR-Gasmoxian-LRPG2\CTR-Gasmoxian-LRPG2.bin',
+        'CTR-Gasmoxian-LRPG2\CTR-Gasmoxian-LRPG2.cue',
+        'CTR-Gasmoxian-LRPG2\CTR-Gasmoxian-LRPG2-import-report.json'
+    )) {
+        $collisionSource = Join-Path $temporaryRoot $collisionName
+        $collisionRejected = $false
+        try {
+            Assert-NoOutputInputCollision -DestinationDirectory $temporaryRoot -ProtectedPaths @($collisionSource)
+        } catch { $collisionRejected = $true }
+        if (-not $collisionRejected) { throw "An input that collides with final publication path '$collisionName' must be rejected." }
+    }
+
+    $safeSource = Join-Path $temporaryRoot 'retail-original.bin'
+    $safePatch = Join-Path $temporaryRoot 'NEWUPDATE.xdelta'
+    Assert-NoOutputInputCollision -DestinationDirectory $temporaryRoot -ProtectedPaths @($safeSource, $safePatch)
+
+    $stage = Join-Path $temporaryRoot ('.ctr-lrpg2-publish-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    foreach ($name in @('CTR-Gasmoxian-LRPG2.bin', 'CTR-Gasmoxian-LRPG2.cue', 'CTR-Gasmoxian-LRPG2-import-report.json')) {
+        Set-Content -LiteralPath (Join-Path $stage $name) -Value $name -Encoding ASCII
+    }
+    $published = Publish-Lrpg2OutputDirectory -StagedDirectory $stage -OutputDirectory $temporaryRoot
+    if ((Test-Path -LiteralPath $stage) -or -not (Test-Path -LiteralPath $published -PathType Container)) {
+        throw 'Atomic publication must rename the staging directory into the final output directory.'
+    }
+    foreach ($name in @('CTR-Gasmoxian-LRPG2.bin', 'CTR-Gasmoxian-LRPG2.cue', 'CTR-Gasmoxian-LRPG2-import-report.json')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $published $name) -PathType Leaf)) {
+            throw "Atomic publication omitted $name."
+        }
+    }
+
+    $existingStage = Join-Path $temporaryRoot ('.ctr-lrpg2-publish-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $existingStage | Out-Null
+    foreach ($name in @('CTR-Gasmoxian-LRPG2.bin', 'CTR-Gasmoxian-LRPG2.cue', 'CTR-Gasmoxian-LRPG2-import-report.json')) {
+        Set-Content -LiteralPath (Join-Path $existingStage $name) -Value "new-$name" -Encoding ASCII
+    }
+    $incompleteOutputRoot = Join-Path $temporaryRoot 'incomplete-case'
+    New-Item -ItemType Directory -Path $incompleteOutputRoot | Out-Null
+    $incompleteStage = Join-Path $incompleteOutputRoot ('.ctr-lrpg2-publish-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $incompleteStage | Out-Null
+    $incompleteRejected = $false
+    try {
+        Publish-Lrpg2OutputDirectory -StagedDirectory $incompleteStage -OutputDirectory $incompleteOutputRoot | Out-Null
+    } catch { $incompleteRejected = $true }
+    if (-not $incompleteRejected -or (Test-Path -LiteralPath (Join-Path $incompleteOutputRoot 'CTR-Gasmoxian-LRPG2'))) {
+        throw 'Publication must reject an incomplete staged set before creating a final directory.'
+    }
+    $sentinel = Join-Path $published 'preserve.txt'
+    Set-Content -LiteralPath $sentinel -Value 'preserve' -Encoding ASCII
+    $existingRejected = $false
+    try {
+        Publish-Lrpg2OutputDirectory -StagedDirectory $existingStage -OutputDirectory $temporaryRoot | Out-Null
+    } catch { $existingRejected = $true }
+    if (-not $existingRejected -or (Get-Content -LiteralPath $sentinel -Raw) -ne "preserve`r`n") {
+        throw 'Publication must refuse an existing version directory without overwriting its contents.'
+    }
+} finally {
+    if (Test-Path -LiteralPath $temporaryRoot) { Remove-Item -LiteralPath $temporaryRoot -Recurse -Force }
 }
 
 foreach ($required in @(

@@ -22,7 +22,7 @@ El workflow Build Gasmoxian local host genera el paquete ctr-gasmoxian-launcher-
 5. Elegí la carpeta de salida y pulsá Preparar e integrar 21 pistas.
 6. El launcher valida el manifiesto CI, los 15 segmentos MIPS, GClient/GServer, CTR-tools r14 y el mapa de memoria. No compila MIPS en el PC del usuario.
 7. Construye Gasmoxian+LGP desde el BIN limpio, verifica la base y luego importa los 19 pares LRPG2. La publicación exige 38 reemplazos, 574 entradas no objetivo intactas y los cuatro recursos LGP 608-611 protegidos.
-8. La salida usa `CTR-Gasmoxian-LRPG2.bin`, `CTR-Gasmoxian-LRPG2.cue` y `CTR-Gasmoxian-LRPG2-import-report.json`. Un resultado LGP-only antiguo no habilita PLAY.
+8. La salida se publica mediante un único rename de directorio dentro de la carpeta elegida: `CTR-Gasmoxian-LRPG2/` contiene `CTR-Gasmoxian-LRPG2.bin`, `CTR-Gasmoxian-LRPG2.cue` y `CTR-Gasmoxian-LRPG2-import-report.json`. Un resultado LGP-only antiguo no habilita PLAY.
 9. En Jugar online, escribí tu nickname y pulsá PLAY. El host inicia GServer, abre DuckStation con fastboot, espera el mapa compartido y después inicia GClient. En el menú Gasmoxian de CTR elegí PRIVATE SERVER.
 
 DuckStation usa un perfil específico para SCUS-94426 con 8 MiB de RAM, overclock CPU 4× y exportación de memoria compartida. Los cambios son por juego y conservan BIOS, vídeo, audio y controles globales. El perfil parte de la configuración publicada por OnlineCTR.

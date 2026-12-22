@@ -37,9 +37,13 @@ The launcher then verifies `NEWUPDATE.xdelta` against
 from the same clean retail BIN, and runs the LRPG2 importer against the verified
 Gasmoxian+LGP intermediate image. It requires 612 final BIGFILE entries, all 38
 LRPG2 LEV/VRM replacements, 574 non-target entries unchanged, and the four LGP
-assets at 608-611 unchanged. The final output is
-`CTR-Gasmoxian-LRPG2.bin` / `CTR-Gasmoxian-LRPG2.cue`, accompanied by
-`CTR-Gasmoxian-LRPG2-import-report.json`. A missing or incorrect patch aborts
+assets at 608-611 unchanged. The final output is published as one directory
+rename under the selected output folder:
+`CTR-Gasmoxian-LRPG2\CTR-Gasmoxian-LRPG2.bin` /
+`CTR-Gasmoxian-LRPG2\CTR-Gasmoxian-LRPG2.cue`, accompanied by
+`CTR-Gasmoxian-LRPG2\CTR-Gasmoxian-LRPG2-import-report.json`. The BIN, CUE and
+report therefore become visible together; an existing version directory is
+never overwritten. A missing or incorrect patch aborts
 the build; an LGP-only intermediate image is never published or accepted by
 PLAY. The original retail BIN and both source patches remain untouched.
 The source-side legacy bigtool is paired with its pinned `CTRFramework.dll`;

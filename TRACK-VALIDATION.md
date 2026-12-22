@@ -65,7 +65,7 @@ El parche `NEWUPDATE.xdelta` es una transformación independiente desde el mismo
 - La imagen run225 resultante mide 617,992,704 bytes y tiene SHA256 `8866F0C0002662C322694978688AC4F1410743A3EDF4CF827478158EB931E5A1`.
 - Los 19 nombres y candidatos `game_level_id` continúan con `mapping_status=inferred`; no se deben promover a confirmados sin ver el selector y cargar cada pista.
 
-La orquestación del launcher ya exige `NEWUPDATE.xdelta`, valida su hash contra `source_profiles.json`, ejecuta `import_tracks.py build` después de verificar la base Gasmoxian+LGP y publica únicamente `CTR-Gasmoxian-LRPG2.bin/.cue` junto con `import-report.json`. La prueba completa de este nuevo flujo del launcher todavía está pendiente; el run225 descrito arriba se construyó con el flujo de dos etapas anterior.
+La orquestación del launcher exige `NEWUPDATE.xdelta`, valida su hash contra `source_profiles.json`, ejecuta `import_tracks.py build` después de verificar la base Gasmoxian+LGP y publica `CTR-Gasmoxian-LRPG2.bin/.cue` junto con `import-report.json` dentro de una carpeta `CTR-Gasmoxian-LRPG2` bajo el destino elegido. Los tres archivos se hacen visibles juntos mediante un único rename de directorio en el mismo volumen; una carpeta de versión existente no se sobrescribe. La prueba completa de este nuevo flujo del launcher todavía está pendiente; el run225 descrito arriba se construyó con el flujo de dos etapas anterior.
 
 ## Layout BIGFILE de la imagen final
 

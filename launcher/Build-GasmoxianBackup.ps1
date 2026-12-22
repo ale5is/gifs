@@ -41,12 +41,10 @@ function Assert-NoOutputInputCollision([string]$DestinationDirectory, [string[]]
     }
     $destinationRoot = [IO.Path]::GetFullPath($DestinationDirectory)
     $destinationNames = @(
-        'CTR-Gasmoxian-LRPG2.bin',
-        'CTR-Gasmoxian-LRPG2.cue',
-        'CTR-Gasmoxian-LRPG2-import-report.json',
-        '.CTR-Gasmoxian-LRPG2.bin.new',
-        '.CTR-Gasmoxian-LRPG2.cue.new',
-        '.CTR-Gasmoxian-LRPG2-import-report.json.new'
+        'CTR-Gasmoxian-LRPG2',
+        'CTR-Gasmoxian-LRPG2\CTR-Gasmoxian-LRPG2.bin',
+        'CTR-Gasmoxian-LRPG2\CTR-Gasmoxian-LRPG2.cue',
+        'CTR-Gasmoxian-LRPG2\CTR-Gasmoxian-LRPG2-import-report.json'
     )
     $protectedFullPaths = @($ProtectedPaths | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object {
         [IO.Path]::GetFullPath($_)
@@ -59,6 +57,44 @@ function Assert-NoOutputInputCollision([string]$DestinationDirectory, [string[]]
             }
         }
     }
+    foreach ($protectedPath in $protectedFullPaths) {
+        if ([string]::Equals($destinationRoot, $protectedPath, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "La carpeta de destino '$destinationRoot' coincide con una entrada protegida '$protectedPath'. Elegí otra carpeta de salida."
+        }
+    }
+}
+
+function Publish-Lrpg2OutputDirectory([string]$StagedDirectory, [string]$OutputDirectory) {
+    $stagedFullPath = [IO.Path]::GetFullPath($StagedDirectory)
+    $outputFullPath = [IO.Path]::GetFullPath($OutputDirectory)
+    if (-not (Test-Path -LiteralPath $stagedFullPath -PathType Container)) {
+        throw "No existe el directorio de publicación preparado: $stagedFullPath"
+    }
+    if (-not (Test-Path -LiteralPath $outputFullPath -PathType Container)) {
+        throw "No existe la carpeta de salida: $outputFullPath"
+    }
+    foreach ($requiredName in @(
+        'CTR-Gasmoxian-LRPG2.bin',
+        'CTR-Gasmoxian-LRPG2.cue',
+        'CTR-Gasmoxian-LRPG2-import-report.json'
+    )) {
+        if (-not (Test-Path -LiteralPath (Join-Path $stagedFullPath $requiredName) -PathType Leaf)) {
+            throw "El directorio temporal no contiene el archivo requerido '$requiredName'."
+        }
+    }
+    $stagedParent = [IO.Path]::GetFullPath((Split-Path -Parent $stagedFullPath))
+    if (-not [string]::Equals($stagedParent, $outputFullPath, [StringComparison]::OrdinalIgnoreCase) -or
+        [IO.Path]::GetPathRoot($stagedFullPath) -ne [IO.Path]::GetPathRoot($outputFullPath)) {
+        throw 'El directorio temporal de publicación debe ser hijo directo de la carpeta de salida y estar en el mismo volumen.'
+    }
+    $destinationDirectory = Join-Path $outputFullPath 'CTR-Gasmoxian-LRPG2'
+    if (Test-Path -LiteralPath $destinationDirectory) {
+        throw "Ya existe el directorio de salida '$destinationDirectory'. Conservá esa versión y elegí otra carpeta."
+    }
+    # A same-volume directory rename is the single publication/commit operation:
+    # consumers can see either no final directory or the complete BIN/CUE/report set.
+    [IO.Directory]::Move($stagedFullPath, $destinationDirectory)
+    return $destinationDirectory
 }
 
 function Invoke-PythonLogged([string]$PythonExe, [string[]]$Arguments) {
@@ -389,7 +425,7 @@ function Copy-ProjectSource([string]$Source, [string]$Destination) {
 }
 
 $publishStageDirectory = $null
-$publishedPaths = @()
+$publishedDirectory = $null
 
 try {
     Write-Log '=== CTR Gasmoxian: inicio del parcheado ==='
@@ -441,6 +477,7 @@ try {
     if (-not (Test-Path -LiteralPath $lrpg2PatchPath -PathType Leaf)) {
         throw 'Falta NEWUPDATE.xdelta. El módulo CI expone 19 pistas LRPG2 y no se publicará una imagen sin sus recursos verificados.'
     }
+    $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
     Assert-NoOutputInputCollision -DestinationDirectory $OutputDirectory -ProtectedPaths @($binPath, $cuePath, $lrpg2PatchPath)
     $lrpg2ProfilesPath = Join-Path $projectSource 'tools\lrpg2_tracks\source_profiles.json'
     if (-not (Test-Path -LiteralPath $lrpg2ProfilesPath -PathType Leaf)) {
@@ -959,13 +996,9 @@ try {
     Write-Log "LRPG2 verificado: $($lrpg2ImportReport.bigfile_entry_count) entradas; 38 reemplazos; 574 entradas no objetivo intactas; LGP 608-611 protegido."
 
     New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
-    $destinationBin = Join-Path $OutputDirectory 'CTR-Gasmoxian-LRPG2.bin'
-    $destinationCue = Join-Path $OutputDirectory 'CTR-Gasmoxian-LRPG2.cue'
-    $destinationReport = Join-Path $OutputDirectory 'CTR-Gasmoxian-LRPG2-import-report.json'
-    foreach ($destinationPath in @($destinationBin, $destinationCue, $destinationReport)) {
-        if (Test-Path -LiteralPath $destinationPath) {
-            throw "Ya existe un archivo de salida '$destinationPath'. Elegí una carpeta vacía o conservá esa versión y usá otra carpeta."
-        }
+    $destinationDirectory = Join-Path $OutputDirectory 'CTR-Gasmoxian-LRPG2'
+    if (Test-Path -LiteralPath $destinationDirectory) {
+        throw "Ya existe el directorio de salida '$destinationDirectory'. Conservá esa versión y elegí otra carpeta."
     }
     $publishStageDirectory = Join-Path $OutputDirectory ('.ctr-lrpg2-publish-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $publishStageDirectory | Out-Null
@@ -988,12 +1021,11 @@ try {
     if ($outputHash -ne $lrpg2BuiltBinHash) {
         throw 'El BIN preparado para publicar no coincide con el informe LRPG2.'
     }
-    Move-Item -LiteralPath $stagedDestinationBin -Destination $destinationBin
-    $publishedPaths += $destinationBin
-    Move-Item -LiteralPath $stagedDestinationCue -Destination $destinationCue
-    $publishedPaths += $destinationCue
-    Move-Item -LiteralPath $stagedDestinationReport -Destination $destinationReport
-    $publishedPaths += $destinationReport
+    $publishedDirectory = Publish-Lrpg2OutputDirectory -StagedDirectory $publishStageDirectory -OutputDirectory $OutputDirectory
+    $publishStageDirectory = $null
+    $destinationBin = Join-Path $publishedDirectory 'CTR-Gasmoxian-LRPG2.bin'
+    $destinationCue = Join-Path $publishedDirectory 'CTR-Gasmoxian-LRPG2.cue'
+    $destinationReport = Join-Path $publishedDirectory 'CTR-Gasmoxian-LRPG2-import-report.json'
     $publishedBinHash = (Get-FileHash -LiteralPath $destinationBin -Algorithm SHA256).Hash.ToUpperInvariant()
     $publishedCueHash = (Get-FileHash -LiteralPath $destinationCue -Algorithm SHA256).Hash.ToUpperInvariant()
     $publishedReportHash = (Get-FileHash -LiteralPath $destinationReport -Algorithm SHA256).Hash.ToUpperInvariant()
@@ -1050,16 +1082,14 @@ try {
         originalPreserved = $true
     }
     $result | ConvertTo-Json | Set-Content -LiteralPath $ResultPath -Encoding UTF8
-    Remove-Item -LiteralPath $publishStageDirectory -Recurse -Force -ErrorAction SilentlyContinue
-    $publishStageDirectory = $null
     Write-Log '=== PARCHEADO LRPG2 + LGP TERMINADO CORRECTAMENTE ==='
     Write-Log "Imagen: $destinationBin"
     Write-Log "SHA256: $outputHash"
     Write-Log 'El archivo original conserva el mismo SHA256.'
     exit 0
 } catch {
-    foreach ($publishedPath in $publishedPaths) {
-        if ($publishedPath) { Remove-Item -LiteralPath $publishedPath -Force -ErrorAction SilentlyContinue }
+    if ($publishedDirectory -and (Test-Path -LiteralPath $publishedDirectory)) {
+        Remove-Item -LiteralPath $publishedDirectory -Recurse -Force -ErrorAction SilentlyContinue
     }
     if ($publishStageDirectory -and (Test-Path -LiteralPath $publishStageDirectory)) {
         Remove-Item -LiteralPath $publishStageDirectory -Recurse -Force -ErrorAction SilentlyContinue

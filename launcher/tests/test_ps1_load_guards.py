@@ -688,7 +688,8 @@ class Ps1LoadGuardTests(unittest.TestCase):
         self.assertIn("$baseEntries[$index] -ne $stagedBigfileList[$index]", source)
         self.assertIn("El BIGFILE reconstruido usa un formato de nombres de extracción inesperado.", source)
         self.assertIn("$expectedFinalName", source)
-        self.assertIn("CTR-Gasmoxian-LRPG2.bin.new", source)
+        self.assertIn("function Publish-Lrpg2OutputDirectory", source)
+        self.assertIn("[IO.Directory]::Move($stagedFullPath, $destinationDirectory)", source)
         self.assertIn("CTR-Gasmoxian-LRPG2-import-report.json", source)
         self.assertIn("lrpg2Imported = $true", source)
         ensure_python = source.split("function Ensure-Python", 1)[1].split("function Ensure-Pydumpsxiso", 1)[0]
