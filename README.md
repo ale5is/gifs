@@ -9,7 +9,7 @@ Proyecto de integración de 19 pistas LRPG2 y dos pistas LGP (Hasty Hedges y Wum
 - Layout LRPG2: 38 assets LEV/VRM sustituyen slots retail auditados en índices 0-607.
 - IDs candidatos: LRPG2 0-18 y LGP 20-21; los 19 mappings LRPG2 siguen `inferred` hasta confirmación en DuckStation.
 - No reemplazar el BIN original del usuario.
-- La corrección del loader y la compilación run225 están verificadas. El launcher ahora exige `NEWUPDATE.xdelta` y encadena la importación LRPG2 tras validar la base Gasmoxian+LGP; falta probar esta nueva orquestación y confirmar el arranque/carga de las 21 pistas en DuckStation. No declarar resuelta la pantalla negra hasta llegar al selector y completar una carrera.
+- La compuerta de cola VRAM está incluida en la compilación PS1 de GitHub Actions run #231 (`37e91fc`); los tres trabajos de CI terminaron correctamente. El launcher exige `NEWUPDATE.xdelta` y encadena la importación LRPG2 tras validar la base Gasmoxian+LGP. La imagen reconstruida con ese artefacto y el arranque/carga de las 21 pistas aún requieren prueba en DuckStation. No declarar resuelta la pantalla negra ni promover mappings hasta llegar al selector, cargar pistas y completar una carrera.
 
 ## Launcher Windows
 
