@@ -47,7 +47,15 @@ jobs:
 
       - name: Compile bounded runtime diagnostic scripts
         shell: pwsh
-        run: python -m py_compile tools/diagnostics/capture_bios_gpustat_wait.py
+        run: |
+          python -m py_compile tools/diagnostics/capture_bios_gpustat_wait.py
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile('tools/diagnostics/capture_bios_gpustat_wait.ps1', [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | Format-List | Out-String | Write-Error
+            exit 1
+          }
 
       - name: Validate track registry and source contracts
         shell: pwsh

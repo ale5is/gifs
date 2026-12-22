@@ -12,6 +12,8 @@ Do not confuse this stage7 risk with the earlier trace at `0x80059D84`: that PC 
 
 Separate runtime risk: stage7 loading keeps the checkered-flag render bit `renderFlags & 0x1000` active, and `RenderVSYNC` calls `VSync(0)` while it is set. The static `VSync` routine waits for GPUSTAT bit 31. This can block the main render path before the frame-based queue-release gate; keep it separate from the A21 queue-release fix and do not conflate the two without a fresh trace.
 
+Run232 fastboot did not reach stage7: the CPU stopped at RAM exception vector `0x80000080`, with Reserved Instruction/Syscall Cause samples and a RAM vector beginning with R3000-invalid opcodes. DuckStation's GDB endpoint does not expose EPC, so the original faulting PC is still unknown. Resolve this exception/vector path before treating the stage7 VSync or A21 queue gate as the active blocker for run231.
+
 ## Scope
 
 - Modify only the PS1 async completion queue-release condition in `LOAD_A21_ReadFileASyncCallback.c`.
