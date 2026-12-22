@@ -54,3 +54,22 @@ The A21 queue-release fix is downstream of successful read completion. Since the
 ## Conclusion and next diagnostic
 
 The reproducible blocker is still stage 7 with the 539 VRAM read pending and two queued files. The next run should instrument the CD completion path without replacing the interrupted PC or disturbing the BIOS exception context: capture `CdReadSync` return transitions and the A21 callback, then use DuckStation's native CPU trace/debugger or a non-invasive exception-context capture to obtain the first faulting instruction. No mapping can be runtime-verified until the selector is reached.
+
+## Run225 first non-interrupt exception — fresh isolated process
+
+The fresh run225 reproduction used the copied portable profile and image SHA-256 `8866F0C0002662C322694978688AC4F1410743A3EDF4CF827478158EB931E5A1`; it did not touch the separate pre-existing DuckStation process. The stage-7 state remained `queueReady=0`, `queueLength=2`, `load_inProgress=1`, current VRAM subfile 539, pending subfiles 540/541.
+
+The first non-interrupt exception was captured before the exception handler could overwrite CP0 state:
+
+- `EPC=0x80000114`
+- `Cause=0x3000042C` — ExcCode 11 (Coprocessor Unusable), CE=3, branch-delay clear
+- `BadVAddr=0`, `Status=0x40000404`
+- GPR context: `RA=0x80077568`, `SP=0x8008BF88`, `GP=0x8008CF6C`, `FP=0x801FFFF0`
+
+The GDB target XML does not expose EPC. A temporary MIPS probe (`MFC0` of EPC/Cause/BadVAddr/Status) successfully captured the CP0 values while saving/restoring `t0`, `t1`, PC, and the scratch memory ranges. It did not write CP0 state and left the CPU paused. The first EPC memory read returned `0xCCCCCCCC`, but a later read after the debugger disconnected and emulation resumed returned different bytes; the instruction bytes are therefore not treated as stable evidence. The EPC/Cause capture itself is reliable.
+
+The saved return address and code at `0x80077520..0x80077568` show a call to `ReturnFromException` at `0x80080520`. This places the observed context in an exception/interrupt-return path, but does not yet prove whether the invalid EPC came from a corrupted return frame, a callback, or an earlier control-flow error. The next step is to capture the EPC before the CD interrupt/return path and trace the saved return frame; the `CdReadSync(1)` result of 19 sectors remaining remains the last observed progress value.
+
+## Run226 import verification (separate from runtime)
+
+The updated direct importer completed after supplying the pinned legacy `CTRFramework.dll` beside `bigtool-source.exe`. Output BIN SHA-256 `F4866BBCB5A61A8CC991E7F14C6D5EE474B17D2D88F4B623D097A5EB3450B63E`, size 617,992,704 bytes; CUE SHA-256 `ABB57FD9AF38E514B5BEAF000FE28F0138DFA9A1B417B2CF1D7F448AE7AFB1B5`. It verified 612 entries, 38 replacements, 574 unchanged non-target entries, and protected LGP entries 608–611. All 19 mappings remain inferred and the report says `not-tested-in-DuckStation`; this is not a runtime pass.

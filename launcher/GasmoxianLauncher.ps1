@@ -67,12 +67,14 @@ function Get-VerifiedBuildResult {
     $expectedLrpg2PatchHash = ([string]$lrpg2Profile.source.patch_sha256).ToUpperInvariant()
     $expectedLrpg2ModuleHash = ([string]$lrpg2Profile.target.gasmoxian_module_sha256).ToUpperInvariant()
     $expectedLrpg2SourceBigtoolHash = ([string]$lrpg2Profile.source.bigtool_sha256).ToUpperInvariant()
+    $expectedLrpg2SourceFrameworkHash = ([string]$lrpg2Profile.source.bigtool_framework_sha256).ToUpperInvariant()
     $expectedLrpg2TargetBigtoolHash = ([string]$lrpg2Profile.target.bigtool_sha256).ToUpperInvariant()
     if ($result.lrpg2Imported -ne $true -or
         $result.lrpg2SourceProfileId -ne [string]$lrpg2Profile.profile_id -or
         ([string]$result.lrpg2PatchSha256).ToUpperInvariant() -ne $expectedLrpg2PatchHash -or
         ([string]$result.lrpg2ModuleSha256).ToUpperInvariant() -ne $expectedLrpg2ModuleHash -or
         ([string]$result.lrpg2SourceBigtoolSha256).ToUpperInvariant() -ne $expectedLrpg2SourceBigtoolHash -or
+        ([string]$result.lrpg2SourceBigtoolFrameworkSha256).ToUpperInvariant() -ne $expectedLrpg2SourceFrameworkHash -or
         ([string]$result.lrpg2TargetBigtoolSha256).ToUpperInvariant() -ne $expectedLrpg2TargetBigtoolHash -or
         $result.lrpg2BigfileEntryCount -ne 612 -or
         $result.lrpg2ReplacedEntriesVerified -ne 38 -or
@@ -145,6 +147,7 @@ function Get-VerifiedBuildResult {
         ([string]$lrpg2ImportReport.target_input_sha256).ToUpperInvariant() -ne ([string]$result.lrpg2IntermediateOutputSha256).ToUpperInvariant() -or
         ([string]$lrpg2ImportReport.target_module_sha256).ToUpperInvariant() -ne $expectedLrpg2ModuleHash -or
         ([string]$lrpg2ImportReport.source_bigtool_sha256).ToUpperInvariant() -ne $expectedLrpg2SourceBigtoolHash -or
+        ([string]$lrpg2ImportReport.source_bigtool_framework_sha256).ToUpperInvariant() -ne $expectedLrpg2SourceFrameworkHash -or
         ([string]$lrpg2ImportReport.target_bigtool_sha256).ToUpperInvariant() -ne $expectedLrpg2TargetBigtoolHash -or
         ([string]$lrpg2ImportReport.output_bin_sha256).ToUpperInvariant() -ne $outputHash -or
         $lrpg2ImportReport.output_bin_size -ne (Get-Item -LiteralPath $result.outputBin).Length -or

@@ -238,6 +238,11 @@ def load_profile(profile_id: str = "ctr-ntsc-u-newupdate") -> dict:
     for key in ("base_disc_sha256", "patch_sha256", "patched_disc_sha256", "client_sha256", "overlay_sha256"):
         if not _is_sha256(source.get(key)) and not (isinstance(source.get(key), str) and re.fullmatch(r"[0-9A-F]{64}", source[key])):
             raise ValueError(f"source profile has an invalid {key}")
+    framework_hash = source.get("bigtool_framework_sha256")
+    if framework_hash is not None and not _is_sha256(framework_hash) and not (
+        isinstance(framework_hash, str) and re.fullmatch(r"[0-9A-F]{64}", framework_hash)
+    ):
+        raise ValueError("source profile has an invalid legacy bigtool CTRFramework.dll SHA-256")
     if source.get("bigfile_entry_count") != 608:
         raise ValueError("source profile must describe the 608-entry retail BIGFILE")
     if target.get("profile_id") != "gasmoxian-lgp-612" or target.get("bigfile_entry_count") != 612:
@@ -558,6 +563,35 @@ def verify_gasmoxian_module(disc_root: Path, target_profile: dict) -> str:
     return actual
 
 
+def verify_source_bigtool_bundle(source_bigtool: Path, source_profile: dict) -> tuple[str, str | None]:
+    """Verify the legacy bigtool executable and its adjacent CTRFramework assembly."""
+    source_bigtool = Path(source_bigtool)
+    expected_executable = source_profile.get("bigtool_sha256")
+    actual_executable = sha256_file(source_bigtool) if source_bigtool.is_file() else None
+    if expected_executable is not None:
+        if not SHA256_RE.fullmatch(str(expected_executable).lower()):
+            raise ValueError("source profile has an invalid source bigtool SHA-256")
+        if actual_executable is None or actual_executable.lower() != str(expected_executable).lower():
+            raise ValueError(
+                "source BIGFILE requires the pinned legacy CTR-tools bigtool; "
+                f"expected {expected_executable}, got {actual_executable or 'missing'}"
+            )
+
+    expected_framework = source_profile.get("bigtool_framework_sha256")
+    actual_framework = None
+    if expected_framework is not None:
+        if not SHA256_RE.fullmatch(str(expected_framework).lower()):
+            raise ValueError("source profile has an invalid legacy bigtool CTRFramework.dll SHA-256")
+        framework_path = source_bigtool.with_name("CTRFramework.dll")
+        actual_framework = sha256_file(framework_path) if framework_path.is_file() else None
+        if actual_framework is None or actual_framework.lower() != str(expected_framework).lower():
+            raise ValueError(
+                "source BIGFILE legacy bigtool requires its pinned adjacent CTRFramework.dll; "
+                f"expected {expected_framework}, got {actual_framework or 'missing'}"
+            )
+    return actual_executable or "", actual_framework
+
+
 def replace_track_slots(
     target_root: Path,
     manifest: dict,
@@ -701,16 +735,9 @@ def build_image(
         raise ValueError("track manifest target profile does not match the selected target profile")
 
     source_bigtool = Path(tools.source_bigtool or tools.bigtool)
-    source_bigtool_hash = sha256_file(source_bigtool) if source_bigtool.is_file() else None
-    expected_source_bigtool_hash = profile.get("source", {}).get("bigtool_sha256")
-    if expected_source_bigtool_hash is not None:
-        if not SHA256_RE.fullmatch(str(expected_source_bigtool_hash).lower()):
-            raise ValueError("source profile has an invalid source bigtool SHA-256")
-        if source_bigtool_hash is None or source_bigtool_hash.lower() != str(expected_source_bigtool_hash).lower():
-            raise ValueError(
-                "source BIGFILE requires the pinned legacy CTR-tools bigtool; "
-                f"expected {expected_source_bigtool_hash}, got {source_bigtool_hash or 'missing'}"
-            )
+    source_bigtool_hash, source_bigtool_framework_hash = verify_source_bigtool_bundle(
+        source_bigtool, profile.get("source", {})
+    )
     target_bigtool_hash = sha256_file(tools.bigtool) if Path(tools.bigtool).is_file() else None
     expected_target_bigtool_hash = target_profile.get("bigtool_sha256")
     if expected_target_bigtool_hash is not None:
@@ -875,6 +902,7 @@ def build_image(
             "target_input_sha256": target_hash_before,
             "target_module_sha256": target_module_hash,
             "source_bigtool_sha256": source_bigtool_hash,
+            "source_bigtool_framework_sha256": source_bigtool_framework_hash,
             "target_bigtool_sha256": target_bigtool_hash,
             "output_bin": output_bin.name,
             "output_cue": output_cue.name,
@@ -947,16 +975,7 @@ def extract_source(
         raise ValueError("track manifest target profile does not match the selected source profile")
 
     source_bigtool = Path(tools.source_bigtool or tools.bigtool)
-    expected_source_bigtool_hash = source.get("bigtool_sha256")
-    if expected_source_bigtool_hash is not None:
-        if not SHA256_RE.fullmatch(str(expected_source_bigtool_hash).lower()):
-            raise ValueError("source profile has an invalid source bigtool SHA-256")
-        actual_source_bigtool_hash = sha256_file(source_bigtool)
-        if actual_source_bigtool_hash.lower() != str(expected_source_bigtool_hash).lower():
-            raise ValueError(
-                "source BIGFILE requires the pinned legacy CTR-tools bigtool; "
-                f"expected {expected_source_bigtool_hash}, got {actual_source_bigtool_hash}"
-            )
+    verify_source_bigtool_bundle(source_bigtool, source)
 
     verify_source(source_bin, patch_path, profile)
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -1072,6 +1091,11 @@ def main(argv: list[str] | None = None) -> int:
                 "track_pairs": len(manifest["tracks"]),
                 "source_bigtool_sha256": sha256_file(args.source_bigtool or args.bigtool)
                 if Path(args.source_bigtool or args.bigtool).is_file()
+                else None,
+                "source_bigtool_framework_sha256": sha256_file(
+                    Path(args.source_bigtool or args.bigtool).with_name("CTRFramework.dll")
+                )
+                if Path(args.source_bigtool or args.bigtool).with_name("CTRFramework.dll").is_file()
                 else None,
                 "assets_root": str(result.assets_root),
                 "work_dir": str(result.work_dir),

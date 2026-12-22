@@ -99,6 +99,33 @@ The WinForms launcher now has a patch picker and persists its path. `Get-Verifie
 The new PowerShell contract test covers UI forwarding, early patch validation, importer argument wiring, report verification, and the PLAY gate. Remaining validation: run all local suites, test missing/wrong patch fail-closed in an isolated `LOCALAPPDATA`, then execute a full launcher build with the real local patch and compare its final BIN hash with run225. This source change does not alter the already-running run225 DuckStation process or its old launcher package.
 
 The earlier `Cause=0x3000042C` / `PC=0x80000080` observation belongs to the older image and is not evidence that the run225 queue fix failed. Capture fresh registers and queue state from the run225 process before drawing that conclusion.
+
+## Run225 first-exception capture — fresh isolated reproduction
+
+This capture used a **new DuckStation process** on a copied portable profile and the existing run225 image (`CTR-LRGP2-Gasmoxian.bin`, SHA-256 `8866F0C0002662C322694978688AC4F1410743A3EDF4CF827478158EB931E5A1`). It did not attach to or stop the separate pre-existing DuckStation PID 7768. The original DuckStation profile and log were not changed.
+
+At the first non-interrupt exception after the stage-7 read had progressed to 19 sectors remaining:
+
+- `mainGameState=3`, `Loading.stage=7`, `queueReady=0`, `queueLength=2`, `load_inProgress=1`.
+- Current slot: BIGFILE subfile 539, `LT_VRAM`, size `0x38038`, destination `0x801E9248`; queued subfiles 540 (`LT_DRAM`) and 541 (`LT_RAW`).
+- A temporary MIPS `MFC0` probe captured the actual CP0 state before the exception handler ran: `EPC=0x80000114`, `Cause=0x3000042C`, `BadVAddr=0`, `Status=0x40000404`. `ExcCode=11` (Coprocessor Unusable), `CE=3`, branch-delay bit clear.
+- GPR context included `RA=0x80077568`, `SP=0x8008BF88`, `GP=0x8008CF6C`, `FP=0x801FFFF0`. The saved return address and code around `0x80077520` show a call to `ReturnFromException` at `0x80080520`; this is consistent with an interrupt/exception-return path, but does not identify who supplied the bad EPC.
+- The first memory read at EPC returned `0xCCCCCCCC`; a later read after the GDB connection had closed and emulation resumed returned different bytes. Treat the instruction bytes as unstable; the MFC0 EPC/Cause values are the reliable part of this capture.
+
+The GDB target XML still omits EPC, but the scratch probe now reads it successfully. The probe saves/restores `t0`, `t1`, PC, and its two scratch ranges; it does not write CP0 state and leaves the emulated CPU paused. This removes the previous limitation that only the secondary handler PC was visible. The first fault is now located, but its control-flow origin remains unresolved; do not call it a confirmed CD callback bug or a confirmed bad function pointer yet.
+
+## Run226 direct LRPG2 import result
+
+The run226 launcher build first reached the importer but exposed a missing .NET dependency: `bigtool-source.exe` threw `FileNotFoundException` for `CTRFramework, Version=1.0.0.0` because the launcher copied the legacy executable without its companion assembly. After placing the pinned `CTRFramework.dll` beside the legacy executable, the importer completed against the real retail BIN, `NEWUPDATE.xdelta`, and verified Gasmoxian+LGP base image.
+
+- Target input BIN: 610,127,616 bytes, SHA-256 `5E6BA1EC972BF4637A0C23382CD5E343DD25D8B93EA85D6B4DF5020E6BB054DB`.
+- Output BIN: 617,992,704 bytes, SHA-256 `F4866BBCB5A61A8CC991E7F14C6D5EE474B17D2D88F4B623D097A5EB3450B63E`.
+- Output CUE SHA-256: `ABB57FD9AF38E514B5BEAF000FE28F0138DFA9A1B417B2CF1D7F448AE7AFB1B5`.
+- Source profile and tool pins all matched, including legacy `CTRFramework.dll` SHA-256 `607279E05013383E838C2B97B45791822A57E2AC40C66A30B432B696A06E61E9`.
+- Import verification: 612 BIGFILE entries, 38 approved replacements, 574 non-target entries unchanged, protected LGP entries 608–611 preserved. Retail BIN and `NEWUPDATE.xdelta` hashes remained unchanged.
+- All 19 track payload mappings remain `inferred`; report status remains `not-tested-in-DuckStation`.
+
+The builder source now pins/copies/verifies the legacy framework DLL and releases the verified base extraction trees and official-patch intermediate before the importer creates its own source/target trees. Local tests pass; the updated full launcher package still needs CI and a full build run.
 ## 2026-12-21 address correction
 
 The runtime image is NTSC-U USA Retail. The correct symbol map for `sdata` is `symbols/syms926.txt`; the earlier use of JpnRetail addresses from `syms1111.txt` produced a misleading queue sample. The correct USA queue fields are at `0x8008D0A0` (`queueReady`), `0x8008D0A2` (`queueLength`), and `0x8008D0A4` (`load_inProgress`). The corrected stage-7 state is `queueReady=0`, `queueLength=2`, `load_inProgress=1`, with current VRAM subfile 539 and queued subfiles 540/541. See `2026-12-21-ctr-lrpg2-cd-read-diagnostic.md` for the complete corrected snapshot and `CdReadSync` observations.

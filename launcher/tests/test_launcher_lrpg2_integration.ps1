@@ -35,6 +35,9 @@ if ($lrpg2Profile.target.bigfile_entry_count -ne 612 -or $lrpg2Profile.target.pr
 foreach ($toolHash in @($lrpg2Profile.source.bigtool_sha256, $lrpg2Profile.target.bigtool_sha256)) {
     if ([string]$toolHash -notmatch '^[0-9A-Fa-f]{64}$') { throw 'The LRPG2 profile must pin both source and target bigtool binaries.' }
 }
+if ([string]$lrpg2Profile.source.bigtool_framework_sha256 -notmatch '^[0-9A-Fa-f]{64}$') {
+    throw 'The LRPG2 profile must pin the legacy bigtool CTRFramework.dll dependency.'
+}
 
 if ($builder -notmatch '(?m)\[string\]\$Lrpg2PatchPath\s*=\s*''') {
     throw 'The builder must accept an optional patch argument so it can clear stale metadata and fail closed when missing.'
@@ -66,6 +69,9 @@ foreach ($required in @(
     "'--source-bigtool'",
     "'--bigtool'",
     '$sourceBigtoolPath',
+    '$sourceBigtoolFrameworkPath',
+    '$sourceBigtoolFrameworkHash',
+    '$lrpg2ImportReport.source_bigtool_framework_sha256',
     '$targetBigtoolHash = (Get-FileHash -LiteralPath $bigtoolPath',
     '$lrpg2ImportReport.source_bigtool_sha256',
     '$lrpg2ImportReport.target_bigtool_sha256',
@@ -76,6 +82,7 @@ foreach ($required in @(
     'lrpg2Imported = $true',
     'lrpg2ImportReportPath = $destinationReport',
     'lrpg2SourceBigtoolSha256 = $sourceBigtoolHash',
+    'lrpg2SourceBigtoolFrameworkSha256 = $sourceBigtoolFrameworkHash',
     'lrpg2TargetBigtoolSha256 = $targetBigtoolHash',
     'baseOriginalBigfileEntriesPreserved = 606',
     'lrpg2ReplacedRetailEntries = 38',
@@ -100,6 +107,12 @@ foreach ($required in @(
 if ($builder -match 'Move-Item -LiteralPath \$stagedDestination(?:Bin|Cue|Report) -Destination \$destination(?:Bin|Cue|Report) -Force') {
     throw 'The builder must never overwrite an existing published BIN/CUE/report.'
 }
+$cleanupIndex = $builder.IndexOf('foreach ($temporaryBuildPath in @(')
+if ($cleanupIndex -lt 0 -or $cleanupIndex -gt $importIndex -or
+    -not $builder.Contains("(Join-Path `$buildDirectory 'ctr-u')") -or
+    -not $builder.Contains('$rebuiltDiscDirectory')) {
+    throw 'The builder must release verified extraction trees and the official-patch intermediate before LRPG2 creates its own work trees.'
+}
 
 foreach ($required in @(
     '$settings.Lrpg2PatchPath = $txtLrpg2Patch.Text',
@@ -109,8 +122,10 @@ foreach ($required in @(
     'lrpg2Imported -ne $true',
     'lrpg2ImportReportSha256',
     'lrpg2SourceBigtoolSha256',
+    'lrpg2SourceBigtoolFrameworkSha256',
     'lrpg2TargetBigtoolSha256',
     'lrpg2ImportReport.source_bigtool_sha256',
+    'lrpg2ImportReport.source_bigtool_framework_sha256',
     'lrpg2ImportReport.target_bigtool_sha256',
     'baseOriginalBigfileEntriesPreserved -ne 606',
     'lrpg2ReplacedRetailEntries -ne 38',
@@ -129,6 +144,7 @@ if ($buildClickBody.IndexOf('Test-Path -LiteralPath $txtLrpg2Patch.Text') -lt 0 
 
 if ($readme -notmatch 'NEWUPDATE\.xdelta' -or
     $readme -notmatch 'CTR-Gasmoxian-LRPG2\.bin' -or
+    $readme -notmatch 'CTRFramework\.dll' -or
     $readme -notmatch '574 non-target entries unchanged' -or
     $readme -notmatch 'does not distribute it|does not include.*NEWUPDATE') {
     throw 'The launcher README must document the required user-supplied patch and final LRPG2 output.'

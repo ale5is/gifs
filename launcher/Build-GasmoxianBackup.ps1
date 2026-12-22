@@ -478,6 +478,18 @@ try {
     if ($sourceBigtoolPackageHash -ne $expectedLrpg2SourceBigtoolHash) {
         throw "El bigtool legacy del paquete no coincide con el SHA256 LRPG2 fijado (actual=$sourceBigtoolPackageHash)."
     }
+    $expectedLrpg2SourceFrameworkHash = ([string]$lrpg2Profile.source.bigtool_framework_sha256).ToUpperInvariant()
+    if ($expectedLrpg2SourceFrameworkHash -notmatch '^[0-9A-F]{64}$') {
+        throw 'El perfil LRPG2 no fija el SHA256 de CTRFramework.dll requerido por el bigtool legacy.'
+    }
+    $sourceBigtoolFrameworkPackagePath = Join-Path $projectSource 'plugins\ctr-tools\CTRFramework.dll'
+    if (-not (Test-Path -LiteralPath $sourceBigtoolFrameworkPackagePath -PathType Leaf)) {
+        throw 'El paquete no contiene CTRFramework.dll para el bigtool legacy LRPG2.'
+    }
+    $sourceBigtoolFrameworkPackageHash = (Get-FileHash -LiteralPath $sourceBigtoolFrameworkPackagePath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($sourceBigtoolFrameworkPackageHash -ne $expectedLrpg2SourceFrameworkHash) {
+        throw "CTRFramework.dll legacy no coincide con el SHA256 LRPG2 fijado (actual=$sourceBigtoolFrameworkPackageHash)."
+    }
     if ($originalHash -ne $expectedLrpg2SourceHash) {
         throw 'El BIN original no coincide con el perfil fuente requerido por NEWUPDATE.xdelta.'
     }
@@ -625,9 +637,15 @@ try {
         New-Item -ItemType Directory -Path (Split-Path -Parent $sourceBigtoolPath) -Force | Out-Null
         Copy-Item -LiteralPath $sourceBigtoolPackagePath -Destination $sourceBigtoolPath
     }
+    $sourceBigtoolFrameworkPath = Join-Path (Split-Path -Parent $sourceBigtoolPath) 'CTRFramework.dll'
+    Copy-Item -LiteralPath $sourceBigtoolFrameworkPackagePath -Destination $sourceBigtoolFrameworkPath -Force
     $sourceBigtoolHash = (Get-FileHash -LiteralPath $sourceBigtoolPath -Algorithm SHA256).Hash.ToUpperInvariant()
     if ($sourceBigtoolHash -ne $expectedLrpg2SourceBigtoolHash) {
         throw 'El bigtool legacy preservado en el workspace cambió antes de importar LRPG2.'
+    }
+    $sourceBigtoolFrameworkHash = (Get-FileHash -LiteralPath $sourceBigtoolFrameworkPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($sourceBigtoolFrameworkHash -ne $expectedLrpg2SourceFrameworkHash) {
+        throw 'CTRFramework.dll junto al bigtool legacy cambió antes de importar LRPG2.'
     }
 
     Ensure-CtrTools $gameRoot
@@ -837,6 +855,24 @@ try {
         throw 'El manifiesto LGP no corresponde al parche completo verificado.'
     }
 
+    # The final Gasmoxian BIN is the only disc image needed by the LRPG2
+    # importer. Release the two extracted disc trees and the official-patch
+    # intermediate before the importer creates its own source/target trees.
+    foreach ($temporaryBuildPath in @(
+        $stagedBin,
+        (Join-Path $buildDirectory 'ctr-u'),
+        $rebuiltDiscDirectory,
+        (Join-Path $buildDirectory 'ctr-u.cue'),
+        (Join-Path $buildDirectory 'ctr-u.xml'),
+        $builtCue,
+        (Join-Path $buildDirectory 'ctr-u_rebuild_PS1.xml')
+    )) {
+        if (Test-Path -LiteralPath $temporaryBuildPath) {
+            Remove-Item -LiteralPath $temporaryBuildPath -Recurse -Force
+        }
+    }
+    Write-Log 'Intermedios de extracción liberados; se conserva únicamente el BIN Gasmoxian+LGP verificado para LRPG2.'
+
     $lrpg2Importer = Join-Path $gameRoot 'tools\lrpg2_tracks\import_tracks.py'
     if (-not (Test-Path -LiteralPath $lrpg2Importer -PathType Leaf)) {
         throw 'El paquete no contiene tools\lrpg2_tracks\import_tracks.py; no se puede completar el registro de 21 pistas.'
@@ -891,6 +927,7 @@ try {
         ([string]$lrpg2ImportReport.reconstructed_source_sha256).ToUpperInvariant() -ne ([string]$lrpg2Profile.source.patched_disc_sha256).ToUpperInvariant() -or
         ([string]$lrpg2ImportReport.target_input_sha256).ToUpperInvariant() -ne $intermediateOutputHash -or
         ([string]$lrpg2ImportReport.target_module_sha256).ToUpperInvariant() -ne $moduleHash -or
+        ([string]$lrpg2ImportReport.source_bigtool_framework_sha256).ToUpperInvariant() -ne $sourceBigtoolFrameworkHash -or
         ([string]$lrpg2ImportReport.source_bigtool_sha256).ToUpperInvariant() -ne $sourceBigtoolHash -or
         ([string]$lrpg2ImportReport.target_bigtool_sha256).ToUpperInvariant() -ne $targetBigtoolHash -or
         $lrpg2ImportReport.bigfile_entry_count -ne 612 -or
@@ -967,6 +1004,7 @@ try {
         lrpg2PatchSha256 = $lrpg2PatchHash
         lrpg2ModuleSha256 = $moduleHash
         lrpg2SourceBigtoolSha256 = $sourceBigtoolHash
+        lrpg2SourceBigtoolFrameworkSha256 = $sourceBigtoolFrameworkHash
         lrpg2TargetBigtoolSha256 = $targetBigtoolHash
         lrpg2IntermediateOutputSha256 = $intermediateOutputHash
         lrpg2ImportReportPath = $destinationReport

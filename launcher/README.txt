@@ -42,6 +42,11 @@ assets at 608-611 unchanged. The final output is
 `CTR-Gasmoxian-LRPG2-import-report.json`. A missing or incorrect patch aborts
 the build; an LGP-only intermediate image is never published or accepted by
 PLAY. The original retail BIN and both source patches remain untouched.
+The source-side legacy bigtool is paired with its pinned `CTRFramework.dll`;
+the launcher places and verifies that dependency beside the executable before
+the importer runs. After the base BIGFILE comparison, the launcher removes the
+temporary extracted disc trees and official-patch intermediate, retaining only
+the verified Gasmoxian+LGP BIN needed by the LRPG2 stage.
 
 PLAY configures DuckStation for CTR only, starts GServer, opens DuckStation with
 fastboot, waits for its shared-memory mapping and then starts GClient. GClient

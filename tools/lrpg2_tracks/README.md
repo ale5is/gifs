@@ -42,9 +42,12 @@ Required inputs:
   builder refuses target images carrying an older module.
 - XDelta3, two CTR-tools `bigtool` executables, and mkpsxiso. The LRPG2 source
   BIGFILE requires the pinned legacy tool (`source.bigtool_sha256`); the
-  personalized Gasmoxian target uses the pinned CTR-tools r14 tool
+  pinned legacy `CTRFramework.dll` assembly must be in the same directory as
+  `bigtool-source.exe` (`source.bigtool_framework_sha256`). The personalized
+  Gasmoxian target uses the pinned CTR-tools r14 tool
   (`target.bigtool_sha256`). The launcher package preserves the legacy binary
-  as `tools/lrpg2_tracks/bin/bigtool-source.exe` before installing r14 over the
+  and its companion assembly as `tools/lrpg2_tracks/bin/bigtool-source.exe` and
+  `tools/lrpg2_tracks/bin/CTRFramework.dll` before installing r14 over the
   normal plugin path. Disc extraction can use either `dumpsxiso.exe` or the
   launcher's bundled Python plus its `pydumpsxiso` extension.
 

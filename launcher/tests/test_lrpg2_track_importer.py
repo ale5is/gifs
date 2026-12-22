@@ -452,11 +452,15 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
             source_bin = root / "source.bin"
             patch = root / "patch.xdelta"
             source_bigtool = root / "bigtool-source.exe"
+            source_framework = root / "CTRFramework.dll"
             source_bigtool_bytes = b"pinned-legacy-source-bigtool"
+            source_framework_bytes = b"pinned-legacy-CTRFramework-assembly"
             source_bin.write_bytes(source_bytes)
             patch.write_bytes(patch_bytes)
             source_bigtool.write_bytes(source_bigtool_bytes)
+            source_framework.write_bytes(source_framework_bytes)
             profile["source"]["bigtool_sha256"] = hashlib.sha256(source_bigtool_bytes).hexdigest()
+            profile["source"]["bigtool_framework_sha256"] = hashlib.sha256(source_framework_bytes).hexdigest()
             tools = importer.ToolPaths(
                 Path("fake-xdelta"),
                 Path("fake-dumpsxiso"),
@@ -471,6 +475,26 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
             self.assertEqual(run_mock.call_count, 3)
             self.assertEqual(run_mock.call_args_list[2].args[0][0], str(source_bigtool))
             self.assertEqual(len(result.bigfile_entries), 2)
+
+    def test_extract_source_rejects_missing_pinned_legacy_bigtool_framework(self):
+        importer = self.importer()
+        track = _fixture_track()
+        profile, manifest = _fixture_profile_and_manifest(track, b"retail", b"patch", b"patched")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source_bin = root / "source.bin"
+            patch = root / "patch.xdelta"
+            source_bigtool = root / "bigtool-source.exe"
+            source_bin.write_bytes(b"retail")
+            patch.write_bytes(b"patch")
+            source_bigtool.write_bytes(b"legacy-bigtool")
+            profile["source"]["bigtool_sha256"] = hashlib.sha256(b"legacy-bigtool").hexdigest()
+            profile["source"]["bigtool_framework_sha256"] = hashlib.sha256(b"CTRFramework.dll").hexdigest()
+            tools = importer.ToolPaths(
+                Path("fake-xdelta"), Path("fake-dumpsxiso"), Path("fake-target-bigtool"), source_bigtool=source_bigtool
+            )
+            with self.assertRaisesRegex(ValueError, "requires its pinned adjacent CTRFramework.dll"):
+                importer.extract_source(source_bin, patch, root / "work", tools, profile, manifest)
 
     def test_extract_source_rejects_unpinned_legacy_bigtool(self):
         importer = self.importer()
@@ -657,6 +681,7 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
         module_hash = profile["target"]["gasmoxian_module_sha256"]
         self.assertEqual(module_hash, "627d26b7665a3aaf140e77a08251031063a41ae4938ab333f2202f31af874a38")
         self.assertEqual(profile["source"]["bigtool_sha256"], "A79EF7E7E27E0B99A0C40FD692E795E8E9A3455A424EEA2C495EA4855F7BB0F3")
+        self.assertEqual(profile["source"]["bigtool_framework_sha256"], "607279E05013383E838C2B97B45791822A57E2AC40C66A30B432B696A06E61E9")
         self.assertEqual(profile["target"]["bigtool_sha256"], "31A3958FBB99E3E5812F16DFBE5549A30882313D1CD00BBE9023F7DB3F56ACF5")
 
     def test_ci_build_info_checks_the_pinned_gasmoxian_module_hash(self):
@@ -730,6 +755,7 @@ class Lrpg2ImporterUnitTests(unittest.TestCase):
             mkpsxiso.write_bytes(b"fake-mkpsxiso")
             profile = importer.load_profile()
             profile["source"]["bigtool_sha256"] = None
+            profile["source"]["bigtool_framework_sha256"] = None
             tools = importer.ToolPaths(
                 Path("xdelta"), Path("dumpsxiso"), root / "missing-target-bigtool.exe",
                 mkpsxiso, python=Path("python.exe"), source_bigtool=source_bigtool
