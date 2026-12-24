@@ -69,6 +69,8 @@ public class StreamPlayerActivity extends Activity {
     private String channel, vodUuid, vodTitle, directMediaUrl, mediaKind;
     private String currentMediaUrl;
     private boolean livePlayback;
+    private boolean backgroundPipEnabled;
+    private Button pipButton;
     private boolean liveReconnectPending;
     private int liveReconnectAttempts;
     private int liveReconnectGeneration;
@@ -138,6 +140,11 @@ public class StreamPlayerActivity extends Activity {
         topBar.addView(name,new LinearLayout.LayoutParams(0,-2,1));
         Button quality=button("HD");quality.setContentDescription("Calidad de video");quality.setTextSize(12);quality.setOnClickListener(this::showQualityMenu);topBar.addView(quality);
         Button speed=button("1x");speed.setContentDescription("Velocidad de reproducción");speed.setTextSize(12);speed.setOnClickListener(this::showSpeedMenu);topBar.addView(speed);
+        pipButton=button("MINI");
+        pipButton.setTextSize(12);
+        pipButton.setContentDescription("Activar o desactivar ventana flotante al pulsar Inicio");
+        pipButton.setOnClickListener(v->toggleBackgroundPip());
+        topBar.addView(pipButton);
         Button speaker=button("VOL");
         speaker.setTextSize(12);
         speaker.setContentDescription("Volumen");
@@ -306,6 +313,42 @@ public class StreamPlayerActivity extends Activity {
         for(int id:ids){View v=playerView.findViewById(id);if(v!=null)addFocusHighlight(v);}
     }
     private Button button(String label){Button b=new Button(this);b.setText(label);b.setTextSize(11);b.setFocusable(true);return b;}
+
+    private void toggleBackgroundPip(){
+        if(android.os.Build.VERSION.SDK_INT<26){
+            Toast.makeText(this,"La ventana flotante requiere Android 8.0 o superior. En Android 5.1 no existe PiP nativo.",Toast.LENGTH_LONG).show();
+            return;
+        }
+        backgroundPipEnabled=!backgroundPipEnabled;
+        pipButton.setText(backgroundPipEnabled?"MINI ON":"MINI");
+        Toast.makeText(this,backgroundPipEnabled
+                ?"Ventana flotante activada. Pulsa Inicio para minimizar el reproductor."
+                :"Ventana flotante desactivada.",Toast.LENGTH_SHORT).show();
+    }
+
+    @Override public void onUserLeaveHint(){
+        super.onUserLeaveHint();
+        if(backgroundPipEnabled && android.os.Build.VERSION.SDK_INT>=26
+                && player!=null && player.getCurrentMediaItem()!=null){
+            try{
+                android.app.PictureInPictureParams params=new android.app.PictureInPictureParams.Builder()
+                        .setAspectRatio(new android.util.Rational(16,9)).build();
+                enterPictureInPictureMode(params);
+            }catch(IllegalStateException ignored){
+                // If the system refuses PiP, keep normal Activity lifecycle behavior.
+            }
+        }
+    }
+
+    @Override public void onPictureInPictureModeChanged(boolean inPipMode,Configuration newConfig){
+        super.onPictureInPictureModeChanged(inPipMode,newConfig);
+        if(inPipMode){
+            if(topBar!=null)topBar.setVisibility(View.GONE);
+            if(playerView!=null)playerView.hideController();
+        }else if(topBar!=null){
+            topBar.setVisibility(View.VISIBLE);
+        }
+    }
 
     private void hideHud(){
         View focused=getCurrentFocus();
@@ -635,7 +678,8 @@ public class StreamPlayerActivity extends Activity {
     }
     @Override public void onBackPressed(){finish();}
     @Override protected void onStop(){
-        super.onStop();if(player!=null)player.pause();
+        super.onStop();
+        if(player!=null && !(android.os.Build.VERSION.SDK_INT>=26 && isInPictureInPictureMode()))player.pause();
     }
     @Override protected void onDestroy(){
         liveReconnectGeneration++;
