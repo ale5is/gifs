@@ -59,6 +59,11 @@ public final class KickVodResolver {
         void onResult(boolean live);
     }
 
+    public interface LiveRecordingCallback {
+        void onSuccess(String url);
+        void onError(String message);
+    }
+
     private KickVodResolver() {}
 
     public static void checkLive(String channel, LiveCallback callback) {
@@ -74,6 +79,66 @@ public final class KickVodResolver {
             final boolean result = live;
             MAIN.post(() -> callback.onResult(result));
         }, "KickLiveStatus").start();
+    }
+
+    /**
+     * Resolves the recording that KICK is building for the current live broadcast.
+     * Unlike the channel playback_url, recording_url exposes the complete timeline
+     * accumulated from the beginning of the ongoing broadcast.
+     */
+    public static void resolveLiveRecording(String channel, LiveRecordingCallback callback) {
+        new Thread(() -> {
+            try {
+                JSONObject channelData = getJson("https://kick.com/api/v2/channels/" + channel,
+                        "https://kick.com/" + channel);
+                String creatorId = first(channelData, "id");
+                if (creatorId.length() == 0) {
+                    creatorId = first(channelData.optJSONObject("user"), "id");
+                }
+                if (creatorId.length() == 0) {
+                    throw new IOException("KICK no devolvió el identificador del canal.");
+                }
+
+                JSONObject list = getJson("https://web.kick.com/api/v1/channels/" + creatorId + "/videos",
+                        "https://kick.com/" + channel + "/videos");
+                JSONArray videos = parseVideoArray(list);
+                if (videos == null) throw new IOException("KICK no devolvió la lista de grabaciones.");
+
+                JSONObject ongoing = null;
+                for (int i = 0; i < videos.length(); i++) {
+                    JSONObject item = videos.optJSONObject(i);
+                    if (item != null && (item.optBoolean("is_live", false)
+                            || item.optBoolean("isLive", false))) {
+                        ongoing = item;
+                        break;
+                    }
+                }
+                if (ongoing == null) {
+                    throw new IOException("KICK todavía no publicó la grabación de este directo.");
+                }
+
+                String videoId = first(ongoing, "id", "uuid", "video_uuid");
+                if (!isVideoId(videoId)) throw new IOException("KICK devolvió un ID de grabación no válido.");
+                String recordingUrl = first(ongoing, "recording_url");
+                if (!isHlsUrl(recordingUrl)) {
+                    JSONObject detail = getJson("https://web.kick.com/api/v1/channels/" + creatorId
+                                    + "/videos/" + videoId,
+                            "https://kick.com/" + channel + "/videos/" + videoId);
+                    JSONObject data = detail.optJSONObject("data");
+                    recordingUrl = first(data, "recording_url");
+                    if (recordingUrl.length() == 0) recordingUrl = first(detail, "recording_url");
+                }
+                if (!isHlsUrl(recordingUrl)) {
+                    throw new IOException("KICK no entregó recording_url para el directo en curso.");
+                }
+                final String resultUrl = recordingUrl;
+                MAIN.post(() -> callback.onSuccess(resultUrl));
+            } catch (Exception error) {
+                String message = error.getMessage() == null
+                        ? "No se pudo resolver la grabación del directo." : error.getMessage();
+                MAIN.post(() -> callback.onError(message));
+            }
+        }, "KickLiveRecording").start();
     }
 
     public static void load(String channel, ListCallback callback) {
@@ -242,7 +307,7 @@ public final class KickVodResolver {
     }
 
     private static String directHls(JSONObject item) {
-        String value = first(item, "source", "video_url", "hls_url", "m3u8_url");
+        String value = first(item, "recording_url", "source", "video_url", "hls_url", "m3u8_url");
         if (isHlsUrl(value)) return value;
         JSONObject playback = item.optJSONObject("playback_url");
         if (playback != null) {

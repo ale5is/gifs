@@ -71,6 +71,8 @@ public class StreamPlayerActivity extends Activity {
     private boolean livePlayback;
     private boolean backgroundPipEnabled;
     private Button pipButton;
+    private volatile boolean liveRecordingActive;
+    private boolean liveRecordingInitialSeekPending;
     private boolean liveReconnectPending;
     private int liveReconnectAttempts;
     private int liveReconnectGeneration;
@@ -140,9 +142,13 @@ public class StreamPlayerActivity extends Activity {
         topBar.addView(name,new LinearLayout.LayoutParams(0,-2,1));
         Button quality=button("HD");quality.setContentDescription("Calidad de video");quality.setTextSize(12);quality.setOnClickListener(this::showQualityMenu);topBar.addView(quality);
         Button speed=button("1x");speed.setContentDescription("Velocidad de reproducción");speed.setTextSize(12);speed.setOnClickListener(this::showSpeedMenu);topBar.addView(speed);
-        pipButton=button("MINI");
+        pipButton=button("");
         pipButton.setTextSize(12);
         pipButton.setContentDescription("Activar o desactivar ventana flotante al pulsar Inicio");
+        pipButton.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_picture_in_picture,0,0,0);
+        pipButton.setMinWidth(dp(44));
+        pipButton.setPadding(dp(10),0,dp(10),0);
+        pipButton.setGravity(Gravity.CENTER);
         pipButton.setOnClickListener(v->toggleBackgroundPip());
         topBar.addView(pipButton);
         Button speaker=button("VOL");
@@ -203,8 +209,10 @@ public class StreamPlayerActivity extends Activity {
                     ? "https://kick.com/"+channel+"/clips" : "https://kick.com/");
             dataSourceFactory.setDefaultRequestProperties(archiveHeaders);
         }
+        com.google.android.exoplayer2.upstream.DataSource.Factory liveAwareDataSourceFactory=
+                new LiveRecordingDataSourceFactory(dataSourceFactory,()->liveRecordingActive);
         player=new ExoPlayer.Builder(this).setTrackSelector(trackSelector)
-                .setMediaSourceFactory(new com.google.android.exoplayer2.source.DefaultMediaSourceFactory(dataSourceFactory)).build();
+                .setMediaSourceFactory(new com.google.android.exoplayer2.source.DefaultMediaSourceFactory(liveAwareDataSourceFactory)).build();
         playerView.setPlayer(player);
         playerView.post(()->{
             controllerView=playerView.findViewById(com.google.android.exoplayer2.ui.R.id.exo_controller);
@@ -226,6 +234,11 @@ public class StreamPlayerActivity extends Activity {
                         liveReconnectPending=false;
                     }
                     liveReconnectAttempts=0;
+                    if(liveRecordingInitialSeekPending){
+                        liveRecordingInitialSeekPending=false;
+                        player.seekToDefaultPosition();
+                        player.setPlayWhenReady(true);
+                    }
                     status.setVisibility(View.GONE);
                 }
                 if(state==Player.STATE_BUFFERING){
@@ -320,7 +333,9 @@ public class StreamPlayerActivity extends Activity {
             return;
         }
         backgroundPipEnabled=!backgroundPipEnabled;
-        pipButton.setText(backgroundPipEnabled?"MINI ON":"MINI");
+        pipButton.setSelected(backgroundPipEnabled);
+        pipButton.setContentDescription(backgroundPipEnabled
+                ?"Desactivar ventana flotante":"Activar ventana flotante al pulsar Inicio");
         Toast.makeText(this,backgroundPipEnabled
                 ?"Ventana flotante activada. Pulsa Inicio para minimizar el reproductor."
                 :"Ventana flotante desactivada.",Toast.LENGTH_SHORT).show();
@@ -439,6 +454,21 @@ public class StreamPlayerActivity extends Activity {
                 @Override public void onError(String message){runOnUiThread(()->showPlaybackError(message));}
             });return;
         }
+        if(livePlayback){
+            status.setText("Buscando la grabación completa del directo...");
+            status.setVisibility(View.VISIBLE);
+            KickVodResolver.resolveLiveRecording(channel,new KickVodResolver.LiveRecordingCallback(){
+                @Override public void onSuccess(String url){
+                    runOnUiThread(()->startLiveRecordingPlayback(url));
+                }
+                @Override public void onError(String message){runOnUiThread(()->resolveLiveEdge());}
+            });
+            return;
+        }
+        resolveLiveEdge();
+    }
+
+    private void resolveLiveEdge(){
         KickStreamResolver.resolve(channel,new KickStreamResolver.Callback(){
             @Override public void onSuccess(String url){runOnUiThread(()->playResolvedUrl(url));}
             @Override public void onError(String message){runOnUiThread(()->{
@@ -447,10 +477,27 @@ public class StreamPlayerActivity extends Activity {
             });}
         });
     }
+
+    private void startLiveRecordingPlayback(String url){
+        if(isFinishing()||player==null)return;
+        liveRecordingActive=true;
+        liveRecordingInitialSeekPending=true;
+        currentMediaUrl=url;
+        MediaItem media=new MediaItem.Builder().setUri(url)
+                .setMimeType(com.google.android.exoplayer2.util.MimeTypes.APPLICATION_M3U8).build();
+        player.setPlayWhenReady(false);
+        player.setMediaItem(media);
+        player.prepare();
+        status.setText("Cargando la línea de tiempo completa del directo...");
+        status.setVisibility(View.VISIBLE);
+    }
+
     private void playResolvedUrl(String url){playResolvedUrl(url,0L,true);}
 
     private void playResolvedUrl(String url,long positionMs,boolean playWhenReady){
         if(isFinishing()||player==null)return;
+        liveRecordingActive=false;
+        liveRecordingInitialSeekPending=false;
         currentMediaUrl=url;
         String lower=url.toLowerCase(java.util.Locale.ROOT);
         String path=lower.split("\\?",2)[0];
@@ -480,6 +527,7 @@ public class StreamPlayerActivity extends Activity {
             status.setVisibility(View.VISIBLE);
             return;
         }
+        liveRecordingActive=false;
         final int attempt=++liveReconnectAttempts;
         final int generation=++liveReconnectGeneration;
         final long delayMs=attempt==1?750L:(attempt==2?2000L:5000L);
