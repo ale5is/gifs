@@ -2,7 +2,9 @@ name: Android APK
 
 on:
   push:
-    branches: [ main, fix/pavokick-vod-hls-mobile ]
+    branches: [ main, fix/pavokick-vod-hls-mobile, feature/pavokick-picture-in-picture ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
