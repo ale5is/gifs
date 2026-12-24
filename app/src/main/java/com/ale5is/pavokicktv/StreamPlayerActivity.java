@@ -2,10 +2,15 @@ package com.ale5is.pavokicktv;
 
 import android.app.Activity;
 import android.content.Context;
-import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import java.util.HashMap;
+import java.util.Map;
 import android.graphics.Color;
 import android.media.AudioManager;
 import android.os.Bundle;
+import android.content.res.Configuration;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -35,8 +40,14 @@ public class StreamPlayerActivity extends Activity {
     public static final String EXTRA_VOD_UUID = "vod_uuid";
     public static final String EXTRA_VOD_TITLE = "vod_title";
     public static final String EXTRA_MEDIA_URL = "media_url";
+    public static final String EXTRA_MEDIA_KIND = "media_kind";
+    private static final String STATE_MEDIA_URL = "player_media_url";
+    private static final String STATE_POSITION = "player_position";
+    private static final String STATE_PLAYING = "player_playing";
     private static final String PREFS = "pavokicktv";
     private static final String PREF_QUALITY = "playback_quality";
+    private static final String PREF_LIVE_OFFSET_PREFIX = "live_resume_offset_";
+    private static final int MAX_LIVE_RECONNECT_ATTEMPTS = 3;
 
     private ExoPlayer player;
     private DefaultTrackSelector trackSelector;
@@ -48,6 +59,7 @@ public class StreamPlayerActivity extends Activity {
     private PopupWindow volumePopup;
     private View volumeButton;
     private final java.util.Set<View> highlightedViews=new java.util.HashSet<>();
+    private final Handler playbackHandler=new Handler(Looper.getMainLooper());
     private boolean controlsHiddenByCenter;
     private int navigationZone=0;
     private View lastTopFocus;
@@ -55,19 +67,72 @@ public class StreamPlayerActivity extends Activity {
     private View lastPlaybackControl;
     private int lastPlaybackControlId=View.NO_ID;
     private boolean changingFocus;
-    private String channel, vodUuid, vodTitle, directMediaUrl;
+    private String channel, vodUuid, vodTitle, directMediaUrl, mediaKind;
+    private String currentMediaUrl;
+    private boolean livePlayback;
+    private boolean liveReconnectPending;
+    private int liveReconnectAttempts;
+    private int liveReconnectGeneration;
+    private long pendingLiveResumeOffsetMs = com.google.android.exoplayer2.C.TIME_UNSET;
+    private boolean liveResumeApplied;
+    private final Runnable liveBufferingWatchdog=()->{
+        if(livePlayback && player!=null && player.getPlayWhenReady()
+                && player.getPlaybackState()==Player.STATE_BUFFERING){
+            reconnectLive();
+        }
+    };
+    private final Runnable livePositionSaver=new Runnable(){
+        @Override public void run(){
+            if(livePlayback && player!=null && player.getPlayWhenReady()){
+                persistLivePosition();
+                playbackHandler.postDelayed(this,5000L);
+            }
+        }
+    };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        // Keep the player's aspect ratio while allowing portrait phone layouts.
         channel=getIntent().getStringExtra(EXTRA_CHANNEL);
         vodUuid=getIntent().getStringExtra(EXTRA_VOD_UUID);
         vodTitle=getIntent().getStringExtra(EXTRA_VOD_TITLE);
         directMediaUrl=getIntent().getStringExtra(EXTRA_MEDIA_URL);
+        mediaKind=getIntent().getStringExtra(EXTRA_MEDIA_KIND);
+        livePlayback="live".equals(mediaKind) || (mediaKind==null
+                && (vodUuid==null || vodUuid.trim().isEmpty())
+                && (directMediaUrl==null || directMediaUrl.trim().isEmpty()));
         if(channel==null || channel.trim().length()==0){finish();return;}
-        buildPlayerUi();resolveAndPlay();
+        if(livePlayback){
+            pendingLiveResumeOffsetMs=getSharedPreferences(PREFS,MODE_PRIVATE)
+                    .getLong(liveOffsetPreferenceKey(),com.google.android.exoplayer2.C.TIME_UNSET);
+        }
+        buildPlayerUi();
+        String restoredUrl=state==null?null:state.getString(STATE_MEDIA_URL);
+        if(!livePlayback && restoredUrl!=null && restoredUrl.startsWith("http")){
+            playResolvedUrl(restoredUrl,state.getLong(STATE_POSITION,0L),state.getBoolean(STATE_PLAYING,true));
+        }else{
+            resolveAndPlay();
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out){
+        if(livePlayback)persistLivePosition();
+        if(player!=null && player.getCurrentMediaItem()!=null){
+            String url=currentMediaUrl;
+            if(url==null && player.getCurrentMediaItem().localConfiguration!=null)
+                url=player.getCurrentMediaItem().localConfiguration.uri.toString();
+            if(url!=null)out.putString(STATE_MEDIA_URL,url);
+            out.putLong(STATE_POSITION,Math.max(0L,player.getCurrentPosition()));
+            out.putBoolean(STATE_PLAYING,player.getPlayWhenReady() && player.getPlaybackState()!=Player.STATE_ENDED);
+        }
+        super.onSaveInstanceState(out);
+    }
+
+    @Override public void onConfigurationChanged(Configuration newConfig){
+        super.onConfigurationChanged(newConfig);
+        // PlayerView fills the resized content frame; keep the existing ExoPlayer instance.
     }
 
     private void buildPlayerUi() {
@@ -83,8 +148,10 @@ public class StreamPlayerActivity extends Activity {
         topBar.setGravity(Gravity.CENTER_VERTICAL);topBar.setPadding(8,5,8,5);
         topBar.setBackgroundColor(0x99000000);
         Button back=button("VOLVER");back.setOnClickListener(v->finish());topBar.addView(back);
-        TextView name=new TextView(this);name.setText("  "+(vodTitle!=null?vodTitle:channel));
+        TextView name=new TextView(this);
+        name.setText(livePlayback?"  ● EN VIVO · "+channel:"  "+(vodTitle!=null?vodTitle:channel));
         name.setTextColor(Color.WHITE);name.setTextSize(14);
+        name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         topBar.addView(name,new LinearLayout.LayoutParams(0,-2,1));
         Button quality=button("HD");quality.setContentDescription("Calidad de video");quality.setTextSize(12);quality.setOnClickListener(this::showQualityMenu);topBar.addView(quality);
         Button speed=button("1x");speed.setContentDescription("Velocidad de reproducción");speed.setTextSize(12);speed.setOnClickListener(this::showSpeedMenu);topBar.addView(speed);
@@ -119,16 +186,33 @@ public class StreamPlayerActivity extends Activity {
             if(control!=null && control.isFocusable())addFocusHighlight(control);
         }
         playerView.setControllerVisibilityListener(visibility->{
-            if(topBar!=null)topBar.setVisibility(navigationZone==0?View.VISIBLE:View.INVISIBLE);
-            if(controllerView!=null && navigationZone==1)
-                controllerView.setVisibility(View.INVISIBLE);
+            if(topBar!=null){
+                boolean touchDevice=getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
+                if(touchDevice)
+                    topBar.setVisibility(visibility==View.VISIBLE?View.VISIBLE:View.GONE);
+                else
+                    topBar.setVisibility(navigationZone==0?View.VISIBLE:View.INVISIBLE);
+            }
         });
 
         trackSelector=new DefaultTrackSelector(this);
         applyQuality(getSharedPreferences(PREFS,MODE_PRIVATE).getInt(PREF_QUALITY,0),false);
+        boolean kickArchiveMedia=(vodUuid!=null && !vodUuid.trim().isEmpty()) || "clip".equals(mediaKind);
+        String mediaUserAgent=kickArchiveMedia
+                ? KickVodResolver.VOD_USER_AGENT : KickStreamResolver.USER_AGENT;
         DefaultHttpDataSource.Factory dataSourceFactory=new DefaultHttpDataSource.Factory()
-                .setUserAgent(KickStreamResolver.USER_AGENT).setConnectTimeoutMs(15000)
+                .setUserAgent(mediaUserAgent).setConnectTimeoutMs(15000)
                 .setReadTimeoutMs(20000).setAllowCrossProtocolRedirects(true);
+        // The minted VOD manifest is served by Kick's web player. Keep these headers
+        // scoped to VOD playback so the existing live and clips paths remain unchanged.
+        if(kickArchiveMedia){
+            Map<String,String> archiveHeaders=new HashMap<>();
+            archiveHeaders.put("Accept","*/*");
+            archiveHeaders.put("Origin","https://kick.com");
+            archiveHeaders.put("Referer","clip".equals(mediaKind)
+                    ? "https://kick.com/"+channel+"/clips" : "https://kick.com/");
+            dataSourceFactory.setDefaultRequestProperties(archiveHeaders);
+        }
         player=new ExoPlayer.Builder(this).setTrackSelector(trackSelector)
                 .setMediaSourceFactory(new com.google.android.exoplayer2.source.DefaultMediaSourceFactory(dataSourceFactory)).build();
         playerView.setPlayer(player);
@@ -143,16 +227,60 @@ public class StreamPlayerActivity extends Activity {
             attachPlayerControlHighlights();
         });
         player.addListener(new Player.Listener(){
+            @Override public void onTimelineChanged(com.google.android.exoplayer2.Timeline timeline,int reason){
+                if(livePlayback)applyLiveResumePosition();
+            }
             @Override public void onPlaybackStateChanged(int state){
-                if(state==Player.STATE_READY)status.setVisibility(View.GONE);
-                if(state==Player.STATE_BUFFERING){status.setText("Cargando video...");status.setVisibility(View.VISIBLE);}
-                if(state==Player.STATE_ENDED){status.setText("La reproducción terminó.");status.setVisibility(View.VISIBLE);}
+                if(state==Player.STATE_READY){
+                    playbackHandler.removeCallbacks(liveBufferingWatchdog);
+                    if(liveReconnectPending){
+                        // The existing stream recovered before the refresh completed.
+                        liveReconnectGeneration++;
+                        liveReconnectPending=false;
+                    }
+                    liveReconnectAttempts=0;
+                    if(livePlayback){
+                        applyLiveResumePosition();
+                        playbackHandler.removeCallbacks(livePositionSaver);
+                        playbackHandler.postDelayed(livePositionSaver,5000L);
+                    }
+                    status.setVisibility(View.GONE);
+                }
+                if(state==Player.STATE_BUFFERING){
+                    status.setText(livePlayback?"Conectando con el directo...":"Cargando video...");
+                    status.setVisibility(View.VISIBLE);
+                    if(livePlayback){
+                        playbackHandler.removeCallbacks(liveBufferingWatchdog);
+                        playbackHandler.postDelayed(liveBufferingWatchdog,20000L);
+                    }
+                }
+                if(state==Player.STATE_ENDED){
+                    if(livePlayback)reconnectLive();
+                    else{status.setText("La reproducción terminó.");status.setVisibility(View.VISIBLE);}
+                }
             }
             @Override public void onPlayerError(PlaybackException error){
-                status.setText("No se pudo reproducir el contenido. KICK puede haber cambiado su API.");
-                status.setVisibility(View.VISIBLE);
+                playbackHandler.removeCallbacks(liveBufferingWatchdog);
+                if(livePlayback){
+                    if(isDecoderFailure(error)){
+                        status.setText("El dispositivo no puede decodificar esta calidad de video. Prueba otra calidad.");
+                        status.setVisibility(View.VISIBLE);
+                    }else{
+                        reconnectLive();
+                    }
+                }else{
+                    status.setText("No se pudo reproducir el contenido. KICK puede haber cambiado su API.");
+                    status.setVisibility(View.VISIBLE);
+                }
             }
         });
+    }
+    private boolean isDecoderFailure(PlaybackException error){
+        return error.errorCode==PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+                || error.errorCode==PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
+                || error.errorCode==PlaybackException.ERROR_CODE_DECODING_FAILED
+                || error.errorCode==PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES
+                || error.errorCode==PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED;
     }
     private int dp(float value){return (int)(value*getResources().getDisplayMetrics().density+0.5f);}
     private void addFocusHighlight(View view){
@@ -220,14 +348,14 @@ public class StreamPlayerActivity extends Activity {
         controlsHiddenByCenter=true;
         navigationZone=1;
         if(topBar!=null)topBar.setVisibility(View.INVISIBLE);
-        if(controllerView!=null)controllerView.setVisibility(View.INVISIBLE);
+        if(playerView!=null)playerView.hideController();
     }
 
     private void showTopZone(){
         controlsHiddenByCenter=false;
         navigationZone=0;
         if(topBar!=null)topBar.setVisibility(View.VISIBLE);
-        if(controllerView!=null)controllerView.setVisibility(View.INVISIBLE);
+        if(playerView!=null)playerView.hideController();
         if(topBar!=null)topBar.post(()->{
             View target=lastTopFocusIndex>=0 && lastTopFocusIndex<topBar.getChildCount()
                     ?topBar.getChildAt(lastTopFocusIndex):null;
@@ -261,7 +389,6 @@ public class StreamPlayerActivity extends Activity {
         controlsHiddenByCenter=false;
         navigationZone=2;
         if(topBar!=null)topBar.setVisibility(View.INVISIBLE);
-        if(controllerView!=null)controllerView.setVisibility(View.VISIBLE);
         if(playerView!=null){
             playerView.showController();
             playerView.post(()->{
@@ -296,15 +423,102 @@ public class StreamPlayerActivity extends Activity {
         }
         KickStreamResolver.resolve(channel,new KickStreamResolver.Callback(){
             @Override public void onSuccess(String url){runOnUiThread(()->playResolvedUrl(url));}
-            @Override public void onError(String message){runOnUiThread(()->showPlaybackError(message));}
+            @Override public void onError(String message){runOnUiThread(()->{
+                if(livePlayback)reconnectLive();
+                else showPlaybackError(message);
+            });}
         });
     }
-    private void playResolvedUrl(String url){
+    private void playResolvedUrl(String url){playResolvedUrl(url,0L,true);}
+
+    private void playResolvedUrl(String url,long positionMs,boolean playWhenReady){
         if(isFinishing()||player==null)return;
-        MediaItem item=new MediaItem.Builder().setUri(url)
-                .setMimeType(com.google.android.exoplayer2.util.MimeTypes.APPLICATION_M3U8).build();
-        player.setMediaItem(item);player.prepare();player.setPlayWhenReady(true);
+        if(livePlayback){
+            persistLivePosition();
+            pendingLiveResumeOffsetMs=getSharedPreferences(PREFS,MODE_PRIVATE)
+                    .getLong(liveOffsetPreferenceKey(),pendingLiveResumeOffsetMs);
+            liveResumeApplied=false;
+        }
+        currentMediaUrl=url;
+        String lower=url.toLowerCase(java.util.Locale.ROOT);
+        String path=lower.split("\\?",2)[0];
+        MediaItem.Builder media=new MediaItem.Builder().setUri(url);
+        if(path.endsWith(".m3u8"))
+            media.setMimeType(com.google.android.exoplayer2.util.MimeTypes.APPLICATION_M3U8);
+        else if(path.endsWith(".mp4") || "clip".equals(mediaKind))
+            media.setMimeType(com.google.android.exoplayer2.util.MimeTypes.VIDEO_MP4);
+        player.setMediaItem(media.build());
+        player.prepare();
+        if(positionMs>0)player.seekTo(positionMs);
+        player.setPlayWhenReady(playWhenReady);
         status.setText("Iniciando reproducción...");status.setVisibility(View.VISIBLE);
+    }
+    private String liveOffsetPreferenceKey(){
+        return PREF_LIVE_OFFSET_PREFIX+(channel==null?"":channel.trim().toLowerCase(java.util.Locale.ROOT));
+    }
+    private void persistLivePosition(){
+        if(!livePlayback || player==null || player.getCurrentMediaItem()==null)return;
+        // Persist the offset inside the current seekable HLS window. ExoPlayer's
+        // live offset may include server/program-time latency beyond that window.
+        long duration=player.getDuration();
+        long offset;
+        if(duration!=com.google.android.exoplayer2.C.TIME_UNSET && duration>0){
+            offset=Math.max(0L,duration-player.getCurrentPosition());
+        }else{
+            offset=player.getCurrentLiveOffset();
+            if(offset==com.google.android.exoplayer2.C.TIME_UNSET || offset<0)return;
+        }
+        getSharedPreferences(PREFS,MODE_PRIVATE).edit()
+                .putLong(liveOffsetPreferenceKey(),Math.max(0L,offset)).apply();
+    }
+    private void applyLiveResumePosition(){
+        if(!livePlayback || liveResumeApplied || pendingLiveResumeOffsetMs==com.google.android.exoplayer2.C.TIME_UNSET
+                || player==null || player.getCurrentMediaItem()==null)return;
+        long duration=player.getDuration();
+        if(duration==com.google.android.exoplayer2.C.TIME_UNSET || duration<=0)return;
+        long target=Math.max(0L,duration-pendingLiveResumeOffsetMs);
+        player.seekTo(target);
+        liveResumeApplied=true;
+    }
+    private void reconnectLive(){
+        if(!livePlayback || isFinishing() || player==null
+                || (player.getCurrentMediaItem()!=null && !player.getPlayWhenReady())
+                || liveReconnectPending)return;
+        persistLivePosition();
+        if(liveReconnectAttempts>=MAX_LIVE_RECONNECT_ATTEMPTS){
+            status.setText("No se pudo recuperar el directo. Comprueba la conexión e inténtalo de nuevo.");
+            status.setVisibility(View.VISIBLE);
+            return;
+        }
+        final int attempt=++liveReconnectAttempts;
+        final int generation=++liveReconnectGeneration;
+        final long delayMs=attempt==1?750L:(attempt==2?2000L:5000L);
+        liveReconnectPending=true;
+        status.setText("El directo se interrumpió. Reconectando... ("+attempt+"/"+MAX_LIVE_RECONNECT_ATTEMPTS+")");
+        status.setVisibility(View.VISIBLE);
+        playbackHandler.postDelayed(()->{
+            if(generation!=liveReconnectGeneration || isFinishing() || player==null){
+                if(generation==liveReconnectGeneration)liveReconnectPending=false;
+                return;
+            }
+            KickStreamResolver.resolve(channel,new KickStreamResolver.Callback(){
+                @Override public void onSuccess(String url){runOnUiThread(()->{
+                    if(generation!=liveReconnectGeneration || isFinishing() || player==null){
+                        if(generation==liveReconnectGeneration)liveReconnectPending=false;
+                        return;
+                    }
+                    liveReconnectPending=false;
+                    // Restore the previous DVR offset when it is still inside the new live window.
+                    playResolvedUrl(url);
+                });}
+                @Override public void onError(String message){runOnUiThread(()->{
+                    if(generation!=liveReconnectGeneration)return;
+                    liveReconnectPending=false;
+                    if(liveReconnectAttempts<MAX_LIVE_RECONNECT_ATTEMPTS)reconnectLive();
+                    else showPlaybackError("No se pudo reconectar con KICK: "+message);
+                });}
+            });
+        },delayMs);
     }
     private void showPlaybackError(String message){
         if(isFinishing())return;status.setText(message);status.setVisibility(View.VISIBLE);
@@ -473,8 +687,14 @@ public class StreamPlayerActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
     @Override public void onBackPressed(){finish();}
-    @Override protected void onStop(){super.onStop();if(player!=null)player.pause();}
+    @Override protected void onStop(){
+        if(livePlayback){persistLivePosition();playbackHandler.removeCallbacks(livePositionSaver);}
+        super.onStop();if(player!=null)player.pause();
+    }
     @Override protected void onDestroy(){
+        if(livePlayback)persistLivePosition();
+        liveReconnectGeneration++;
+        playbackHandler.removeCallbacksAndMessages(null);
         if(playerView!=null)playerView.setPlayer(null);
         if(player!=null){player.release();player=null;}super.onDestroy();
     }

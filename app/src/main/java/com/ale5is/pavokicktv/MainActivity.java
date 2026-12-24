@@ -3,7 +3,7 @@ package com.ale5is.pavokicktv;
 import android.app.Activity;
 import android.content.SharedPreferences;
 import android.content.Intent;
-import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.http.SslError;
@@ -36,6 +36,7 @@ public class MainActivity extends Activity {
     private static final String PREFS = "pavokicktv";
     private static final String FAVORITES = "favorites";
     private static final String RECENTS = "recents";
+    private static final String STATE_CHANNEL_INPUT = "state_channel_input";
     private static final Pattern CHANNEL_PATTERN = Pattern.compile("[A-Za-z0-9_]{1,25}");
     private LinearLayout root;
     private EditText channelInput;
@@ -43,14 +44,35 @@ public class MainActivity extends Activity {
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
     private FrameLayout fullScreenContainer;
+    private boolean refreshHomeOnResume;
 
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        // Let phones use portrait while Android TV devices remain landscape naturally.
         showHome();
+        if(state!=null && channelInput!=null){
+            String previous=state.getString(STATE_CHANNEL_INPUT,"");
+            channelInput.setText(previous);
+            channelInput.setSelection(channelInput.getText().length());
+        }
+    }
+
+    @Override protected void onResume(){
+        super.onResume();
+        if(refreshHomeOnResume){
+            refreshHomeOnResume=false;
+            String current=channelInput==null?"":channelInput.getText().toString();
+            showHome();
+            if(channelInput!=null){channelInput.setText(current);channelInput.setSelection(current.length());}
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out){
+        if(channelInput!=null)out.putString(STATE_CHANNEL_INPUT,channelInput.getText().toString());
+        super.onSaveInstanceState(out);
     }
 
     private int dp(float value) {
@@ -73,7 +95,7 @@ public class MainActivity extends Activity {
         button.setPadding(dp(10), 0, dp(10), 0);
         button.setMinWidth(0);
         button.setFocusable(true);
-        button.setFocusableInTouchMode(true);
+        button.setFocusableInTouchMode(!getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN));
         final android.graphics.drawable.Drawable normalBackground = button.getBackground();
         button.setOnFocusChangeListener((view, focused) -> {
             if (focused) {
@@ -138,6 +160,7 @@ public class MainActivity extends Activity {
 
     private void showHome() {
         applyImmersiveMode(false);
+        boolean compact = getResources().getConfiguration().screenWidthDp < 600;
         if (webView != null) {
             webView.stopLoading();
             webView.loadUrl("about:blank");
@@ -147,7 +170,8 @@ public class MainActivity extends Activity {
 
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(24), dp(20), dp(24), dp(18));
+        root.setPadding(dp(compact ? 16 : 24), dp(compact ? 14 : 20),
+                dp(compact ? 16 : 24), dp(compact ? 14 : 18));
         root.setBackgroundColor(Color.rgb(15, 17, 20));
 
         TextView title = makeText("PavoKick TV", 30, true);
@@ -161,7 +185,7 @@ public class MainActivity extends Activity {
 
         LinearLayout searchRow = new LinearLayout(this);
         searchRow.setGravity(Gravity.CENTER_VERTICAL);
-        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setOrientation(compact ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         channelInput = new EditText(this);
         channelInput.setSingleLine(true);
         channelInput.setTextColor(Color.WHITE);
@@ -171,11 +195,13 @@ public class MainActivity extends Activity {
         channelInput.setSelectAllOnFocus(true);
         channelInput.setFocusable(true);
         channelInput.setFocusableInTouchMode(true);
-        searchRow.addView(channelInput, new LinearLayout.LayoutParams(0, dp(48), 0.55f));
+        searchRow.addView(channelInput, new LinearLayout.LayoutParams(
+                compact ? ViewGroup.LayoutParams.MATCH_PARENT : 0, dp(48), compact ? 0f : 0.55f));
 
         Button watch = makeButton("BUSCAR");
-        LinearLayout.LayoutParams watchParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
-        watchParams.leftMargin = dp(14);
+        LinearLayout.LayoutParams watchParams = new LinearLayout.LayoutParams(
+                compact ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        if (compact) watchParams.topMargin = dp(8); else watchParams.leftMargin = dp(14);
         searchRow.addView(watch, watchParams);
         watch.setOnClickListener(v -> openChannelHistory(channelInput.getText().toString()));
         channelInput.setOnEditorActionListener((view, actionId, event) -> {
@@ -185,27 +211,32 @@ public class MainActivity extends Activity {
 
         Button history = makeButton(" ");
         LinearLayout.LayoutParams historyParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
-        historyParams.leftMargin = dp(12);
+        if (compact) historyParams.topMargin = dp(8); else historyParams.leftMargin = dp(12);
         searchRow.addView(history, historyParams);
         history.setVisibility(View.GONE);
 
         Button favorite = makeButton("☆ GUARDAR");
-        LinearLayout.LayoutParams favoriteParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
-        favoriteParams.leftMargin = dp(12);
+        LinearLayout.LayoutParams favoriteParams = new LinearLayout.LayoutParams(
+                compact ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        if (compact) favoriteParams.topMargin = dp(8); else favoriteParams.leftMargin = dp(12);
         searchRow.addView(favorite, favoriteParams);
         favorite.setOnClickListener(v -> toggleFavorite(channelInput.getText().toString()));
 
         View searchRowSpacer = new View(this);
         searchRow.addView(searchRowSpacer, new LinearLayout.LayoutParams(0, 1, 0.45f));
+        if (compact) searchRowSpacer.setVisibility(View.GONE);
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        searchParams.topMargin = dp(22);
+        searchParams.topMargin = dp(compact ? 12 : 22);
         root.addView(searchRow, searchParams);
 
         addChannelSection("TUS FAVORITOS", FAVORITES);
         addChannelSection("VISTOS RECIENTEMENTE", RECENTS);
 
-        TextView footer = makeText("OK: abrir canal · Mantener OK: quitar de favoritos o historial · Android 5.1+", 12, false);
+        boolean touchDevice = getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
+        TextView footer = makeText(touchDevice
+                ? "Toca para abrir · Mantén presionado un canal para quitarlo · Android 5.1+"
+                : "OK: abrir canal · Mantén OK: quitarlo del historial o favoritos · Android 5.1+", 12, false);
         LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         footerParams.topMargin = dp(12);
@@ -215,7 +246,9 @@ public class MainActivity extends Activity {
         page.setFillViewport(true);
         page.addView(root);
         setContentView(page);
-        channelInput.requestFocus();
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
+            channelInput.requestFocus();
+        }
     }
 
     private void addChannelSection(String heading, String key) {
@@ -248,10 +281,26 @@ public class MainActivity extends Activity {
                 itemParams.rightMargin = dp(8);
                 row.addView(item, itemParams);
                 item.setOnClickListener(v -> openChannel(channel));
-                item.setOnLongClickListener(v -> {
-                    removeChannel(key, channel);
-                    return true;
-                });
+                if (getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
+                    item.setOnLongClickListener(v -> {
+                        removeChannel(key, channel);
+                        return true;
+                    });
+                } else {
+                    // Android TV remotes send repeated DPAD_CENTER/ENTER key events
+                    // while OK is held; keep a separate, explicit TV interaction.
+                    item.setOnKeyListener((view, keyCode, event) -> {
+                        boolean confirmKey = keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                                || keyCode == KeyEvent.KEYCODE_ENTER
+                                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER;
+                        if (confirmKey && event.getAction() == KeyEvent.ACTION_DOWN
+                                && event.getRepeatCount() >= 1) {
+                            removeChannel(key, channel);
+                            return true;
+                        }
+                        return false;
+                    });
+                }
             }
         }
         scroller.addView(row);
@@ -297,6 +346,7 @@ public class MainActivity extends Activity {
             return;
         }
         addRecent(channel);
+        refreshHomeOnResume = true;
         Intent intent = new Intent(this, ChannelHistoryActivity.class);
         intent.putExtra(ChannelHistoryActivity.EXTRA_CHANNEL, channel);
         startActivity(intent);
@@ -309,6 +359,7 @@ public class MainActivity extends Activity {
             return;
         }
         addRecent(channel);
+        refreshHomeOnResume = true;
         Intent intent = new Intent(this, ChannelHistoryActivity.class);
         intent.putExtra(ChannelHistoryActivity.EXTRA_CHANNEL, channel);
         startActivity(intent);
