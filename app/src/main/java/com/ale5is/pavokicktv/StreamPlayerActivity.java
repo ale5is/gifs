@@ -46,7 +46,6 @@ public class StreamPlayerActivity extends Activity {
     private static final String STATE_PLAYING = "player_playing";
     private static final String PREFS = "pavokicktv";
     private static final String PREF_QUALITY = "playback_quality";
-    private static final String PREF_LIVE_OFFSET_PREFIX = "live_resume_offset_";
     private static final int MAX_LIVE_RECONNECT_ATTEMPTS = 3;
 
     private ExoPlayer player;
@@ -73,23 +72,12 @@ public class StreamPlayerActivity extends Activity {
     private boolean liveReconnectPending;
     private int liveReconnectAttempts;
     private int liveReconnectGeneration;
-    private long pendingLiveResumeOffsetMs = com.google.android.exoplayer2.C.TIME_UNSET;
-    private boolean liveResumeApplied;
     private final Runnable liveBufferingWatchdog=()->{
         if(livePlayback && player!=null && player.getPlayWhenReady()
                 && player.getPlaybackState()==Player.STATE_BUFFERING){
             reconnectLive();
         }
     };
-    private final Runnable livePositionSaver=new Runnable(){
-        @Override public void run(){
-            if(livePlayback && player!=null && player.getPlayWhenReady()){
-                persistLivePosition();
-                playbackHandler.postDelayed(this,5000L);
-            }
-        }
-    };
-
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
@@ -104,10 +92,6 @@ public class StreamPlayerActivity extends Activity {
                 && (vodUuid==null || vodUuid.trim().isEmpty())
                 && (directMediaUrl==null || directMediaUrl.trim().isEmpty()));
         if(channel==null || channel.trim().length()==0){finish();return;}
-        if(livePlayback){
-            pendingLiveResumeOffsetMs=getSharedPreferences(PREFS,MODE_PRIVATE)
-                    .getLong(liveOffsetPreferenceKey(),com.google.android.exoplayer2.C.TIME_UNSET);
-        }
         buildPlayerUi();
         String restoredUrl=state==null?null:state.getString(STATE_MEDIA_URL);
         if(!livePlayback && restoredUrl!=null && restoredUrl.startsWith("http")){
@@ -118,7 +102,6 @@ public class StreamPlayerActivity extends Activity {
     }
 
     @Override protected void onSaveInstanceState(Bundle out){
-        if(livePlayback)persistLivePosition();
         if(player!=null && player.getCurrentMediaItem()!=null){
             String url=currentMediaUrl;
             if(url==null && player.getCurrentMediaItem().localConfiguration!=null)
@@ -227,9 +210,6 @@ public class StreamPlayerActivity extends Activity {
             attachPlayerControlHighlights();
         });
         player.addListener(new Player.Listener(){
-            @Override public void onTimelineChanged(com.google.android.exoplayer2.Timeline timeline,int reason){
-                if(livePlayback)applyLiveResumePosition();
-            }
             @Override public void onPlaybackStateChanged(int state){
                 if(state==Player.STATE_READY){
                     playbackHandler.removeCallbacks(liveBufferingWatchdog);
@@ -239,11 +219,6 @@ public class StreamPlayerActivity extends Activity {
                         liveReconnectPending=false;
                     }
                     liveReconnectAttempts=0;
-                    if(livePlayback){
-                        applyLiveResumePosition();
-                        playbackHandler.removeCallbacks(livePositionSaver);
-                        playbackHandler.postDelayed(livePositionSaver,5000L);
-                    }
                     status.setVisibility(View.GONE);
                 }
                 if(state==Player.STATE_BUFFERING){
@@ -433,12 +408,6 @@ public class StreamPlayerActivity extends Activity {
 
     private void playResolvedUrl(String url,long positionMs,boolean playWhenReady){
         if(isFinishing()||player==null)return;
-        if(livePlayback){
-            persistLivePosition();
-            pendingLiveResumeOffsetMs=getSharedPreferences(PREFS,MODE_PRIVATE)
-                    .getLong(liveOffsetPreferenceKey(),pendingLiveResumeOffsetMs);
-            liveResumeApplied=false;
-        }
         currentMediaUrl=url;
         String lower=url.toLowerCase(java.util.Locale.ROOT);
         String path=lower.split("\\?",2)[0];
@@ -449,42 +418,20 @@ public class StreamPlayerActivity extends Activity {
             media.setMimeType(com.google.android.exoplayer2.util.MimeTypes.VIDEO_MP4);
         player.setMediaItem(media.build());
         player.prepare();
-        if(positionMs>0)player.seekTo(positionMs);
+        if(livePlayback){
+            // Always start/restart a live channel at the newest available point.
+            // Never restore a previous DVR offset for live streams.
+            player.seekToDefaultPosition();
+        }else if(positionMs>0){
+            player.seekTo(positionMs);
+        }
         player.setPlayWhenReady(playWhenReady);
         status.setText("Iniciando reproducción...");status.setVisibility(View.VISIBLE);
-    }
-    private String liveOffsetPreferenceKey(){
-        return PREF_LIVE_OFFSET_PREFIX+(channel==null?"":channel.trim().toLowerCase(java.util.Locale.ROOT));
-    }
-    private void persistLivePosition(){
-        if(!livePlayback || player==null || player.getCurrentMediaItem()==null)return;
-        // Persist the offset inside the current seekable HLS window. ExoPlayer's
-        // live offset may include server/program-time latency beyond that window.
-        long duration=player.getDuration();
-        long offset;
-        if(duration!=com.google.android.exoplayer2.C.TIME_UNSET && duration>0){
-            offset=Math.max(0L,duration-player.getCurrentPosition());
-        }else{
-            offset=player.getCurrentLiveOffset();
-            if(offset==com.google.android.exoplayer2.C.TIME_UNSET || offset<0)return;
-        }
-        getSharedPreferences(PREFS,MODE_PRIVATE).edit()
-                .putLong(liveOffsetPreferenceKey(),Math.max(0L,offset)).apply();
-    }
-    private void applyLiveResumePosition(){
-        if(!livePlayback || liveResumeApplied || pendingLiveResumeOffsetMs==com.google.android.exoplayer2.C.TIME_UNSET
-                || player==null || player.getCurrentMediaItem()==null)return;
-        long duration=player.getDuration();
-        if(duration==com.google.android.exoplayer2.C.TIME_UNSET || duration<=0)return;
-        long target=Math.max(0L,duration-pendingLiveResumeOffsetMs);
-        player.seekTo(target);
-        liveResumeApplied=true;
     }
     private void reconnectLive(){
         if(!livePlayback || isFinishing() || player==null
                 || (player.getCurrentMediaItem()!=null && !player.getPlayWhenReady())
                 || liveReconnectPending)return;
-        persistLivePosition();
         if(liveReconnectAttempts>=MAX_LIVE_RECONNECT_ATTEMPTS){
             status.setText("No se pudo recuperar el directo. Comprueba la conexión e inténtalo de nuevo.");
             status.setVisibility(View.VISIBLE);
@@ -508,7 +455,7 @@ public class StreamPlayerActivity extends Activity {
                         return;
                     }
                     liveReconnectPending=false;
-                    // Restore the previous DVR offset when it is still inside the new live window.
+                    // playResolvedUrl seeks to the newest live edge after URL refresh.
                     playResolvedUrl(url);
                 });}
                 @Override public void onError(String message){runOnUiThread(()->{
@@ -688,11 +635,9 @@ public class StreamPlayerActivity extends Activity {
     }
     @Override public void onBackPressed(){finish();}
     @Override protected void onStop(){
-        if(livePlayback){persistLivePosition();playbackHandler.removeCallbacks(livePositionSaver);}
         super.onStop();if(player!=null)player.pause();
     }
     @Override protected void onDestroy(){
-        if(livePlayback)persistLivePosition();
         liveReconnectGeneration++;
         playbackHandler.removeCallbacksAndMessages(null);
         if(playerView!=null)playerView.setPlayer(null);
