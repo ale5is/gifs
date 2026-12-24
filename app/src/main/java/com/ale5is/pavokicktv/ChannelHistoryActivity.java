@@ -97,7 +97,6 @@ public class ChannelHistoryActivity extends Activity {
             if(isFinishing())return;
             list.removeAllViews();
             liveDisplayed=live;
-            if(live)addLiveVideo();
             loadPreviousVideos();
         });
     }
@@ -106,6 +105,7 @@ public class ChannelHistoryActivity extends Activity {
             @Override public void onSuccess(List<KickVodResolver.Vod> videos){
                 if(isFinishing())return;
                 list.removeAllViews();
+                if(liveDisplayed)addLiveVideo();
                 TextView heading=text("VIDEOS ANTERIORES · "+videos.size(),13,true);
                 list.addView(heading);
                 for(KickVodResolver.Vod vod:videos)addVideo(vod);
@@ -119,6 +119,7 @@ public class ChannelHistoryActivity extends Activity {
             @Override public void onError(String message){
                 if(isFinishing())return;
                 list.removeAllViews();
+                if(liveDisplayed)addLiveVideo();
                 list.addView(text(message,15,false));
                 Button retry=new Button(ChannelHistoryActivity.this);retry.setText("REINTENTAR");addButtonFocus(retry);retry.setOnClickListener(v->loadVideos());list.addView(retry);
                 Toast.makeText(ChannelHistoryActivity.this,message,Toast.LENGTH_LONG).show();

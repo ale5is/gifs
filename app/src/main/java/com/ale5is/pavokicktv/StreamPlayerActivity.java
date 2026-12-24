@@ -228,8 +228,7 @@ public class StreamPlayerActivity extends Activity {
         });
         player.addListener(new Player.Listener(){
             @Override public void onTimelineChanged(com.google.android.exoplayer2.Timeline timeline,int reason){
-                if(livePlayback && player!=null && player.getPlaybackState()==Player.STATE_READY)
-                    applyLiveResumePosition();
+                if(livePlayback)applyLiveResumePosition();
             }
             @Override public void onPlaybackStateChanged(int state){
                 if(state==Player.STATE_READY){
@@ -459,11 +458,15 @@ public class StreamPlayerActivity extends Activity {
     }
     private void persistLivePosition(){
         if(!livePlayback || player==null || player.getCurrentMediaItem()==null)return;
-        long offset=player.getCurrentLiveOffset();
-        if(offset==com.google.android.exoplayer2.C.TIME_UNSET || offset<0){
-            long duration=player.getDuration();
-            if(duration==com.google.android.exoplayer2.C.TIME_UNSET || duration<=0)return;
+        // Persist the offset inside the current seekable HLS window. ExoPlayer's
+        // live offset may include server/program-time latency beyond that window.
+        long duration=player.getDuration();
+        long offset;
+        if(duration!=com.google.android.exoplayer2.C.TIME_UNSET && duration>0){
             offset=Math.max(0L,duration-player.getCurrentPosition());
+        }else{
+            offset=player.getCurrentLiveOffset();
+            if(offset==com.google.android.exoplayer2.C.TIME_UNSET || offset<0)return;
         }
         getSharedPreferences(PREFS,MODE_PRIVATE).edit()
                 .putLong(liveOffsetPreferenceKey(),Math.max(0L,offset)).apply();
