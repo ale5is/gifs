@@ -3,8 +3,11 @@
 ## BIOS GPUSTAT bit-31 wait
 
 Use either capture helper only with a **fresh, isolated DuckStation process**
-using the run231 image. The BIOS capture must boot from reset; the separate
-game-only capture may use `-fastboot`. Do not attach to an existing
+using the run231 image. The BIOS capture must boot from reset. The separate
+game-only capture may use `-fastboot` only for a narrow early-VSync sample;
+DuckStation patches the BIOS shell entry in that mode, so it is not suitable
+for validating normal BIOS exception-vector installation or full stage7 boot.
+Use a full BIOS boot (no `-fastboot`) for those investigations. Do not attach to an existing
 DuckStation session, a user's normal profile, PID 7768, or any other protected
 emulator process.
 
@@ -37,8 +40,8 @@ emulator process.
    ```
 
    To ignore early 240p calls and wait for an interlaced VSync path (bit 22
-   set), add `-RequireInterlace`. This is the preferred mode when reproducing
-   the stage7 field-wait hypothesis:
+   set), add `-RequireInterlace`. For a stage7 reproduction, use this with a
+   normal BIOS boot, not `-fastboot`:
 
    ```powershell
    powershell.exe -NoProfile -File tools/diagnostics/capture_bios_gpustat_wait.ps1 -Port 19003 -GameVsyncOnly -RequireInterlace
